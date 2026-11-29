@@ -8,6 +8,10 @@
 require('dns').setDefaultResultOrder('ipv4first');
 
 require('dotenv').config();
+// Railway の本番環境では NODE_ENV=production に固定する（express を読む前に決める）。
+// Railway の変数名に不可視のタブが混入して NODE_ENV が効いていなかったため（cookie の Secure・
+// SESSION_SECRET 必須チェック・localhost への戻り先禁止が本番で効いていなかった）。手元・他環境は変えない。
+require('./utils/runtime-env').applyRuntimeEnv(process.env, console);
 // 手元（NODE_ENV≠production）なのに本番DBを向いていたら大きな警告を出す（止めない・docs/dev-db-setup.md）。
 // 本番の判定は PROD_SUPABASE_PROJECT_REF。ALLOW_PROD_DB_FROM_LOCAL=1 で黙る。schema-sync より前に出す。
 require('./utils/prod-db-guard').warnIfLocalPointsToProd(process.env, console);
