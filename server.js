@@ -237,16 +237,15 @@ function normalizeIP(ip) {
   const m = String(ip).match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
   return m ? m[1] : String(ip).trim();
 }
+// 接続元 IP。trust proxy 設定済みの req.ip（Railway のエッジが X-Forwarded-For の末尾に付けた値）だけを使う。
+// ★ X-Forwarded-For の先頭はクライアントが自由に書けるので使わない。以前は自動ログインの許可 IP 判定に
+//   先頭を使っていたため、許可 IP を書いたヘッダーを送るだけで自動ログインできてしまっていた。
 function getClientIP(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (fwd) return normalizeIP(String(fwd).split(',')[0]);
   return normalizeIP(req.ip || req.connection?.remoteAddress || '');
 }
-// ログイン失敗ロックの鍵に使う IP。getClientIP の X-Forwarded-For 先頭はクライアントが自由に書ける
-// （毎回変えればロックを素通りでき、他人の IP を書けば他人をロックできる）ので、ロックには使わない。
-// trust proxy 設定済みの req.ip（プロキシが付けた直前ホップの値）だけを使う。
+// ログイン失敗ロックの鍵に使う IP（getClientIP と同じ値。未取得なら null）。
 function getLockIP(req) {
-  return normalizeIP(req.ip || req.connection?.remoteAddress || '') || null;
+  return getClientIP(req) || null;
 }
 
 // 自分のIPを確認するためのデバッグエンドポイント。
@@ -591,7 +590,7 @@ app.post('/auth/login', loginRateLimit, (req, res, next) => {
       // 手動ログインしたので自動ログイン抑止クッキーをクリア
       res.setHeader('Set-Cookie', `auto_login_off=; Max-Age=0; Path=/`);
       // ログイン記録
-      const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip;
+      const ip = getClientIP(req);
       const ua = req.headers['user-agent'] || '';
       await supabase.from('user_activity_logs').insert({ user_id: user.id, action: 'login', ip_address: ip, user_agent: ua });
       await supabase.from('users').update({ login_count: (user.login_count || 0) + 1, last_seen_at: new Date().toISOString() }).eq('id', user.id);
@@ -705,7 +704,7 @@ app.post('/auth/reauth-password', requireAuth, reauthPwRateLimit, async (req, re
       st.count += 1;
       if (st.count >= REAUTH_PW_MAX_FAILURES) { st.count = 0; st.lockedUntil = now + REAUTH_PW_LOCK_MS; }
       _reauthPwFailures.set(uid, st);
-      try { await supabase.from('user_activity_logs').insert({ user_id: uid, action: 'reauth_failed', ip_address: req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip, user_agent: req.headers['user-agent'] || '' }); } catch (_) { /* noop */ }
+      try { await supabase.from('user_activity_logs').insert({ user_id: uid, action: 'reauth_failed', ip_address: getClientIP(req), user_agent: req.headers['user-agent'] || '' }); } catch (_) { /* noop */ }
       return res.status(401).json({ error: 'パスワードが正しくありません', code: 'reauth_failed', remaining_attempts: st.lockedUntil > now ? 0 : REAUTH_PW_MAX_FAILURES - st.count });
     }
     _reauthPwFailures.delete(uid);
@@ -756,7 +755,7 @@ app.get('/auth/google/callback', async (req, res) => {
       }
       req.session.reauth_at = Date.now();
       try {
-        const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip;
+        const ip = getClientIP(req);
         await supabase.from('user_activity_logs').insert({ user_id: req.user.id, action: 'reauth', ip_address: ip, user_agent: req.headers['user-agent'] || '' });
       } catch (e) { console.warn('[auth/google/reauth] log failed:', e?.message); }
       return req.session.save((err) => {
@@ -783,7 +782,7 @@ app.get('/auth/google/callback', async (req, res) => {
       await applySessionLifetime(req, user);
       // 手動ログインしたので自動ログイン抑止クッキーをクリア（/auth/login と同じ）
       res.setHeader('Set-Cookie', `auto_login_off=; Max-Age=0; Path=/`);
-      const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip;
+      const ip = getClientIP(req);
       const ua = req.headers['user-agent'] || '';
       try {
         await supabase.from('user_activity_logs').insert({ user_id: user.id, action: 'login', ip_address: ip, user_agent: ua });

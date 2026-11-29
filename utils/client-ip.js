@@ -11,10 +11,10 @@ function normalizeIP(ip) {
   return m ? m[1] : String(ip).trim();
 }
 
+// trust proxy 設定済みの req.ip（Railway のエッジが付けた接続元）だけを使う。
+// X-Forwarded-For の先頭はクライアントが自由に書けるので、証跡・判定には使わない。
 function getClientIP(req) {
   if (!req) return '';
-  const fwd = req.headers && req.headers['x-forwarded-for'];
-  if (fwd) return normalizeIP(String(fwd).split(',')[0]);
   return normalizeIP(req.ip || (req.connection && req.connection.remoteAddress) || '');
 }
 
