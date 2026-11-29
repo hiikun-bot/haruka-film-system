@@ -26855,7 +26855,7 @@ function _autoErrorRateLimited(ip) {
   return false;
 }
 router.post('/auto-error', express.json({ limit: '32kb' }), async (req, res) => {
-  const ip = req.ip || ''; // trust proxy 済み。X-Forwarded-For の先頭は書き換えられるので使わない
+  const ip = require('../utils/client-ip').getClientIP(req); // trust proxy 済みの req.ip（X-Forwarded-For の先頭は書き換えられるので使わない）
   if (_autoErrorRateLimited(ip)) {
     return res.status(200).json({ ok: true, skipped: 'rate-limited-ip' });
   }

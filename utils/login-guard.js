@@ -11,7 +11,7 @@
  *                        （CGNAT）は何人も同じ IP になるので、メールより大きく緩める。同時照合は IP あたり 10 件まで。
  *
  * IP は req.ip（trust proxy 済み＝プロキシが付けた値）を使う。X-Forwarded-For の先頭はクライアントが
- * 自由に書けるので、鍵には使わない（ログ用途の getClientIP とは別）。
+ * 自由に書けるので、鍵には使わない（server.js / utils/client-ip.js の getClientIP も同じ req.ip を返す）。
  *
  * 同時リクエスト対策: check だけだと照合（bcrypt・DB）が終わる前に次が通るので、beginAttempt() で
  * 鍵ごとに「照合中」を予約し、(失敗数 + 照合中) が上限に達した分は照合に進ませない。
