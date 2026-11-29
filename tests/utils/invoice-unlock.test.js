@@ -107,9 +107,9 @@ describe('returnedDisplay', () => {
   });
 });
 
-describe('unlockRequestError（本人の「提出後に直したい」申請の可否）', () => {
+describe('unlockRequestError（本人が「提出後に直したい」で自分で戻せるか）', () => {
   const base = { id: 'inv1', issuer_id: 'u1', status: 'submitted', invoice_type: 'member' };
-  test('提出済みの自分のメンバー請求書は申請できる', () => {
+  test('提出済みの自分のメンバー請求書は戻せる', () => {
     expect(U.unlockRequestError(base, 'u1')).toBeNull();
     expect(U.unlockRequestError({ ...base, invoice_type: null }, 'u1')).toBeNull();
   });
@@ -121,12 +121,12 @@ describe('unlockRequestError（本人の「提出後に直したい」申請の�
     expect(U.unlockRequestError(base, null).status).toBe(403);
     expect(U.unlockRequestError({ ...base, issuer_id: null }, undefined).status).toBe(403);
   });
-  test('承認済みは申請できない', () => {
+  test('承認済みは自分では戻せない（管理者の承認が歯止め）', () => {
     const r = U.unlockRequestError({ ...base, status: 'approved' }, 'u1');
     expect(r.status).toBe(400);
     expect(r.error).toMatch(/承認済み/);
   });
-  test('下書き・差し戻し中はすでに直せるので申請不要', () => {
+  test('下書き・差し戻し中はすでに直せる', () => {
     expect(U.unlockRequestError({ ...base, status: 'draft' }, 'u1').error).toMatch(/すでに修正できる/);
     expect(U.unlockRequestError({ ...base, status: 'rejected' }, 'u1').error).toMatch(/すでに修正できる/);
   });
@@ -183,69 +183,28 @@ describe('buildReturnedMessage（本人への通知）', () => {
   });
 });
 
-describe('buildUnlockRequestMessage（管理者のマイチャットへの一報）', () => {
-  test('誰の・何月分・理由・リンクが入る', () => {
-    const m = U.buildUnlockRequestMessage({
+describe('buildSelfUnlockedMessage（本人が戻したことを管理者のマイチャットへお知らせ）', () => {
+  test('誰が・何月分・理由・リンクが入り、対応不要と承認の歯止めを伝える', () => {
+    const m = U.buildSelfUnlockedMessage({
       requesterName: 'たろ（山田太郎）',
       invoice: { invoice_number: 'INV-1', year: 2026, month: 11 },
       reason: '1件入れ忘れました',
-      url: 'https://example.test/haruka.html?page=invoices&invoice_unlock=inv1',
+      url: 'https://example.test/haruka.html?page=invoices&invoice=inv1',
     });
-    expect(m.chatwork).toContain('[info][title]✏️ 請求書を提出後に直したい、と申請が届きました[/title]');
-    expect(m.chatwork).toContain('申請した人: たろ（山田太郎）さん');
+    expect(m.chatwork).toContain('[info][title]🔓 提出済みの請求書を、本人が直せる状態に戻しました[/title]');
+    expect(m.chatwork).toContain('戻した人: たろ（山田太郎）さん');
     expect(m.chatwork).toContain('請求書: 2026年11月分（INV-1）');
     expect(m.chatwork).toContain('理由: 1件入れ忘れました');
-    expect(m.chatwork).toContain('🔓 修正のためロックを外す');
-    expect(m.chatwork).toContain('開く: https://example.test/haruka.html?page=invoices&invoice_unlock=inv1');
+    expect(m.chatwork).toContain('提出済みの扱いになりません');
+    expect(m.chatwork).toContain('対応は不要です');
+    expect(m.chatwork).toContain('「承認」すると、本人は戻せなくなります');
+    expect(m.chatwork).toContain('開く: https://example.test/haruka.html?page=invoices&invoice=inv1');
   });
   test('名前・年月・URL が無くても崩れない', () => {
-    const m = U.buildUnlockRequestMessage({ invoice: {}, reason: 'r' });
-    expect(m.chatwork).toContain('申請した人: 不明さん');
+    const m = U.buildSelfUnlockedMessage({ invoice: {}, reason: 'r' });
+    expect(m.chatwork).toContain('戻した人: 不明さん');
     expect(m.chatwork).toContain('請求書: （年月不明）');
     expect(m.chatwork).not.toContain('開く:');
-  });
-});
-
-describe('createRequestThrottle（同じ請求書への申請は 10 分に 1 回）', () => {
-  const T0 = Date.UTC(2026, 10, 22, 1, 0, 0);
-  test('初回は通り、10 分以内の 2 回目は止まり、10 分たてば通る', () => {
-    const th = U.createRequestThrottle();
-    expect(th.check('inv1', T0)).toEqual({ ok: true });
-    th.mark('inv1', T0);
-    const again = th.check('inv1', T0 + 3 * 60 * 1000);
-    expect(again.ok).toBe(false);
-    expect(again.retryAfterMinutes).toBe(7);
-    expect(th.check('inv1', T0 + U.UNLOCK_REQUEST_INTERVAL_MS - 1).ok).toBe(false);
-    expect(th.check('inv1', T0 + U.UNLOCK_REQUEST_INTERVAL_MS).ok).toBe(true);
-  });
-  test('別の請求書は巻き込まない', () => {
-    const th = U.createRequestThrottle();
-    th.mark('inv1', T0);
-    expect(th.check('inv2', T0 + 1000).ok).toBe(true);
-  });
-  test('check だけでは記録しない（送信に失敗したら送り直せる）・clear で解除', () => {
-    const th = U.createRequestThrottle();
-    th.check('inv1', T0);
-    expect(th.check('inv1', T0 + 1).ok).toBe(true);
-    th.mark('inv1', T0);
-    th.clear('inv1');
-    expect(th.check('inv1', T0 + 1).ok).toBe(true);
-  });
-  test('期限切れの記録は mark のときに掃除される', () => {
-    const th = U.createRequestThrottle(1000);
-    th.mark('a', T0);
-    th.mark('b', T0 + 500);
-    expect(th.size()).toBe(2);
-    th.mark('c', T0 + 1200); // a は期限切れ
-    expect(th.size()).toBe(2);
-    expect(th.check('a', T0 + 1200).ok).toBe(true);
-    expect(th.check('b', T0 + 1200).ok).toBe(false);
-  });
-  test('残り時間の分表示は切り上げ・最低 1 分', () => {
-    const th = U.createRequestThrottle();
-    th.mark('inv1', T0);
-    expect(th.check('inv1', T0 + U.UNLOCK_REQUEST_INTERVAL_MS - 10).retryAfterMinutes).toBe(1);
-    expect(th.check('inv1', T0 + 1).retryAfterMinutes).toBe(10);
   });
 });
 
@@ -287,9 +246,9 @@ describe('escapeChatwork / escapeSlack', () => {
     expect(m.slack).toContain('<https://x.test/a|請求書を開く>'); // 自分で組んだリンクは残す
     expect(m.body).toContain('メモ: [toall] <!here> a&b');
   });
-  test('buildUnlockRequestMessage: 申請者名と理由の角かっこを全角にする', () => {
-    const m = U.buildUnlockRequestMessage({ requesterName: '[To:1]たろ', invoice: { year: 2026, month: 1 }, reason: '[/info][toall]', url: 'https://x.test/a' });
-    expect(m.chatwork).toContain('申請した人: ［To:1］たろさん');
+  test('buildSelfUnlockedMessage: 名前と理由の角かっこを全角にする', () => {
+    const m = U.buildSelfUnlockedMessage({ requesterName: '[To:1]たろ', invoice: { year: 2026, month: 1 }, reason: '[/info][toall]', url: 'https://x.test/a' });
+    expect(m.chatwork).toContain('戻した人: ［To:1］たろさん');
     expect(m.chatwork).toContain('理由: ［/info］［toall］');
     expect(m.chatwork.match(/\[\/info\]/g)).toHaveLength(1);
     expect(m.chatwork).not.toContain('[toall]');
@@ -305,25 +264,6 @@ describe('isInvoiceId（リンクの id は UUID の形だけ使う）', () => {
     for (const v of ['', 'abc', '../users', "x');alert(1)//", '3f2b8c1e-9a4d-4e7b-8c2f-1a2b3c4d5e6f/reject', ' 3f2b8c1e-9a4d-4e7b-8c2f-1a2b3c4d5e6f', '3f2b8c1e9a4d4e7b8c2f1a2b3c4d5e6f', null, undefined, 123, {}]) {
       expect(U.isInvoiceId(v)).toBe(false);
     }
-  });
-});
-
-describe('createRequestThrottle（追加: 失敗時の短い待ち時間）', () => {
-  const T0 = Date.UTC(2026, 10, 22, 1, 0, 0);
-  test('holdMs を渡すとその時間だけ止まる（1 分）', () => {
-    const th = U.createRequestThrottle();
-    th.mark('inv1', T0, U.UNLOCK_REQUEST_FAILURE_RETRY_MS);
-    const r = th.check('inv1', T0 + 1000);
-    expect(r.ok).toBe(false);
-    expect(r.retryAfterMinutes).toBe(1);
-    expect(th.check('inv1', T0 + 59999).ok).toBe(false);
-    expect(th.check('inv1', T0 + 60000).ok).toBe(true);
-  });
-  test('成功時の mark で通常の 10 分に上書きされる', () => {
-    const th = U.createRequestThrottle();
-    th.mark('inv1', T0, 60000);
-    th.mark('inv1', T0 + 60000);
-    expect(th.check('inv1', T0 + 5 * 60000).ok).toBe(false);
   });
 });
 

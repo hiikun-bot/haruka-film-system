@@ -1,6 +1,6 @@
 // 請求書の「提出後に直すためのロック解除」（ADR 046 追補 2026-11-22）の結合テスト。supabase はメモリ上の小さな偽 DB。
 //   - POST /invoices/:id/reject: 理由必須・kind で保存文言が変わる・提出済みだけ・メンバー請求書だけ本人へ個別通知・通知失敗でも 200
-//   - POST /invoices/:id/unlock-request: 本人のみ・理由必須・submitted のみ・10 分に 1 回・管理者のマイチャットへ一報
+//   - POST /invoices/:id/unlock-request: 本人のみ・理由必須・submitted のみ・その場で rejected に戻す・管理者のマイチャットへお知らせ（追補 2026-11-30）
 
 process.env.INVOICE_PDF_DRIVE_SYNC = 'off'; // Drive へは行かない（PDF のゴミ箱送りは別テストの範囲）
 
@@ -301,102 +301,118 @@ describe('POST /invoices/:id/approve（提出済みだけ承認する）', () =>
   });
 });
 
-describe('POST /invoices/:id/unlock-request', () => {
-  test('本人の提出済み請求書: 管理者のマイチャットへ一報し、状態は変えない', async () => {
+describe('POST /invoices/:id/unlock-request（本人がその場で直せる状態に戻す・ADR 046 追補 2026-11-30）', () => {
+  test('本人の提出済み請求書: その場で rejected（ロック解除の固定文言つき）になり、管理者へはお知らせだけ送る', async () => {
     const r = await call('/invoices/inv-sub/unlock-request', { reason: '1件入れ忘れました' }, 'm1');
     expect(r.status).toBe(200);
-    expect(r.body.ok).toBe(true);
-    expect(inv('inv-sub').status).toBe('submitted');
+    expect(r.body).toMatchObject({ ok: true, unlocked: true, id: 'inv-sub', status: 'rejected', admin_notified: true });
+    expect(inv('inv-sub').status).toBe('rejected');
+    expect(inv('inv-sub').rejection_reason).toBe('修正のためロック解除: 1件入れ忘れました');
+    expect(inv('inv-sub').rejected_at).toBeTruthy();
     expect(mockSent.adminMyChat).toHaveLength(1);
     const text = mockSent.adminMyChat[0].text;
-    expect(text).toContain('申請した人: はな（山田 花子）さん');
+    expect(text).toContain('本人が直せる状態に戻しました');
+    expect(text).toContain('戻した人: はな（山田 花子）さん');
     expect(text).toContain('請求書: 2026年10月分（INV-1）');
     expect(text).toContain('理由: 1件入れ忘れました');
-    expect(text).toContain('https://app.test/haruka.html?page=invoices&invoice_unlock=inv-sub');
+    expect(text).toContain('対応は不要です');
+    expect(text).toContain('https://app.test/haruka.html?page=invoices&invoice=inv-sub');
+    expect(text).not.toContain('invoice_unlock=');
     expect(text).not.toContain('55000');
-    expect(mockSent.member).toHaveLength(0); // 共有ルーム・本人宛てには何も送らない
+    expect(mockSent.adminMyChat[0].opts.kind).toBe('invoice_self_unlock');
+    // 自分の操作なので、本人宛て（ベル・個別通知）には何も送らない
+    expect(mockSent.member).toHaveLength(0);
+    expect(mockSent.bell).toHaveLength(0);
   });
 
-  test('理由が空だと 400', async () => {
+  test('invoice_type が未設定（旧データ）のメンバー請求書も戻せる', async () => {
+    expect((await call('/invoices/inv-null/unlock-request', { reason: '直します' }, 'm1')).status).toBe(200);
+    expect(inv('inv-null').status).toBe('rejected');
+  });
+
+  test('理由が空だと 400（状態は変わらない）', async () => {
     expect((await call('/invoices/inv-sub/unlock-request', { reason: ' ' }, 'm1')).status).toBe(400);
     expect((await call('/invoices/inv-sub/unlock-request', {}, 'm1')).status).toBe(400);
+    expect(inv('inv-sub').status).toBe('submitted');
     expect(mockSent.adminMyChat).toHaveLength(0);
   });
 
-  test('他人の請求書は 403（管理者でも本人以外は申請できない）', async () => {
+  test('他人の請求書は 403（管理者でも本人以外は戻せない）', async () => {
     expect((await call('/invoices/inv-sub/unlock-request', { reason: 'a' }, 'm2')).status).toBe(403);
     expect((await call('/invoices/inv-sub/unlock-request', { reason: 'a' }, 'admin1')).status).toBe(403);
+    expect(inv('inv-sub').status).toBe('submitted');
     expect(mockSent.adminMyChat).toHaveLength(0);
   });
 
-  test('承認済み・下書きは 400、存在しなければ 404', async () => {
+  test('承認済みは戻せない（管理者の「承認」が歯止め）。下書きは 400、存在しなければ 404', async () => {
     const a = await call('/invoices/inv-app/unlock-request', { reason: 'a' }, 'm1');
     expect(a.status).toBe(400);
     expect(a.body.error).toMatch(/承認済み/);
+    expect(inv('inv-app').status).toBe('approved');
     expect((await call('/invoices/inv-draft/unlock-request', { reason: 'a' }, 'm1')).status).toBe(400);
+    expect(inv('inv-draft').status).toBe('draft');
     expect((await call('/invoices/nope/unlock-request', { reason: 'a' }, 'm1')).status).toBe(404);
     expect(mockSent.adminMyChat).toHaveLength(0);
   });
 
   test('クライアント宛ての請求書は対象外', async () => {
     expect((await call('/invoices/inv-client/unlock-request', { reason: 'a' }, 'admin1')).status).toBe(400);
+    expect(inv('inv-client').status).toBe('submitted');
   });
 
-  test('同じ請求書への連打は 429（別の請求書は通る）。管理者がロックを外すと数え直す', async () => {
-    // 連打制限はプロセス内で持つ（テストをまたいで残る）ので、このテスト専用の請求書で確かめる
-    mockDb.tables.invoices.push(
-      { id: 'inv-t1', invoice_number: 'INV-T1', issuer_id: 'm1', status: 'submitted', year: 2026, month: 6, invoice_type: 'member' },
-      { id: 'inv-t2', invoice_number: 'INV-T2', issuer_id: 'm1', status: 'submitted', year: 2026, month: 5, invoice_type: 'member' },
-    );
-    expect((await call('/invoices/inv-t1/unlock-request', { reason: 'a' }, 'm1')).status).toBe(200);
-    const again = await call('/invoices/inv-t1/unlock-request', { reason: 'b' }, 'm1');
-    expect(again.status).toBe(429);
-    expect(again.body.code).toBe('UNLOCK_REQUEST_THROTTLED');
+  test('二重押し: 2 回目は「すでに修正できる状態」で 400。お知らせは 1 通だけ', async () => {
+    expect((await call('/invoices/inv-sub/unlock-request', { reason: 'a' }, 'm1')).status).toBe(200);
+    const again = await call('/invoices/inv-sub/unlock-request', { reason: 'b' }, 'm1');
+    expect(again.status).toBe(400);
+    expect(again.body.error).toMatch(/すでに修正できる状態/);
+    expect(inv('inv-sub').rejection_reason).toBe('修正のためロック解除: a');
     expect(mockSent.adminMyChat).toHaveLength(1);
-    expect((await call('/invoices/inv-t2/unlock-request', { reason: 'c' }, 'm1')).status).toBe(200);
-
-    // ロック解除 → 本人が再提出 → もう一度直したくなったら、10 分待たずに申請できる
-    await call('/invoices/inv-t1/reject', { kind: 'unlock', rejection_reason: 'どうぞ' }, 'admin1');
-    inv('inv-t1').status = 'submitted';
-    expect((await call('/invoices/inv-t1/unlock-request', { reason: 'd' }, 'm1')).status).toBe(200);
   });
 
-  test('管理者へ送れなかったら 502。同じ請求書は 1 分だけ送り直せない（10 分は待たせない）', async () => {
-    // 連打制限はプロセス内で持つので、ほかのテストで使っていない請求書を足して確かめる
-    mockDb.tables.invoices.push({ id: 'inv-fail', invoice_number: 'INV-9', issuer_id: 'm1', status: 'submitted', year: 2026, month: 7, invoice_type: 'member' });
+  test('戻して再提出したあと、また直したくなったら待たずにもう一度戻せる', async () => {
+    expect((await call('/invoices/inv-sub/unlock-request', { reason: '1回目' }, 'm1')).status).toBe(200);
+    inv('inv-sub').status = 'submitted'; // 本人が直して再提出した
+    expect((await call('/invoices/inv-sub/unlock-request', { reason: '2回目' }, 'm1')).status).toBe(200);
+    expect(inv('inv-sub').rejection_reason).toBe('修正のためロック解除: 2回目');
+    expect(mockSent.adminMyChat).toHaveLength(2);
+  });
+
+  test('管理者へのお知らせが送れなくても・例外でも、戻す操作は成功（200）', async () => {
     mockSent.adminResult = { ok: false, reason: 'no_token' };
-    const first = await call('/invoices/inv-fail/unlock-request', { reason: 'a' }, 'm1');
-    expect(first.status).toBe(502);
-    expect(first.body.code).toBe('ADMIN_NOTIFY_FAILED');
-    mockSent.adminResult = { ok: true };
-    const again = await call('/invoices/inv-fail/unlock-request', { reason: 'a' }, 'm1');
-    expect(again.status).toBe(429);
-    expect(again.body.error).toMatch(/あと約1分/); // 10 分ではなく 1 分
-    expect(mockSent.adminMyChat).toHaveLength(1);
+    const r = await call('/invoices/inv-sub/unlock-request', { reason: 'a' }, 'm1');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, unlocked: true, admin_notified: false });
+    expect(inv('inv-sub').status).toBe('rejected');
   });
 
   test('理由が文字列でない・固定文言だけのときは 400', async () => {
     for (const reason of [1, { a: 1 }, ['x'], '修正のためロック解除: ']) {
       expect((await call('/invoices/inv-sub/unlock-request', { reason }, 'm1')).status).toBe(400);
     }
+    expect(inv('inv-sub').status).toBe('submitted');
     expect(mockSent.adminMyChat).toHaveLength(0);
   });
 
-  test('理由・申請者名の Chatwork 記法は全角かっこに置き換えて送る', async () => {
+  test('理由に固定文言を自分で付けても二重にならない', async () => {
+    expect((await call('/invoices/inv-sub/unlock-request', { reason: '修正のためロック解除: 単価を直す' }, 'm1')).status).toBe(200);
+    expect(inv('inv-sub').rejection_reason).toBe('修正のためロック解除: 単価を直す');
+  });
+
+  test('理由・名前の Chatwork 記法は全角かっこに置き換えて送る（保存する理由は入力のまま）', async () => {
     mockDb.tables.users.find(u => u.id === 'm1').nickname = '[toall]はな';
-    mockDb.tables.invoices.push({ id: 'inv-esc', invoice_number: 'INV-E', issuer_id: 'm1', status: 'submitted', year: 2026, month: 4, invoice_type: 'member' });
-    expect((await call('/invoices/inv-esc/unlock-request', { reason: '[info][To:1]直したい[/info]' }, 'm1')).status).toBe(200);
+    expect((await call('/invoices/inv-sub/unlock-request', { reason: '[info][To:1]直したい[/info]' }, 'm1')).status).toBe(200);
     const text = mockSent.adminMyChat[0].text;
-    expect(text).toContain('申請した人: ［toall］はな（山田 花子）さん');
+    expect(text).toContain('戻した人: ［toall］はな（山田 花子）さん');
     expect(text).toContain('理由: ［info］［To:1］直したい［/info］');
     expect(text).not.toContain('[toall]');
     expect(text).not.toContain('[To:1]');
     // 外枠の [info]…[/info] は 1 組だけ
     expect(text.match(/\[info\]/g)).toHaveLength(1);
     expect(text.match(/\[\/info\]/g)).toHaveLength(1);
+    expect(inv('inv-sub').rejection_reason).toBe('修正のためロック解除: [info][To:1]直したい[/info]');
   });
 
-  test('振込済み・振込依頼中の月は申請も受け付けない（409・管理者へは送らない）', async () => {
+  test('振込済み・振込依頼中の月は戻せない（409・状態もお知らせも変わらない）。依頼が取り消されたら戻せる', async () => {
     mockDb.tables.invoices.push({ id: 'inv-paid', invoice_number: 'INV-P', issuer_id: 'm1', status: 'submitted', year: 2026, month: 3, invoice_type: 'member' });
     mockDb.tables.payout_records.push({ id: 'pr1', user_id: 'm1', year: 2026, month: 3, status: 'paid' });
     const r = await call('/invoices/inv-paid/unlock-request', { reason: 'a' }, 'm1');
@@ -409,10 +425,18 @@ describe('POST /invoices/:id/unlock-request', () => {
     const r2 = await call('/invoices/inv-paid/unlock-request', { reason: 'a' }, 'm1');
     expect(r2.status).toBe(409);
     expect(r2.body.code).toBe('PAYOUT_TRANSFER_IN_PROGRESS');
+    expect(inv('inv-paid').status).toBe('submitted');
     expect(mockSent.adminMyChat).toHaveLength(0);
 
-    // 409 は連打制限に数えない（振込の依頼が取り消されたら、すぐ申請できる）
     mockDb.tables.payout_transfer_batches[0].status = 'cancelled';
     expect((await call('/invoices/inv-paid/unlock-request', { reason: 'a' }, 'm1')).status).toBe(200);
+    expect(inv('inv-paid').status).toBe('rejected');
+  });
+
+  test('振込の状態を読めなかったときは戻さない（500）', async () => {
+    mockDb.failingTables.add('payout_records');
+    const r = await call('/invoices/inv-sub/unlock-request', { reason: 'a' }, 'm1');
+    expect(r.status).toBe(500);
+    expect(inv('inv-sub').status).toBe('submitted');
   });
 });

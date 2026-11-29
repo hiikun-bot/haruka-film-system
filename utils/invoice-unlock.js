@@ -4,7 +4,7 @@
 //   ・管理者が提出済みの請求書を本人が直せる状態（status='rejected'）へ戻すとき、
 //     「修正のためロックを外す（unlock）」と「不備で差し戻す（reject）」を区別する。
 //     DB 列は足さず、invoices.rejection_reason の先頭の固定文言（UNLOCK_PREFIX）で見分ける。
-//   ・本人・管理者へ送る通知文面、理由の検証、「提出後に直したい」申請の可否と連打防止。
+//   ・本人・管理者へ送る通知文面、理由の検証、本人が「提出後に直したい」で自分でロックを外せるかの判定。
 //
 // 金額・明細・PDF・源泉の計算には関わらない。
 //
@@ -29,11 +29,6 @@
   const UNLOCK_PREFIX_RE = /^修正のためロック解除\s*[:：]\s*/;
 
   const REASON_MAX = 500;
-  // 同じ請求書への「提出後に直したい」申請を受け付ける間隔
-  const UNLOCK_REQUEST_INTERVAL_MS = 10 * 60 * 1000;
-  // 管理者へ送れなかったときに、同じ請求書の送り直しを受け付けない時間（失敗の連打で外部 API を叩き続けない）
-  const UNLOCK_REQUEST_FAILURE_RETRY_MS = 60 * 1000;
-
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   // 請求書 id（UUID）として使ってよい値か。リンクの ?invoice= / &invoice_unlock= を API に渡す前に確かめる
   function isInvoiceId(v) {
@@ -123,21 +118,21 @@
     };
   }
 
-  // 本人が「提出後に直したい」を申請できるか。
-  // 提出済み（submitted）の自分のメンバー請求書だけ。承認済み（approved）は不可。
+  // 本人が「提出後に直したい」で自分でロックを外せるか（ADR 046 追補 2026-11-30。それまでは管理者への申請だった）。
+  // 提出済み（submitted）の自分のメンバー請求書だけ。承認済み（approved）は不可＝管理者の「承認」が歯止め。
   function unlockRequestError(inv, userId) {
     if (!inv) return { status: 404, error: '請求書が見つかりません' };
     if (!userId || String(inv.issuer_id || '') !== String(userId)) {
-      return { status: 403, error: '自分の請求書だけ申請できます' };
+      return { status: 403, error: '自分の請求書だけ直せます' };
     }
     if (!isMemberInvoice(inv)) return { status: 400, error: 'この請求書は対象外です' };
     if (inv.status === 'approved') {
-      return { status: 400, error: '承認済みの請求書は申請できません。管理者に直接相談してください' };
+      return { status: 400, error: '承認済みの請求書は自分では戻せません。管理者に直接相談してください' };
     }
     if (inv.status === 'draft' || inv.status === 'rejected') {
       return { status: 400, error: 'この請求書はすでに修正できる状態です。請求書を開いて直してください' };
     }
-    if (inv.status !== 'submitted') return { status: 400, error: '提出済みの請求書だけ申請できます' };
+    if (inv.status !== 'submitted') return { status: 400, error: '提出済みの請求書だけ戻せます' };
     return null;
   }
 
@@ -183,58 +178,29 @@
     };
   }
 
-  // 管理者へ: メンバーから「提出後に直したい」申請が届いた
-  function buildUnlockRequestMessage(params) {
+  // 管理者へ: 本人が提出済みの請求書のロックを自分で外した（お知らせ。ADR 046 追補 2026-11-30）
+  function buildSelfUnlockedMessage(params) {
     const p = params || {};
     const month = invoiceMonthLabel(p.invoice);
     const number = p.invoice && p.invoice.invoice_number ? `（${escapeChatwork(p.invoice.invoice_number)}）` : '';
-    const title = '✏️ 請求書を提出後に直したい、と申請が届きました';
+    const title = '🔓 提出済みの請求書を、本人が直せる状態に戻しました';
     const lines = [
-      `申請した人: ${escapeChatwork(String(p.requesterName || '').trim()) || '不明'}さん`,
+      `戻した人: ${escapeChatwork(String(p.requesterName || '').trim()) || '不明'}さん`,
       `請求書: ${month || '（年月不明）'}${number}`,
       `理由: ${escapeChatwork(String(p.reason || '').trim()) || '（記載なし）'}`,
-      '請求書を開いて「🔓 修正のためロックを外す」を押すと、本人が直せるようになります（本人へ自動で通知されます）。',
+      'もう一度提出されるまで、この請求書は提出済みの扱いになりません（請求書フォルダの PDF もいったん外れています）。',
+      'お知らせのみで、対応は不要です。これ以上直されたくない請求書は「承認」すると、本人は戻せなくなります。',
     ];
     if (p.url) lines.push(`開く: ${p.url}`);
     return { title, chatwork: `[info][title]${title}[/title]${lines.join('\n')}[/info]` };
   }
 
-  // ---- 連打防止（同じ請求書への申請は一定時間に 1 回）----
-  // プロセス内の Map で持つ（DB に申請の状態を持たない方針）。再起動で消えるが、目的は連打の抑止なので足りる。
-  function createRequestThrottle(intervalMs) {
-    const interval = Number(intervalMs) > 0 ? Number(intervalMs) : UNLOCK_REQUEST_INTERVAL_MS;
-    const until = new Map(); // key → この時刻（ms）までは受け付けない
-    const nowOf = (now) => (Number.isFinite(now) ? now : Date.now());
-    return {
-      // 受け付けられるなら { ok:true }、まだなら { ok:false, retryAfterMs, retryAfterMinutes }
-      check(key, now) {
-        const t = nowOf(now);
-        const u = until.get(String(key));
-        if (u != null && t < u) {
-          const retryAfterMs = u - t;
-          return { ok: false, retryAfterMs, retryAfterMinutes: Math.max(1, Math.ceil(retryAfterMs / 60000)) };
-        }
-        return { ok: true };
-      },
-      // holdMs を渡すとその時間だけ止める（送信に失敗したときの短い待ち時間に使う）。省略時は通常の間隔
-      mark(key, now, holdMs) {
-        const t = nowOf(now);
-        // 期限切れの記録を掃除（Map が増え続けないように）
-        for (const [k, v] of until) { if (v <= t) until.delete(k); }
-        until.set(String(key), t + (Number(holdMs) > 0 ? Number(holdMs) : interval));
-      },
-      clear(key) { until.delete(String(key)); },
-      size() { return until.size; },
-    };
-  }
-
   return {
-    KIND_UNLOCK, KIND_REJECT, UNLOCK_PREFIX, REASON_MAX, UNLOCK_REQUEST_INTERVAL_MS, UNLOCK_REQUEST_FAILURE_RETRY_MS,
+    KIND_UNLOCK, KIND_REJECT, UNLOCK_PREFIX, REASON_MAX,
     isInvoiceId, escapeChatwork, escapeSlack,
     normalizeKind, validateReason, buildRejectionReason, parseRejectionReason, isUnlockReason,
     isMemberInvoice, invoiceMonthLabel, returnedDisplay,
     unlockRequestError, canReturnToMember,
-    buildReturnedMessage, buildUnlockRequestMessage,
-    createRequestThrottle,
+    buildReturnedMessage, buildSelfUnlockedMessage,
   };
 });
