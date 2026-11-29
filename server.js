@@ -159,6 +159,11 @@ app.use((req, res, next) => {
   res.status(503).sendFile(path.join(__dirname, 'public', 'maintenance.html'));
 });
 
+// Railway 上なのに NODE_ENV が production でなければ大声で知らせる（Dockerfile で固定しているので通常は出ない）。
+if (process.env.RAILWAY_ENVIRONMENT_NAME === 'production' && process.env.NODE_ENV !== 'production') {
+  console.error('[SECURITY] Railway production なのに NODE_ENV が production ではありません。cookie の Secure などが効きません。Dockerfile の ENV NODE_ENV を確認してください。');
+}
+
 // セッション設定
 // セッション: ログイン状態をサーバー側で管理する仕組み
 // 本番では SESSION_SECRET 必須。未設定で起動するとフォールバック値で署名されてしまうため即時失敗させる。
