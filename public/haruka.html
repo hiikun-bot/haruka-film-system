@@ -6581,7 +6581,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
   </div>
 </div>
 
-<!-- 🧾 「提出後に直したい」申請モーダル（本人・理由必須・ADR 046 追補 2026-11-22）。POST /invoices/:id/unlock-request → 管理者のマイチャットへ一報 -->
+<!-- 🧾 「提出後に直したい」モーダル（本人・理由必須・ADR 046 追補 2026-11-22 / 2026-11-30）。POST /invoices/:id/unlock-request → その場で直せる状態に戻る（管理者へはお知らせだけ） -->
 <div class="modal-overlay" id="modal-invoice-unlock-request" data-no-overlay-close="true" style="z-index:320">
   <div class="modal" style="max-width:480px;width:92vw;padding:22px;border-radius:14px">
     <div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:14px">
@@ -6596,10 +6596,10 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <label class="form-label">直したい理由（必須・管理者に届きます）</label>
       <textarea class="form-input" id="invq-reason" rows="3" maxlength="500" placeholder="例: 1件入れ忘れていたので足したいです" oninput="onInvoiceUnlockRequestReasonInput()" style="font-size:13px;resize:vertical"></textarea>
     </div>
-    <div style="font-size:11px;color:var(--text-muted);line-height:1.7;margin-top:8px">管理者がロックを外すと、通知が届いて直せるようになります。それまでは提出済みのままです。</div>
+    <div style="font-size:11px;color:var(--text-muted);line-height:1.7;margin-top:8px">押すと、すぐに直せる状態に戻ります（管理者の対応を待つ必要はありません）。<br>⚠ 戻したあとは、<strong>もう一度「提出する」を押すまで提出済みの扱いになりません</strong>。請求書フォルダの PDF もいったん外れ、提出し直すと新しい PDF が入ります。</div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
       <button class="btn" onclick="closeModal('modal-invoice-unlock-request')">キャンセル</button>
-      <button class="btn-primary" id="invq-execute-btn" onclick="executeInvoiceUnlockRequest()" disabled>管理者に申請する</button>
+      <button class="btn-primary" id="invq-execute-btn" onclick="executeInvoiceUnlockRequest()" disabled>🔓 直せる状態に戻す</button>
     </div>
   </div>
 </div>
@@ -40500,14 +40500,11 @@ function invoiceReturnedBannerHtml(inv) {
 }
 
 // 本人: 「✏️ 提出後に直したい」ボタン（提出済みの自分のメンバー請求書だけ。承認済みには出さない）
-const _invoiceUnlockRequested = new Set(); // この画面で申請済みの請求書 id（押下後はボタンを無効化）
+// 押して理由を書くと、その場で直せる状態に戻る（ADR 046 追補 2026-11-30。それまでは管理者への申請だった）
 function invoiceUnlockRequestButtonHtml(inv) {
   const U = window.InvoiceUnlockUtils;
   if (!U || !inv || inv.status !== 'submitted' || !U.isMemberInvoice(inv)) return '';
-  if (_invoiceUnlockRequested.has(inv.id)) {
-    return `<button class="btn btn-sm" disabled title="管理者がロックを外すと通知が届きます">⏳ 修正を申請済み</button>`;
-  }
-  return `<button class="btn btn-sm" onclick="openInvoiceUnlockRequest('${inv.id}')" title="提出した請求書を直したいときに、管理者へロック解除を申請します">✏️ 提出後に直したい</button>`;
+  return `<button class="btn btn-sm" onclick="openInvoiceUnlockRequest('${inv.id}')" title="提出した請求書を直したいときに押します。理由を書くと、すぐに直せる状態に戻ります">✏️ 提出後に直したい</button>`;
 }
 
 function _invoiceMonthText(inv) {
@@ -40520,14 +40517,14 @@ async function openInvoiceUnlockRequest(id) {
   if (!res.ok) { showToast('請求書の取得に失敗しました', 'error'); return; }
   const inv = await res.json();
   if (inv.status !== 'submitted') {
-    showToast(['draft', 'rejected'].includes(inv.status) ? 'この請求書はすでに修正できる状態です' : '提出済みの請求書だけ申請できます', 'warn');
+    showToast(['draft', 'rejected'].includes(inv.status) ? 'この請求書はすでに修正できる状態です' : (inv.status === 'approved' ? '承認済みの請求書は自分では戻せません。管理者に相談してください' : '提出済みの請求書だけ戻せます'), 'warn');
     await loadMyInvoices();
     return;
   }
   document.getElementById('invq-invoice-id').value = id;
   document.getElementById('invq-message').innerHTML =
     `<div><strong>${esc(_invoiceMonthText(inv) || '請求書')}</strong> ${esc(inv.invoice_number || '')}</div>`
-    + `<div style="color:var(--text-muted)">管理者に「直したい」と伝えます。理由を書いて送ってください。</div>`;
+    + `<div style="color:var(--text-muted)">この請求書を、直せる状態に戻します。何を直すかを書いてください。</div>`;
   const reasonEl = document.getElementById('invq-reason');
   reasonEl.value = '';
   onInvoiceUnlockRequestReasonInput();
@@ -40556,19 +40553,17 @@ async function executeInvoiceUnlockRequest() {
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
-      // 429 = 続けて送れない（10 分以内の送り直し）→「申請済み」として扱い、ボタンも無効化
-      // 409 = 振込済み・振込依頼中の月、または状態が変わった → サーバーの文言をそのまま出して一覧を読み直す
-      if (res.status === 429 && j.code === 'UNLOCK_REQUEST_THROTTLED') _invoiceUnlockRequested.add(id);
-      if (res.status === 429 || res.status === 409) {
+      // 409 = 振込済み・振込依頼中の月、または別の画面で状態が変わった（承認された など）
+      // 400 = 承認済み・すでに修正できる状態 など → サーバーの文言をそのまま出して一覧を読み直す
+      if (res.status === 409 || res.status === 400) {
         closeModal('modal-invoice-unlock-request');
         await loadMyInvoices();
       }
-      showToast(j.error || `申請に失敗しました（${res.status}）`, 'warn');
+      showToast(j.error || `直せる状態に戻せませんでした（${res.status}）`, 'warn');
       return;
     }
-    _invoiceUnlockRequested.add(id);
     closeModal('modal-invoice-unlock-request');
-    showToast('管理者に申請しました。ロックが外れたら通知が届きます', 'ok');
+    showToast('直せる状態に戻しました。直したら、もう一度「提出する」を押してください', 'ok');
     await loadMyInvoices();
   } finally {
     onInvoiceUnlockRequestReasonInput();

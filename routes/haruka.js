@@ -22244,11 +22244,9 @@ router.post('/invoices/:id/approve', requireAuth, requireLevel('admin'), async (
 const INV_UNLOCK = require('../utils/invoice-unlock');
 // 振込済み・総合振込を依頼中の月の請求書は戻さない（判定は utils/invoice-payout-lock.js）
 const { loadInvoicePayoutLock } = require('../utils/invoice-payout-lock');
-const invoiceUnlockRequestThrottle = INV_UNLOCK.createRequestThrottle();
 
-// 通知のリンク先。本人用は請求書を開く、管理者用はロック解除の確認を開く（haruka.html の applyDeepLinkOnLoad）
+// 通知のリンク先（請求書を開く。haruka.html の applyDeepLinkOnLoad）
 const invoiceOpenLink = (id) => `/haruka.html?page=invoices&invoice=${encodeURIComponent(id)}`;
-const invoiceUnlockReviewLink = (id) => `/haruka.html?page=invoices&invoice_unlock=${encodeURIComponent(id)}`;
 
 // 本人へ「請求書を修正できる状態に戻した」を知らせる（ベル＋個別通知）。共有ルームには流さない。
 // 失敗しても呼び出し元の API は成功のまま（呼び出し側で catch）。
@@ -22325,7 +22323,6 @@ router.post('/invoices/:id/reject', requireAuth, requireLevel('admin'), async (r
   } catch (e) {
     console.warn('[invoice-pdf] 差戻時の Drive PDF ゴミ箱送り失敗:', e.message);
   }
-  invoiceUnlockRequestThrottle.clear(data.id);
   // 本人へ通知（メンバー請求書のみ）。届かなくても差し戻し自体は成功のまま返す
   let notified = null;
   if (INV_UNLOCK.isMemberInvoice(data)) {
@@ -22340,9 +22337,11 @@ router.post('/invoices/:id/reject', requireAuth, requireLevel('admin'), async (r
   res.json({ ...data, kind, notified });
 });
 
-// 本人から「提出後に直したい」を申請する（提出済みの自分のメンバー請求書だけ・理由必須）
-//   申請の状態は DB に持たない。管理者のマイチャットへ一報し、管理者が「🔓 修正のためロックを外す」を押すのが承認。
-//   同じ請求書への申請は 10 分に 1 回まで（プロセス内で数える）。
+// 本人が「提出後に直したい」で、提出済みの自分のメンバー請求書を直せる状態へ戻す（理由必須・ADR 046 追補 2026-11-30）
+//   それまでは管理者への申請だけで、管理者が「🔓 修正のためロックを外す」を押すまで本人は待つしかなかった。
+//   いまは本人の操作でその場で戻す（submitted → rejected・理由は「修正のためロック解除: 」つきで保存・PDF はゴミ箱へ）。
+//   歯止め: 承認済み（approved）と、振込済み・総合振込を依頼中の月は戻せない（管理者の「承認」で固まる）。
+//   管理者のマイチャットへは「誰が・どの請求書を・なぜ戻したか」をお知らせだけ送る（送れなくても戻す操作は成功のまま）。
 router.post('/invoices/:id/unlock-request', requireAuth, async (req, res) => {
   try {
     const rv = INV_UNLOCK.validateReason(req.body?.reason, { label: '直したい理由' });
@@ -22352,38 +22351,50 @@ router.post('/invoices/:id/unlock-request', requireAuth, async (req, res) => {
       .select('id, invoice_number, issuer_id, status, year, month, invoice_type')
       .eq('id', req.params.id).maybeSingle();
     if (error) return res.status(500).json({ error: error.message });
-    // 本人判定は実ユーザー（req.user.id）。VIEW AS 中でも他人の請求書は申請できない
+    // 本人判定は実ユーザー（req.user.id）。VIEW AS 中でも他人の請求書は戻せない（管理者でも本人以外は不可）
     const ng = INV_UNLOCK.unlockRequestError(inv, req.user?.id);
     if (ng) return res.status(ng.status).json({ error: ng.error });
-    // 振込済み・総合振込を依頼中の月は戻せないので、申請も受け付けない（管理者に届いても外せない）
+    // 振込済み・総合振込を依頼中の月は戻せない（払った額と請求書がずれるため）
     const lock = await loadInvoicePayoutLock(supabase, inv);
     if (lock) return res.status(409).json({ error: lock.error, code: `PAYOUT_${lock.code.toUpperCase()}` });
-    const th = invoiceUnlockRequestThrottle.check(inv.id);
-    if (!th.ok) {
-      return res.status(429).json({
-        error: `この請求書の申請は続けて送れません（あと約${th.retryAfterMinutes}分）。すでに申請が届いている場合は、管理者の対応をお待ちください`,
-        code: 'UNLOCK_REQUEST_THROTTLED',
-      });
-    }
-    invoiceUnlockRequestThrottle.mark(inv.id);
 
-    const notifLib = require('../notifications');
-    const { data: me } = await supabase.from('users').select('id, full_name, nickname').eq('id', req.user.id).maybeSingle();
-    const msg = INV_UNLOCK.buildUnlockRequestMessage({
-      requesterName: formatUserLabel(me || req.user),
-      invoice: inv,
-      reason: rv.value,
-      url: notifLib.buildAppUrl(invoiceUnlockReviewLink(inv.id)),
-    });
-    const sent = await notifLib.notifyAdminMyChat(msg.chatwork, { kind: 'invoice_unlock_request', summary: `invoice=${inv.id}` })
-      .catch(e => ({ ok: false, reason: e?.message || 'error' }));
-    if (!sent.ok) {
-      // 管理者へ届いていないのに 10 分待たせると待ちぼうけになるので、通常の間隔では止めない。
-      // ただし失敗の連打で外部 API を叩き続けないよう、同じ請求書は 1 分だけ送り直しを止める
-      invoiceUnlockRequestThrottle.mark(inv.id, undefined, INV_UNLOCK.UNLOCK_REQUEST_FAILURE_RETRY_MS);
-      return res.status(502).json({ error: '管理者への連絡を送れませんでした。1分ほど待って送り直すか、管理者へ直接伝えてください', code: 'ADMIN_NOTIFY_FAILED' });
+    const nowIso = new Date().toISOString();
+    // 提出済みの自分の請求書だけ戻す（条件付き更新: 二重押し・確認のあいだに承認された請求書を上書きしない）
+    const { data, error: upErr } = await supabase
+      .from('invoices')
+      .update({ status: 'rejected', rejected_at: nowIso, rejection_reason: INV_UNLOCK.buildRejectionReason(INV_UNLOCK.KIND_UNLOCK, rv.value), updated_at: nowIso })
+      .eq('id', inv.id)
+      .eq('issuer_id', req.user.id)
+      .eq('status', 'submitted')
+      .select().maybeSingle();
+    if (upErr) return res.status(500).json({ error: upErr.message });
+    if (!data) {
+      return res.status(409).json({ error: 'この請求書は別の画面で状態が変わりました。画面を更新して確かめてください', code: 'NOT_SUBMITTED' });
     }
-    res.json({ ok: true, retry_after_minutes: Math.round(INV_UNLOCK.UNLOCK_REQUEST_INTERVAL_MS / 60000) });
+    // ADR 047: 提出済みでなくなった請求書の PDF は Drive のゴミ箱へ（残すと振込管理のスキャンが合算する。再提出で再び保存される）
+    try {
+      await trashInvoicePdfOnDrive(data);
+    } catch (e) {
+      console.warn('[invoice-pdf] 本人のロック解除時の Drive PDF ゴミ箱送り失敗:', e.message);
+    }
+    // 管理者へお知らせ（届かなくても戻す操作は成功のまま返す）
+    let adminNotified = false;
+    try {
+      const notifLib = require('../notifications');
+      const { data: me } = await supabase.from('users').select('id, full_name, nickname').eq('id', req.user.id).maybeSingle();
+      const msg = INV_UNLOCK.buildSelfUnlockedMessage({
+        requesterName: formatUserLabel(me || req.user),
+        invoice: data,
+        reason: rv.value,
+        url: notifLib.buildAppUrl(invoiceOpenLink(data.id)),
+      });
+      const sent = await notifLib.notifyAdminMyChat(msg.chatwork, { kind: 'invoice_self_unlock', summary: `invoice=${data.id}` });
+      adminNotified = !!(sent && sent.ok);
+      if (!adminNotified) console.log(`[invoice-unlock] 管理者へのお知らせが未送信 invoice=${data.id}: ${sent?.reason || 'unknown'}`);
+    } catch (e) {
+      console.warn('[invoice-unlock] 管理者へのお知らせに失敗（ロック解除は成功扱い）:', e?.message);
+    }
+    res.json({ ok: true, unlocked: true, id: data.id, status: data.status, admin_notified: adminNotified });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
