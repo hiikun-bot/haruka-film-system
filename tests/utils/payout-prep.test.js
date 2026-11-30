@@ -268,3 +268,87 @@ describe('publicRow（API に返す形）', () => {
     expect(pub.months[0].has_record).toBe(false);
   });
 });
+
+describe('振込用カナ名義の検証（ADR 060 Stage 3）', () => {
+  test('全角カナ OK・半角のプレビュー・空は消す', () => {
+    expect(prep.validateTransferKana('ヤマダシヨウテン ヤマダ タロウ')).toEqual({ ok: true, value: 'ヤマダシヨウテン ヤマダ タロウ', preview: 'ﾔﾏﾀﾞｼﾖｳﾃﾝ ﾔﾏﾀﾞ ﾀﾛｳ' });
+    expect(prep.validateTransferKana('  ')).toEqual({ ok: true, value: null, preview: null });
+  });
+  test('漢字・カンマ・30 文字超は保存させない', () => {
+    expect(prep.validateTransferKana('山田商店 ヤマダ').ok).toBe(false);
+    expect(prep.validateTransferKana('ヤマダ,タロウ').ok).toBe(false);
+    expect(prep.validateTransferKana('ア'.repeat(31)).ok).toBe(false);
+  });
+  test('publicRow に振込用カナ名義を載せる', () => {
+    const row = build({ invoices: [inv()], users: [user({ transfer_holder_kana: 'ヤマダ タロウ' })] }).rows[0];
+    expect(prep.publicRow(row)).toMatchObject({ kind: 'member', transfer_holder_kana: 'ヤマダ タロウ', name_source: 'transfer' });
+  });
+});
+
+describe('外部の支払先（ADR 060 Stage 3）', () => {
+  const P1 = '11111111-1111-1111-1111-111111111111';
+  const P2 = '22222222-2222-2222-2222-222222222222';
+  const payees = [
+    { id: P1, name: '株式会社エー', is_active: true, bank_code: '5', branch_code: '12', account_type: '普通', account_number: '1234567', account_holder_kana: 'カ）エー', bank_info_updated_at: '2026-01-01T00:00:00Z' },
+    { id: P2, name: '外注 ビー', is_active: true },
+  ];
+  const payments = [
+    { id: 'a1', payee_id: P1, year: 2026, month: 11, title: '撮影補助', amount: 30000, due_date: '2026-12-25', invoice_status: 'received', status: 'unpaid' },
+    { id: 'a2', payee_id: P1, year: 2026, month: 11, title: '機材', amount: 5000, due_date: null, invoice_status: 'none', status: 'unpaid' },
+    { id: 'b1', payee_id: P2, year: 2026, month: 11, title: '編集', amount: 20000, due_date: '2026-11-20', invoice_status: 'none', status: 'unpaid' },
+    { id: 'z9', payee_id: P2, year: 2026, month: 10, title: '済み', amount: 1, status: 'paid' },
+  ];
+  const rows = () => prep.buildExternalRows({ payees, payments, todayJst: TODAY, now: NOW });
+
+  test('相手ごとに 1 行・未払いだけ・既定では選ばない', () => {
+    const r = rows();
+    expect(r.map(x => x.display_name)).toEqual(['外注 ビー', '株式会社エー']);
+    const a = r.find(x => x.payee_id === P1);
+    expect(a).toMatchObject({ kind: 'external', amount: 35000, payable: true, default_selected: false });
+    expect(a.beneficiary).toMatchObject({ bank_code: '0005', branch_code: '012', account_number: '1234567' });
+    expect(a.warnings.join()).toMatch(/請求書をまだ受け取っていません/);
+  });
+
+  test('口座の無い相手は CSV に入れられない・期限切れを知らせる', () => {
+    const b = rows().find(x => x.payee_id === P2);
+    expect(b.payable).toBe(false);
+    expect(b.errors.join()).toMatch(/口座が登録されていません/);
+    expect(b.warnings.join()).toMatch(/支払期限（2026-11-20）を過ぎています/);
+  });
+
+  test('支払予定の id で絞る・払えない相手や一覧に無い id は problems', () => {
+    const ok = prep.applyExternalSelection(rows(), ['a1']);
+    expect(ok.problems).toEqual([]);
+    expect(ok.rows[0].amount).toBe(30000);
+    const csv = prep.buildGmoCsv(ok.rows);
+    expect(csv.text).toBe('0005,012,1,1234567,ｶ)ｴ-,30000,,,\r\n');
+    expect(prep.applyExternalSelection(rows(), ['b1']).problems.join()).toMatch(/口座/);
+    expect(prep.applyExternalSelection(rows(), ['z9']).problems.join()).toMatch(/未払いの一覧にありません/);
+  });
+
+  test('API に返す形は口座番号の全桁を含まない', () => {
+    const pub = prep.publicExternalRow(rows().find(x => x.payee_id === P1));
+    expect(JSON.stringify(pub)).not.toContain('1234567');
+    expect(pub.payments[0].invoice_status_label).toBe('請求書あり');
+  });
+
+  test('支払先の入力: 口座は任意・入れるなら振込に使える形', () => {
+    expect(prep.validateExternalPayee({ name: '外注 シー' })).toMatchObject({ ok: true, value: { name: '外注 シー', payee_kind: 'business' } });
+    expect(prep.validateExternalPayee({ name: '' }).ok).toBe(false);
+    expect(prep.validateExternalPayee({ name: 'x', bank_code: '5', branch_code: '', account_type: '普通', account_number: '1', account_holder_kana: 'エ' }).error).toMatch(/支店コード/);
+    const ok = prep.validateExternalPayee({ name: 'x', bank_code: '5', branch_code: '1', account_type: '普通', account_number: '1', account_holder_kana: 'エー' });
+    expect(ok.ok).toBe(true);
+    // 口座の項目を全部空で送ると口座を消す
+    expect(prep.validateExternalPayee({ bank_code: '', account_number: '' }, { partial: true }).value).toMatchObject({ bank_code: null, account_number: null });
+  });
+
+  test('支払予定の入力', () => {
+    const base = { payee_id: P1, year: 2026, month: 11, title: '撮影', amount: 1000 };
+    expect(prep.validateExternalPayment(base)).toMatchObject({ ok: true, value: { invoice_status: 'none', due_date: null } });
+    expect(prep.validateExternalPayment({ ...base, amount: 0 }).ok).toBe(false);
+    expect(prep.validateExternalPayment({ ...base, amount: 1.5 }).ok).toBe(false);
+    expect(prep.validateExternalPayment({ ...base, payee_id: 'x' }).ok).toBe(false);
+    expect(prep.validateExternalPayment({ ...base, invoice_status: 'foo' }).ok).toBe(false);
+    expect(prep.validateExternalPayment({ amount: 5 }, { partial: true }).value).toEqual({ amount: 5 });
+  });
+});
