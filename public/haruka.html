@@ -9845,6 +9845,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <button class="btn-sm" id="po-rescan" onclick="poScan(true)">🔄 再スキャン</button>
       <button class="btn-sm" id="po-cw-sync" onclick="poChatworkSync(this)" title="ChatworkのDMルームを自動取得してメンバーに紐付けます">🔗 ChatworkDM同期</button>
       <button class="btn-sm" id="po-withholding-btn" onclick="openWithholdingModal()" title="支払日ベースの源泉徴収税額の集計・納付用／支払調書用スプレッドシート出力（ADR 054）">🧾 源泉徴収</button>
+      <button class="btn-sm" id="po-prep-btn" onclick="openPayoutPrepModal()" title="承認済みでまだ払っていない分を人ごとにまとめ、GMOあおぞら一括振込の CSV 作成・支払い記録・着金後の連絡を行います（ADR 060）">🏦 月末の支払い準備</button>
       <span id="po-updated" style="margin-left:auto;font-size:11px;color:var(--text-muted)"></span>
     </div>
     <div style="font-size:12px;color:var(--text-muted);margin-bottom:12px">メンバーの月次請求書PDF（Drive）と振込状況の消し込みを管理します。読み込み時にDriveを再スキャンします（新しいPDFがある月は数十秒かかることがあります）。</div>
@@ -9965,6 +9966,19 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
   <div class="modal-card" style="width:min(1080px,96vw);max-height:90vh;overflow-y:auto">
     <div class="modal-title"><span>🧾 源泉徴収（支払日ベース）</span><button class="modal-close" onclick="closeModal('modal-withholding')">×</button></div>
     <div id="wh-body"><div style="padding:24px;text-align:center;color:var(--text-muted);font-size:13px">読み込み中…</div></div>
+  </div>
+</div>
+
+<!-- 🏦 月末の支払い準備（ADR 060）: 振込管理ヘッダーの「🏦 月末の支払い準備」から開く。描画は public/js/payout-prep.js の openPayoutPrepModal() -->
+<div class="modal-overlay" id="modal-payout-prep" style="z-index:300">
+  <style>
+    #modal-payout-prep .pp-tbl{width:100%;border-collapse:collapse;font-size:13px;min-width:980px}
+    #modal-payout-prep .pp-tbl th{font-size:11px;font-weight:600;color:var(--text-muted);text-align:left;padding:8px 8px;border-bottom:0.5px solid var(--border);white-space:nowrap}
+    #modal-payout-prep .pp-tbl td{padding:8px 8px;border-bottom:0.5px solid var(--border-light);vertical-align:top}
+  </style>
+  <div class="modal-card" style="width:min(1180px,96vw);max-height:90vh;overflow-y:auto">
+    <div class="modal-title"><span>🏦 月末の支払い準備（GMOあおぞら 一括振込）</span><button class="modal-close" onclick="closeModal('modal-payout-prep')">×</button></div>
+    <div id="pp-body"><div style="padding:24px;text-align:center;color:var(--text-muted);font-size:13px">読み込み中…</div></div>
   </div>
 </div>
 
@@ -32440,6 +32454,8 @@ function loadPayoutPage() {
   // ディープリンク ?page=payout&withholding=YYYY-MM は withholding.js が window._whOpenOnPayoutLoad に積み、ここで 1 回だけ開く
   {
     const _wh = document.getElementById('po-withholding-btn'); if (_wh) _wh.style.display = hasPermission('payout.page') ? '' : 'none';
+    // 🏦 月末の支払い準備（ADR 060）も同じ出し分け（サーバー側は payout.page ＋ requireSuperAdmin）
+    const _pp = document.getElementById('po-prep-btn'); if (_pp) _pp.style.display = hasPermission('payout.page') ? '' : 'none';
     const _whOpen = window._whOpenOnPayoutLoad;
     if (_whOpen && hasPermission('payout.page') && typeof openWithholdingModal === 'function') { window._whOpenOnPayoutLoad = null; setTimeout(() => openWithholdingModal(_whOpen), 0); }
   }
@@ -65214,6 +65230,7 @@ function votStatusBadge(status) {
 <script src="/js/sales.js"></script>
 <!-- 🧾 源泉徴収（ADR 054 §5）: 振込管理の「🧾 源泉徴収」モーダル（集計・スプレッドシート出力） -->
 <script src="/js/withholding.js"></script>
+<script src="/js/payout-prep.js"></script>
 <!-- 🧾 請求書エディタ（ADR 046）: 計算・判定はサーバーと同じ utils/invoice-editor.js を server.js が配信 → 画面 -->
 <script src="/js/invoice-editor-calc.js?v=20261130a"></script>
 <!-- ?v= は「ご請求金額」に立替経費を含める変更（2026-11-05）を、1 時間のキャッシュを待たずに届けるため -->
