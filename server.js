@@ -337,6 +337,8 @@ app.use('/api/', (req, res, next) => {
 app.use('/api/haruka/contracts', require('./routes/contracts'));
 // 🧾 源泉徴収台帳（ADR 054 §5 Stage D）: payout.page ＋ 最高管理者のみ
 app.use('/api/haruka/admin/withholding', require('./routes/withholding'));
+// 🏦 月末の支払い準備（ADR 058）: 未払い一覧・GMOあおぞら一括振込 CSV・支払い記録の一括付与。payout.page ＋ 最高管理者のみ
+app.use('/api/haruka/admin/payout-prep', require('./routes/payout-prep'));
 // 🎞 思い出アルバム API（ADR 052）。保存先は Drive のみ・DB テーブルなし
 app.use('/api/haruka/memories', require('./routes/memories'));
 // 🤝 営業・名刺管理 API（ADR 056）。メール送信は本人か代理のみ・AI は ENABLE_SALES_AI=true のときだけ

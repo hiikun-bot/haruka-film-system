@@ -1,0 +1,270 @@
+// utils/payout-prep.js（ADR 058 月末の支払い準備）の純関数テスト
+// 合算・突き合わせ・口座の不備・振込用カナ名義の優先・GMO 一括振込 CSV（Shift_JIS・CRLF・ヘッダーなし）・着金日の検証
+
+const prep = require('../../utils/payout-prep');
+
+const NOW = new Date('2026-11-30T03:00:00Z').getTime(); // JST 2026-11-30 12:00
+const TODAY = '2026-11-30';
+
+const user = (over = {}) => ({
+  id: 'u1', full_name: '山田 太郎', nickname: 'たろう', is_active: true,
+  bank_code: '310', branch_code: '1', account_type: '普通', account_number: '12345',
+  account_holder_kana: 'ヤマダ タロウ', bank_info_updated_at: '2026-01-01T00:00:00Z',
+  ...over,
+});
+
+const inv = (over = {}) => ({
+  id: 101, invoice_number: 'INV-1', issuer_id: 'u1', status: 'approved', year: 2026, month: 10,
+  invoice_type: 'member', tax_mode: 'exclusive',
+  subtotal_amount: 100000, tax_amount: 10000, total_amount: 110000, withholding_amount: 10210, payout_amount: 99790,
+  ...over,
+});
+
+const build = (p) => prep.buildUnpaidRows({ todayJst: TODAY, now: NOW, payoutRecords: [], users: [user()], ...p });
+
+describe('buildUnpaidRows（未払い分の突き合わせと合算）', () => {
+  test('新方式は payout_amount、旧方式（内税）は payout_amount が NULL なので total_amount', () => {
+    const r = build({
+      invoices: [
+        inv(),
+        inv({ id: 102, issuer_id: 'u2', tax_mode: 'inclusive', total_amount: 55000, payout_amount: null, withholding_amount: null }),
+      ],
+      users: [user(), user({ id: 'u2', full_name: '佐藤 花子', nickname: null, account_holder_kana: 'サトウ ハナコ' })],
+    });
+    const byId = Object.fromEntries(r.rows.map(x => [x.user_id, x]));
+    expect(byId.u1.amount).toBe(99790);
+    expect(byId.u2.amount).toBe(55000);
+    expect(r.summary.payable_amount).toBe(99790 + 55000);
+  });
+
+  test('同じ人の複数請求書・過去月の出し忘れも 1 行に合算（内訳は月ごと）', () => {
+    const r = build({
+      invoices: [
+        inv({ id: 1, month: 10, payout_amount: 30000 }),
+        inv({ id: 2, month: 10, payout_amount: 20000, invoice_number: 'INV-2' }),
+        inv({ id: 3, month: 8, payout_amount: 5000, invoice_number: 'INV-3' }),
+      ],
+    });
+    expect(r.rows).toHaveLength(1);
+    const row = r.rows[0];
+    expect(row.amount).toBe(55000);
+    expect(row.invoice_count).toBe(3);
+    expect(row.months.map(m => m.key)).toEqual(['2026-08', '2026-10']);
+    expect(row.months[1].amount).toBe(50000);
+    expect(row.warnings.join()).toMatch(/2 件あるため合算/);
+  });
+
+  test('payout_records が paid の月は出さない（unpaid の月は出す）', () => {
+    const r = build({
+      invoices: [inv({ id: 1, month: 9 }), inv({ id: 2, month: 10 })],
+      payoutRecords: [
+        { id: 'r9', user_id: 'u1', year: 2026, month: 9, status: 'paid' },
+        { id: 'r10', user_id: 'u1', year: 2026, month: 10, status: 'unpaid', invoice_amount: 99790 },
+      ],
+    });
+    expect(r.rows[0].months.map(m => m.key)).toEqual(['2026-10']);
+    expect(r.rows[0].months[0].has_record).toBeUndefined(); // 内部行には payout_record_id
+    expect(r.rows[0].months[0].payout_record_id).toBe('r10');
+  });
+
+  test('承認待ちだけの月は対象外（件数だけ）・クライアント請求書や却下は無視', () => {
+    const r = build({
+      invoices: [
+        inv({ id: 1, status: 'submitted' }),
+        inv({ id: 2, invoice_type: 'client', month: 11 }),
+        inv({ id: 3, status: 'rejected', month: 9 }),
+      ],
+    });
+    expect(r.rows).toHaveLength(0);
+    expect(r.summary.pending_invoice_count).toBe(1);
+  });
+
+  test('lookback より古い月は出さない', () => {
+    const r = build({ invoices: [inv({ year: 2025, month: 1 })], lookbackMonths: 6 });
+    expect(r.rows).toHaveLength(0);
+  });
+
+  test('総合振込（ADR 054）を依頼中・完了の月は対象外（二重振込防止）', () => {
+    const r = build({ invoices: [inv()], blockedKeys: new Set(['u1|2026-10']) });
+    expect(r.rows[0].payable).toBe(false);
+    expect(r.rows[0].months[0].blocked).toBe(true);
+  });
+});
+
+describe('口座の不備を先に知らせる', () => {
+  test('銀行・支店コードが NULL の人は payable=false・理由つき・CSV に入れられない', () => {
+    const r = build({ invoices: [inv()], users: [user({ bank_code: null, branch_code: null })] });
+    const row = r.rows[0];
+    expect(row.payable).toBe(false);
+    expect(row.default_selected).toBe(false);
+    expect(row.errors.join()).toMatch(/銀行コードが未設定/);
+    expect(row.errors.join()).toMatch(/支店コードが未設定/);
+    expect(r.summary.blocked_people).toBe(1);
+    expect(() => prep.gmoCsvLine(row)).toThrow(/口座情報に不備/);
+  });
+
+  test('口座変更から 7 日以内は払えるが既定では選ばない', () => {
+    const r = build({ invoices: [inv()], users: [user({ bank_info_updated_at: '2026-11-28T00:00:00Z' })] });
+    expect(r.rows[0].payable).toBe(true);
+    expect(r.rows[0].default_selected).toBe(false);
+    expect(r.rows[0].bank_recent_days_remaining).toBeGreaterThan(0);
+  });
+
+  test('口座名義に漢字が混ざる（屋号つき口座）と確認を促す', () => {
+    const r = build({ invoices: [inv()], users: [user({ account_holder_kana: '山田商店 ヤマダ タロウ' })] });
+    expect(r.rows[0].name_needs_check).toBe(true);
+    expect(r.rows[0].warnings.join()).toMatch(/屋号カナ＋氏名カナ/);
+  });
+});
+
+describe('振込用カナ名義（transfer_holder_kana）の優先', () => {
+  test('あれば口座名義より優先し、確認の警告は出さない', () => {
+    const b = prep.beneficiaryOf(user({ account_holder_kana: '山田商店 ヤマダ タロウ', transfer_holder_kana: 'ヤマダシヨウテン ヤマダ タロウ' }));
+    expect(b.ok).toBe(true);
+    expect(b.name_source).toBe('transfer');
+    expect(b.name_needs_check).toBe(false);
+    expect(b.item.beneficiary_name).toBe('ﾔﾏﾀﾞｼﾖｳﾃﾝ ﾔﾏﾀﾞ ﾀﾛｳ');
+  });
+  test('無い（列が無い・空）ときは口座名義', () => {
+    expect(prep.beneficiaryOf(user()).name_source).toBe('account');
+    expect(prep.beneficiaryOf(user({ transfer_holder_kana: '  ' })).name_source).toBe('account');
+  });
+});
+
+describe('applySelection', () => {
+  const rows = () => build({ invoices: [inv({ id: 1, month: 9, payout_amount: 1000 }), inv({ id: 2, month: 10, payout_amount: 2000 })] }).rows;
+  test('月を外すと金額を計算し直す', () => {
+    const s = prep.applySelection(rows(), [{ user_id: 'u1', months: ['2026-10'] }]);
+    expect(s.problems).toEqual([]);
+    expect(s.rows[0].amount).toBe(2000);
+  });
+  test('払えない月・見つからない人は problems', () => {
+    expect(prep.applySelection(rows(), [{ user_id: 'u1', months: ['2026-07'] }]).problems).toHaveLength(1);
+    expect(prep.applySelection(rows(), [{ user_id: 'nobody' }]).problems).toHaveLength(1);
+  });
+});
+
+describe('GMOあおぞら 一括振込 CSV', () => {
+  const rowsFor = () => build({
+    invoices: [inv(), inv({ id: 2, issuer_id: 'u2', payout_amount: 5000 })],
+    users: [user(), user({ id: 'u2', full_name: '佐藤 花子', bank_code: '0005', branch_code: '123', account_type: '当座', account_number: '7654321', account_holder_kana: 'サトウ ハナコ' })],
+  }).rows;
+
+  test('形式: 銀行4桁,支店3桁,種別1,口座7桁,受取人カナ(半角),金額,,,  ／ CRLF ／ ヘッダーなし', () => {
+    const csv = prep.buildGmoCsv(rowsFor());
+    const lines = csv.text.split('\r\n');
+    expect(lines[lines.length - 1]).toBe(''); // 最後の行も CRLF で終わる
+    expect(csv.text).not.toMatch(/[^\r]\n/);
+    const byName = lines.filter(Boolean).sort();
+    expect(byName).toContain('0005,123,2,7654321,ｻﾄｳ ﾊﾅｺ,5000,,,');
+    expect(byName).toContain('0310,001,1,0012345,ﾔﾏﾀﾞ ﾀﾛｳ,99790,,,');
+    expect(csv.count).toBe(2);
+    expect(csv.total).toBe(104790);
+  });
+
+  test('Shift_JIS: 半角カナは 1 バイト（0xA1〜0xDF）', () => {
+    const csv = prep.buildGmoCsv([rowsFor().find(r => r.user_id === 'u2')]);
+    // ｻ=0xBB ﾄ=0xC4 ｳ=0xB3
+    const idx = csv.buffer.indexOf(Buffer.from([0xBB, 0xC4, 0xB3]));
+    expect(idx).toBeGreaterThan(0);
+    expect(csv.buffer.length).toBe(Buffer.byteLength(csv.text.replace(/[｡-ﾟ]/g, 'x'), 'ascii'));
+    expect(csv.buffer.slice(-2)).toEqual(Buffer.from([0x0D, 0x0A]));
+    expect(() => prep.encodeShiftJis('漢')).toThrow(/Shift_JIS/);
+    // 本物の Shift_JIS デコーダで戻すと元の文字列になる（express の依存の iconv-lite）
+    expect(require('iconv-lite').decode(csv.buffer, 'Shift_JIS')).toBe(csv.text);
+  });
+
+  test('1 人 1 ファイル: 各ファイル 1 行・同じ形式', () => {
+    const files = prep.buildGmoCsvFiles(rowsFor());
+    expect(files).toHaveLength(2);
+    for (const f of files) {
+      expect(f.name).toMatch(/^\d{2}_.+\.csv$/);
+      expect(f.buffer.toString('latin1').split('\r\n').filter(Boolean)).toHaveLength(1);
+    }
+    expect(prep.safeFileName('a/b:c *d')).toBe('a_b_c_d');
+  });
+
+  test('金額が 0 以下・空は作らない', () => {
+    expect(() => prep.buildGmoCsv([])).toThrow();
+    const r = rowsFor()[0];
+    expect(() => prep.gmoCsvLine({ ...r, amount: 0 })).toThrow(/振込額/);
+  });
+});
+
+describe('着金日（振込指定日）', () => {
+  test('土日・祝日・12/31・年始は不可', () => {
+    expect(prep.validatePaidDate('2026-12-26', TODAY).ok).toBe(false); // 土
+    expect(prep.validatePaidDate('2026-11-23', TODAY).ok).toBe(false); // 勤労感謝の日
+    expect(prep.validatePaidDate('2026-12-31', TODAY).error).toMatch(/年末年始/);
+    expect(prep.validatePaidDate('2027-01-04', TODAY).ok).toBe(true);
+  });
+  test('平日は OK（未来なら is_future）・形式違い・遠すぎる日は不可', () => {
+    const ok = prep.validatePaidDate('2026-12-30', TODAY);
+    expect(ok).toMatchObject({ ok: true, value: '2026-12-30', is_future: true, holiday_checked: true });
+    expect(prep.validatePaidDate('2026/12/30', TODAY).ok).toBe(false);
+    expect(prep.validatePaidDate('2026-02-30', TODAY).ok).toBe(false);
+    expect(prep.validatePaidDate('2027-03-31', TODAY).ok).toBe(false);
+  });
+  test('paid_at は着金日の 0:00 JST', () => {
+    expect(prep.paidAtIso('2026-12-30')).toBe('2026-12-29T15:00:00.000Z');
+    expect(prep.isoToJstYmd('2026-12-29T15:00:00.000Z')).toBe('2026-12-30');
+  });
+});
+
+describe('支払い記録（buildPaidPatch）', () => {
+  test('複数請求書: invoice_id は先頭・invoice_count・金額は合算・立替経費は expense_amount', () => {
+    const r = build({
+      invoices: [
+        inv({ id: 11, invoice_number: 'A', payout_amount: 60000, total_amount: 55000, withholding_amount: 0, expense_amount: 5000 }),
+        inv({ id: 12, invoice_number: 'B', payout_amount: 40000, total_amount: 44000, withholding_amount: 4000 }),
+      ],
+    });
+    const month = r.rows[0].months[0];
+    const { patch, insert } = prep.buildPaidPatch({ userId: 'u1', month, paidDate: '2026-12-30', memo: '受付 123', existingMemo: '前のメモ', now: new Date(NOW) });
+    expect(patch.status).toBe('paid');
+    expect(patch.paid_via).toBe('manual');
+    expect(patch.paid_at).toBe('2026-12-29T15:00:00.000Z');
+    expect(patch.memo).toBe('前のメモ\n受付 123');
+    expect(patch.ledger_snapshot).toMatchObject({ amount: 100000, invoice_id: 11, invoice_count: 2, invoice_number: 'A, B', expense_amount: 5000 });
+    expect(insert).toMatchObject({ user_id: 'u1', year: 2026, month: 10, invoice_amount: 100000, status: 'paid' });
+    expect(patch).not.toHaveProperty('message_sent_at'); // 連絡は別操作
+  });
+  test('同じメモは二重に足さない', () => {
+    expect(prep.mergeMemo('受付 123', '受付 123')).toBe('受付 123');
+    expect(prep.mergeMemo(null, '')).toBeNull();
+  });
+});
+
+describe('連絡待ち（着金前に送らない）', () => {
+  const users = [user(), user({ id: 'u2', full_name: '佐藤 花子' })];
+  test('着金日が来ていない人は送れない・来ている人は 1 人 1 通', () => {
+    const q = prep.buildNotifyQueue({
+      todayJst: TODAY, users,
+      records: [
+        { id: 'a', user_id: 'u1', year: 2026, month: 10, status: 'paid', paid_at: prep.paidAtIso('2026-12-30') },
+        { id: 'b', user_id: 'u2', year: 2026, month: 9, status: 'paid', paid_at: prep.paidAtIso('2026-11-27') },
+        { id: 'c', user_id: 'u2', year: 2026, month: 10, status: 'paid', paid_at: prep.paidAtIso('2026-11-27') },
+        { id: 'd', user_id: 'u2', year: 2026, month: 8, status: 'paid', paid_at: prep.paidAtIso('2026-11-27'), message_sent_at: '2026-11-27T00:00:00Z' },
+      ],
+    });
+    const byId = Object.fromEntries(q.map(x => [x.user_id, x]));
+    expect(byId.u1.sendable).toBe(false);
+    expect(byId.u1.next_landing_date).toBe('2026-12-30');
+    expect(byId.u1.text).toBe('');
+    expect(byId.u2.sendable).toBe(true);
+    expect(byId.u2.records.map(r => r.id)).toEqual(['b', 'c']);
+    expect(byId.u2.text).toMatch(/10月分を振り込みました/);
+    expect(byId.u2.text).toMatch(/9月分・10月分をあわせて/);
+  });
+});
+
+describe('publicRow（API に返す形）', () => {
+  test('口座番号は下 4 桁だけ・内部用の請求書行を落とす', () => {
+    const row = build({ invoices: [inv()] }).rows[0];
+    const pub = prep.publicRow(row);
+    expect(JSON.stringify(pub)).not.toContain('0012345');
+    expect(pub.bank.account_number_last4).not.toBe('0012345');
+    expect(pub.months[0]).not.toHaveProperty('_invoices');
+    expect(pub.months[0].has_record).toBe(false);
+  });
+});
