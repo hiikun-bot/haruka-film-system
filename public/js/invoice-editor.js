@@ -716,6 +716,15 @@
     scheduleSave();
   }
 
+  // 同じ CR に同じ役割（ディレクター / プロデューサー）でほかの人も登録されているときの注意書き
+  // （ADR 046 追補 2026-11-30（2）。知らせるだけで、入力・提出は止めない。文面は utils/invoice-editor.js と共有）
+  function coAssigneeNoteHtml(r) {
+    const calc = C();
+    if (!r || !Array.isArray(r.co_assignees) || !r.co_assignees.length || !calc || typeof calc.coAssigneeNote !== 'function') return '';
+    const note = calc.coAssigneeNote(r.co_assignees, r.cost_type, r.ref_price);
+    return note ? `<div class="ie-co-note">${h(note)}</div>` : '';
+  }
+
   function rowHtml(r, i, canEdit) {
     const issues = rowIssues(r);
     const isNg = issues.length > 0;
@@ -737,7 +746,7 @@
         (r.ref_price > 0 && Number(r.unit_price) > r.ref_price);
       label = `<div class="ie-cr-line">${thumbHtml(r, i)}<div class="ie-cr-main">
         <div class="ie-cr">${h(r.client_name)}${r.client_name ? '｜' : ''}${h(r.creative_label)}<span class="ie-role">（${h(r.label)}）</span></div>
-        <div class="ie-origin" data-i="${i}">${originTagHtml(r)}</div></div></div>
+        <div class="ie-origin" data-i="${i}">${originTagHtml(r)}</div>${coAssigneeNoteHtml(r)}</div></div>
         ${over ? `<div class="ie-reason">理由: <input class="ie-in ie-in-reason" data-i="${i}" data-col="reason" maxlength="500" value="${h(r.price_change_reason)}" placeholder="参考単価より高い理由（必須）" ${dis}></div>` : ''}`;
     } else if (r.kind === 'manual') {
       label = `<div class="ie-manual"><input class="ie-in ie-in-label" data-i="${i}" data-col="label" maxlength="200" value="${h(r.label)}" placeholder="品目（例: 撮影補助 10/12）" ${dis}> <span class="ie-tag-blue">HFS未登録</span></div>
