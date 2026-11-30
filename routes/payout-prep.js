@@ -1,6 +1,6 @@
 // routes/payout-prep.js
 // =============================================================
-// 🏦 月末の支払い準備 API（ADR 058）
+// 🏦 月末の支払い準備 API（ADR 060）
 //   あおぞら銀行 API（ADR 054）が使えるようになるまでの「CSV を銀行画面に手でアップロードする」経路。
 //
 // mount: server.js で app.use('/api/haruka/admin/payout-prep', require('./routes/payout-prep'))
@@ -17,7 +17,7 @@
 //   POST /mark-paid              { selections, lookback, paid_date, memo, expected_count, expected_total }
 //                                 → payout_records に status=paid・paid_at=着金日・paid_via=manual・memo・ledger_snapshot を付ける。本人への連絡は送らない
 //   GET  /notify-queue           支払い済みにしたが「振り込みました」を送っていない人
-//   PUT  /users/:id/transfer-kana          振込用カナ名義（ADR 058 Stage 3。列が無ければ 503）
+//   PUT  /users/:id/transfer-kana          振込用カナ名義（ADR 060 Stage 3。列が無ければ 503）
 //   POST /external/payees ・ PATCH /external/payees/:id      外部の支払先（口座は任意・全桁は返さない）
 //   POST /external/payments ・ PATCH /external/payments/:id  外部の支払予定（取消・戻す・1 件だけ支払済み）
 //   ※ /csv・/csv-zip・/mark-paid は external_payment_ids（外部の支払予定の id）も受け取る
@@ -42,7 +42,7 @@ const MAX_SELECTIONS = 300;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * 本文の選択: selections（メンバー: user_id × 月）と external_payment_ids（外部の支払予定・ADR 058 Stage 3）。
+ * 本文の選択: selections（メンバー: user_id × 月）と external_payment_ids（外部の支払予定・ADR 060 Stage 3）。
  * どちらか 1 つ以上は必要。
  */
 function parseSelections(body) {
@@ -344,7 +344,7 @@ router.post('/notify', ...guard, async (req, res) => {
   }
 });
 
-// ---------- 振込用カナ名義（ADR 058 Stage 3）----------
+// ---------- 振込用カナ名義（ADR 060 Stage 3）----------
 // PUT /users/:id/transfer-kana { transfer_holder_kana }（空で消す）
 router.put('/users/:id/transfer-kana', ...guard, async (req, res) => {
   const id = String(req.params.id || '');
@@ -367,7 +367,7 @@ router.put('/users/:id/transfer-kana', ...guard, async (req, res) => {
   }
 });
 
-// ---------- 外部の支払先・支払予定（ADR 058 Stage 3）----------
+// ---------- 外部の支払先・支払予定（ADR 060 Stage 3）----------
 function externalUnavailable(res, error) {
   if (source.isMissingColumnError(error) || /does not exist|could not find the table|schema cache/i.test(String(error?.message || '')) || ['42P01', 'PGRST205'].includes(String(error?.code || ''))) {
     res.status(503).json({ error: '外部の支払先のテーブルがまだ作られていません（DB の migration 未適用）' });

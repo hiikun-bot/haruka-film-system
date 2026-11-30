@@ -1,4 +1,4 @@
-// routes/payout-prep.js（ADR 058 月末の支払い準備）のルートテスト。auth・DB・データ読み出しはモック。
+// routes/payout-prep.js（ADR 060 月末の支払い準備）のルートテスト。auth・DB・データ読み出しはモック。
 // CSV（全員 1 ファイル / 1 人 1 ファイルの ZIP）・支払い記録（着金日の検証・確認値の照合・連絡を送らない）・
 // 連絡（着金前は送らない）を確かめる。
 
@@ -185,7 +185,7 @@ test('POST /notify: 着金済みの人には 1 人 1 通（先に送信済みを
 });
 
 
-// ---------- ADR 058 Stage 3 ----------
+// ---------- ADR 060 Stage 3 ----------
 const PAYEE = '11111111-1111-1111-1111-111111111111';
 const PM1 = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const USER_UUID = '33333333-3333-3333-3333-333333333333';

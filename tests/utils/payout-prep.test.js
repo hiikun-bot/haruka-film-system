@@ -1,4 +1,4 @@
-// utils/payout-prep.js（ADR 058 月末の支払い準備）の純関数テスト
+// utils/payout-prep.js（ADR 060 月末の支払い準備）の純関数テスト
 // 合算・突き合わせ・口座の不備・振込用カナ名義の優先・GMO 一括振込 CSV（Shift_JIS・CRLF・ヘッダーなし）・着金日の検証
 
 const prep = require('../../utils/payout-prep');
@@ -269,7 +269,7 @@ describe('publicRow（API に返す形）', () => {
   });
 });
 
-describe('振込用カナ名義の検証（ADR 058 Stage 3）', () => {
+describe('振込用カナ名義の検証（ADR 060 Stage 3）', () => {
   test('全角カナ OK・半角のプレビュー・空は消す', () => {
     expect(prep.validateTransferKana('ヤマダシヨウテン ヤマダ タロウ')).toEqual({ ok: true, value: 'ヤマダシヨウテン ヤマダ タロウ', preview: 'ﾔﾏﾀﾞｼﾖｳﾃﾝ ﾔﾏﾀﾞ ﾀﾛｳ' });
     expect(prep.validateTransferKana('  ')).toEqual({ ok: true, value: null, preview: null });
@@ -285,7 +285,7 @@ describe('振込用カナ名義の検証（ADR 058 Stage 3）', () => {
   });
 });
 
-describe('外部の支払先（ADR 058 Stage 3）', () => {
+describe('外部の支払先（ADR 060 Stage 3）', () => {
   const P1 = '11111111-1111-1111-1111-111111111111';
   const P2 = '22222222-2222-2222-2222-222222222222';
   const payees = [

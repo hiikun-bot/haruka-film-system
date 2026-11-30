@@ -1,10 +1,10 @@
-// utils/payout-prep-source.js — 🏦 月末の支払い準備（ADR 058）のデータ読み出し（Supabase）
+// utils/payout-prep-source.js — 🏦 月末の支払い準備（ADR 060）のデータ読み出し（Supabase）
 // =============================================================
 // 計算は utils/payout-prep.js（純関数）。ここは「まとめて読む」だけ:
 //   invoices（メンバー請求書・approved / submitted・立替経費の明細を埋め込み）… 1 問い合わせ（1000 行ごとにページング）
 //   payout_records（対象期間）… 1 問い合わせ
 //   users（口座列・あれば振込用カナ名義）… 1〜2 問い合わせ
-//   external_payees / external_payments（ADR 058 Stage 2・外部の支払先）… 3 問い合わせ（テーブルが無ければ無視）
+//   external_payees / external_payments（ADR 060 Stage 2・外部の支払先）… 3 問い合わせ（テーブルが無ければ無視）
 //   payout_transfer_batches / items（ADR 054・進行中や完了の総合振込）… 0〜2 問い合わせ（テーブルが無ければ無視）
 // 人数ぶんの往復はしない（N+1 なし）。ID を大量に .in() へ渡さない（年で絞ってメモリ上で突き合わせる）。
 // =============================================================
@@ -70,7 +70,7 @@ function isMissingColumnError(err) {
   return err?.code === '42703' || err?.code === 'PGRST204' || /column .* does not exist/i.test(msg) || /could not find the .* column/i.test(msg);
 }
 
-/** users（口座列）。振込用カナ名義（ADR 058 Stage 2 の列）が無い環境は列なしで読み直す */
+/** users（口座列）。振込用カナ名義（ADR 060 Stage 2 の列）が無い環境は列なしで読み直す */
 async function loadUsers() {
   const first = await supabase.from('users').select(`${USER_COLUMNS}, transfer_holder_kana`);
   if (!first.error) return { users: first.data || [], transferKanaAvailable: true };
@@ -84,7 +84,7 @@ const PAYEE_COLUMNS = 'id, name, payee_kind, contact, note, bank_name, bank_code
 const PAYMENT_COLUMNS = 'id, payee_id, year, month, title, amount, due_date, invoice_status, status, paid_at, memo, created_at, updated_at';
 
 /**
- * 外部の支払先と支払予定（ADR 058 Stage 2 のテーブル）。テーブルが無い環境は available=false。
+ * 外部の支払先と支払予定（ADR 060 Stage 2 のテーブル）。テーブルが無い環境は available=false。
  * 未払いはすべて、支払済み・取消は直近 recentDays 日に更新したものだけ（件数は月 1〜2 件の想定）
  */
 async function loadExternal({ recentDays = 62, now = new Date() } = {}) {

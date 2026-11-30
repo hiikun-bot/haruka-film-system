@@ -9845,7 +9845,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <button class="btn-sm" id="po-rescan" onclick="poScan(true)">🔄 再スキャン</button>
       <button class="btn-sm" id="po-cw-sync" onclick="poChatworkSync(this)" title="ChatworkのDMルームを自動取得してメンバーに紐付けます">🔗 ChatworkDM同期</button>
       <button class="btn-sm" id="po-withholding-btn" onclick="openWithholdingModal()" title="支払日ベースの源泉徴収税額の集計・納付用／支払調書用スプレッドシート出力（ADR 054）">🧾 源泉徴収</button>
-      <button class="btn-sm" id="po-prep-btn" onclick="openPayoutPrepModal()" title="承認済みでまだ払っていない分を人ごとにまとめ、GMOあおぞら一括振込の CSV 作成・支払い記録・着金後の連絡を行います（ADR 058）">🏦 月末の支払い準備</button>
+      <button class="btn-sm" id="po-prep-btn" onclick="openPayoutPrepModal()" title="承認済みでまだ払っていない分を人ごとにまとめ、GMOあおぞら一括振込の CSV 作成・支払い記録・着金後の連絡を行います（ADR 060）">🏦 月末の支払い準備</button>
       <span id="po-updated" style="margin-left:auto;font-size:11px;color:var(--text-muted)"></span>
     </div>
     <div style="font-size:12px;color:var(--text-muted);margin-bottom:12px">メンバーの月次請求書PDF（Drive）と振込状況の消し込みを管理します。読み込み時にDriveを再スキャンします（新しいPDFがある月は数十秒かかることがあります）。</div>
@@ -9969,7 +9969,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
   </div>
 </div>
 
-<!-- 🏦 月末の支払い準備（ADR 058）: 振込管理ヘッダーの「🏦 月末の支払い準備」から開く。描画は public/js/payout-prep.js の openPayoutPrepModal() -->
+<!-- 🏦 月末の支払い準備（ADR 060）: 振込管理ヘッダーの「🏦 月末の支払い準備」から開く。描画は public/js/payout-prep.js の openPayoutPrepModal() -->
 <div class="modal-overlay" id="modal-payout-prep" style="z-index:300">
   <style>
     #modal-payout-prep .pp-tbl{width:100%;border-collapse:collapse;font-size:13px;min-width:980px}
@@ -32454,7 +32454,7 @@ function loadPayoutPage() {
   // ディープリンク ?page=payout&withholding=YYYY-MM は withholding.js が window._whOpenOnPayoutLoad に積み、ここで 1 回だけ開く
   {
     const _wh = document.getElementById('po-withholding-btn'); if (_wh) _wh.style.display = hasPermission('payout.page') ? '' : 'none';
-    // 🏦 月末の支払い準備（ADR 058）も同じ出し分け（サーバー側は payout.page ＋ requireSuperAdmin）
+    // 🏦 月末の支払い準備（ADR 060）も同じ出し分け（サーバー側は payout.page ＋ requireSuperAdmin）
     const _pp = document.getElementById('po-prep-btn'); if (_pp) _pp.style.display = hasPermission('payout.page') ? '' : 'none';
     const _whOpen = window._whOpenOnPayoutLoad;
     if (_whOpen && hasPermission('payout.page') && typeof openWithholdingModal === 'function') { window._whOpenOnPayoutLoad = null; setTimeout(() => openWithholdingModal(_whOpen), 0); }

@@ -1,6 +1,6 @@
 /* ============================================================
  * payout-prep.js — 🏦 月末の支払い準備（振込管理 #page-payout のモーダル modal-payout-prep）
- *   ADR 058（docs/design/decisions/058-payout-prep-manual-upload.md）。
+ *   ADR 060（docs/design/decisions/060-payout-prep-manual-upload.md）。
  *   あおぞら銀行 API（ADR 054）が使えるまでの「CSV を銀行画面に手でアップロードする」経路。
  *
  *   公開 API（window）:
@@ -57,7 +57,7 @@
       if (!months.length || amount <= 0) continue;
       out.push({ row: r, months, amount });
     }
-    // 外部の支払先（ADR 058 Stage 3）: 支払予定ごとに選ぶ
+    // 外部の支払先（ADR 060 Stage 3）: 支払予定ごとに選ぶ
     for (const r of extRows()) {
       if (!r.payable) continue;
       const payments = r.payments.filter(pm => S.extSel.has(String(pm.id)));
@@ -150,7 +150,7 @@
     return `<table class="pp-tbl"><thead><tr>${head}</tr></thead><tbody>${body}${renderExtRows()}</tbody></table>`;
   }
 
-  // 外部の支払先（請求書なし・ADR 058 Stage 3）の行。支払予定ごとにチェック
+  // 外部の支払先（請求書なし・ADR 060 Stage 3）の行。支払予定ごとにチェック
   function renderExtRows() {
     const rows = extRows();
     if (!rows.length) return '';
@@ -404,7 +404,7 @@
     });
   }
 
-  // ---------- 振込用カナ名義（ADR 058 Stage 3）----------
+  // ---------- 振込用カナ名義（ADR 060 Stage 3）----------
   function editKana(uid) {
     return withBusy(async () => {
       const r = rowOf(uid);
@@ -425,7 +425,7 @@
     return data;
   }
 
-  // ---------- ④ 外部の支払先・支払予定（ADR 058 Stage 3）----------
+  // ---------- ④ 外部の支払先・支払予定（ADR 060 Stage 3）----------
   const INV_OPTS = [['none', '請求書なし（まだ）'], ['received', '請求書あり'], ['not_needed', '請求書は不要']];
   function renderExt() {
     const box = el('pp-ext');

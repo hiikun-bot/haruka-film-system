@@ -1,4 +1,4 @@
-# 058. 月末の支払い準備（GMOあおぞら 一括振込 CSV の手アップロード経路）
+# 060. 月末の支払い準備（GMOあおぞら 一括振込 CSV の手アップロード経路）
 
 - **Status**: Accepted（Stage 1・2・3 の PR まで。Stage 3 は Stage 2 の migration 適用後にマージ）
 - **Date**: 2026-11-30
