@@ -1,6 +1,6 @@
 /* ============================================================
  * payout-prep.js — 🏦 月末の支払い準備（振込管理 #page-payout のモーダル modal-payout-prep）
- *   ADR 058（docs/design/decisions/058-payout-prep-manual-upload.md）。
+ *   ADR 060（docs/design/decisions/060-payout-prep-manual-upload.md）。
  *   あおぞら銀行 API（ADR 054）が使えるまでの「CSV を銀行画面に手でアップロードする」経路。
  *
  *   公開 API（window）:

@@ -1,6 +1,6 @@
 // routes/payout-prep.js
 // =============================================================
-// 🏦 月末の支払い準備 API（ADR 058）
+// 🏦 月末の支払い準備 API（ADR 060）
 //   あおぞら銀行 API（ADR 054）が使えるようになるまでの「CSV を銀行画面に手でアップロードする」経路。
 //
 // mount: server.js で app.use('/api/haruka/admin/payout-prep', require('./routes/payout-prep'))

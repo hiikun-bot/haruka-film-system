@@ -1,4 +1,4 @@
-// utils/payout-prep.js（ADR 058 月末の支払い準備）の純関数テスト
+// utils/payout-prep.js（ADR 060 月末の支払い準備）の純関数テスト
 // 合算・突き合わせ・口座の不備・振込用カナ名義の優先・GMO 一括振込 CSV（Shift_JIS・CRLF・ヘッダーなし）・着金日の検証
 
 const prep = require('../../utils/payout-prep');

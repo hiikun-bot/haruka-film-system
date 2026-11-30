@@ -1,4 +1,4 @@
-// utils/payout-prep.js — 🏦 月末の支払い準備（ADR 058）の純関数
+// utils/payout-prep.js — 🏦 月末の支払い準備（ADR 060）の純関数
 // =============================================================
 // DB・HTTP 非依存。routes/payout-prep.js が取ってきた行を渡して、
 //   1) 承認済みの請求書 × 振込記録（payout_records の paid）→「まだ払っていない分」を人ごとにまとめる
@@ -41,7 +41,7 @@ function clampLookback(v) {
 }
 
 /**
- * 振込用の口座（全銀形式）。振込用カナ名義（users.transfer_holder_kana・ADR 058 Stage 2）があればそれを受取人名に使う。
+ * 振込用の口座（全銀形式）。振込用カナ名義（users.transfer_holder_kana・ADR 060 Stage 2）があればそれを受取人名に使う。
  * 無ければ従来どおり口座名義（account_holder_kana）から作る。
  * @returns {{ ok, item, errors, warnings, name_source: 'transfer'|'account', name_needs_check: boolean }}
  */

@@ -1,4 +1,4 @@
-// utils/payout-prep-source.js — 🏦 月末の支払い準備（ADR 058）のデータ読み出し（Supabase）
+// utils/payout-prep-source.js — 🏦 月末の支払い準備（ADR 060）のデータ読み出し（Supabase）
 // =============================================================
 // 計算は utils/payout-prep.js（純関数）。ここは「まとめて読む」だけ:
 //   invoices（メンバー請求書・approved / submitted・立替経費の明細を埋め込み）… 1 問い合わせ（1000 行ごとにページング）
