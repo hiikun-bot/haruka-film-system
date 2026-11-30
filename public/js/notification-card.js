@@ -39,6 +39,9 @@ const ICON_BY_TYPE = {
   project_join_request: '🙋',
   // 納品完了の取り消し（担当 D/P・管理者・PD が戻したとき。制作担当・下書き請求書の持ち主・管理者向け）
   delivery_reverted: '↩️',
+  // 月末の請求の知らせ（ADR 059）: 請求書の提出（メンバー）/ 月の途中の点検（担当 D・P）
+  invoice_submit_reminder: '🧾',
+  midmonth_check: '📋',
 };
 
 // HTMLエスケープ — ユーザー入力を安全に埋め込むための関数

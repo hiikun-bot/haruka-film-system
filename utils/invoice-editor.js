@@ -228,6 +228,38 @@
     return null;
   }
 
+  // ---------- 候補の取得条件（請求書エディタと月末の知らせ ADR 059 で共用） ----------
+
+  // 候補・明細の CR 取得用 select（base64 列は入れない・PR #940）。resolveCreativeRoleCost が読む列を含める
+  const CANDIDATE_CREATIVE_SELECT = `
+  id, file_name, status, creative_type, final_deadline, draft_deadline, delivered_at, first_draft_submitted_at,
+  delivered_director_ids, delivered_producer_ids, project_id, line_id, category_id,
+  projects(id, name, director_id, producer_id, billing_timing, clients(name, client_code)),
+  creative_assignments(user_id, role, rank_applied)
+`;
+
+  /**
+   * 候補の OR 条件（PostgREST の or フィルタ文字列）。遡り範囲〜対象月末の計上イベント ＋ 対象月が締切の未納品。
+   * 新方式の開始月（notBeforeYm）より前には遡らない。classifyCandidate に渡す前の粗い絞り込みに使う
+   */
+  function candidateOrFilter(year, month, notBeforeYm) {
+    const targetYm = ymOf(year, month);
+    const startYm = previousStartYm(targetYm, notBeforeYm);
+    const [sy, sm] = startYm.split('-').map(Number);
+    const startIso = jstMonthRangeIso(sy, sm).startIso;
+    const endIso = jstMonthRangeIso(year, month).endIso;
+    const windowStartDate = `${startYm}-01`;
+    const targetStartDate = `${targetYm}-01`;
+    const targetEndDate = invoiceDate(year, month);
+    return [
+      `and(delivered_at.gte.${startIso},delivered_at.lt.${endIso})`,
+      `and(first_draft_submitted_at.gte.${startIso},first_draft_submitted_at.lt.${endIso})`,
+      `and(delivered_at.is.null,final_deadline.gte.${windowStartDate},final_deadline.lte.${targetEndDate})`,
+      `and(delivered_at.is.null,final_deadline.is.null,draft_deadline.gte.${windowStartDate},draft_deadline.lte.${targetEndDate})`,
+      `and(first_draft_submitted_at.is.null,draft_deadline.gte.${targetStartDate},draft_deadline.lte.${targetEndDate})`,
+    ].join(',');
+  }
+
   // ---------- 本人の役割（1 CR × 役割 = 1 行） ----------
 
   function snapshotDirectorId(c) { return myStats ? myStats.snapshotDirectorId(c) : null; }
@@ -666,6 +698,7 @@
     ymOf, addMonthsYm, jstDateOfIso, dateOnly, jstMonthRangeIso, paymentDueDate, invoiceDate,
     parseExclusiveFrom, isExclusiveYm,
     billingTimingOf, isBillableCreative, billingDateOf, lookbackStartYm, previousStartYm, classifyCandidate,
+    CANDIDATE_CREATIVE_SELECT, candidateOrFilter,
     issuerCostRoles, issuerRankApplied, billedKey,
     CO_ASSIGNEE_ROLE_BY_COST_TYPE, coAssigneeIds, coAssigneeNote,
     parseMoney, isCrLine, isFixedLine, isManualLine, isExpenseLine, isManualExpenseLine, isAdjustmentLine, lineKind,

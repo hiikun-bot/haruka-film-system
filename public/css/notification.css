@@ -363,6 +363,8 @@
 .notification-card-icon.type-deadline      { background: #DC2626; } /* 赤 */
 .notification-card-icon.type-assignment    { background: #8B5CF6; } /* 紫 */
 .notification-card-icon.type-invoice       { background: #6366F1; } /* インディゴ */
+.notification-card-icon.type-invoice_submit_reminder { background: #6366F1; } /* インディゴ（請求書の提出・ADR 059） */
+.notification-card-icon.type-midmonth_check { background: #0EA5E9; } /* 水色（月の途中の点検・ADR 059） */
 .notification-card-icon.type-default       { background: #6B7280; } /* グレー（種別不明時のフォールバック） */
 
 /* カードのテキスト本体 */
