@@ -67,6 +67,7 @@
 | 🏅 マイ実績 / my-stats / 本人専用データ / isCreativeOfUser / 自分のクリエイティブ判定 / 順位・比較を出さない | [decisions/036](docs/design/decisions/036-my-stats-self-only.md)（本人専用の前例は [decisions/032](docs/design/decisions/032-personal-goals.md)） |
 | 👏 作品への拍手 / 💬 ひとこと / portfolio_reactions / portfolio_comments / リアクション定義の共通化（utils/reactions.js） / 通知の宛先（制作担当） / 24h 抑制 | [decisions/042](docs/design/decisions/042-portfolio-reactions.md) |
 | 🎬 新着納品ショーケース / showcase / スライドショー / まとめてナイス！ / showcase_hidden / 既読はlocalStorage / 作品ページ先頭 `#pf-showcase` / ホーム1行導線 / ナビ「🏆 作品」未見バッジ | [decisions/042](docs/design/decisions/042-portfolio-reactions.md)（追補 2026-09-17・2026-09-20・2026-09-23） |
+| 🧾⏰ 月末の請求の知らせ / 請求書の提出リマインド / 月の途中の点検 / monthend_notify_* / 締め日 | [decisions/059](docs/design/decisions/059-monthend-invoice-notify.md)（判定は 046 のエディタと共用・送り方は 049） |
 | 🧾 請求書 PDF の Drive 自動保存 / pdfkit / invoice-pdf / member_invoice_folders への同名上書き / 振込管理スキャンとの整合 | [decisions/047](docs/design/decisions/047-invoice-pdf-auto-drive.md) |
 | 🙋 案件への参加申請 / project_join_requests / 宛先選択（P・D・管理者）/ 承認で支払先登録 | [decisions/051](docs/design/decisions/051-project-join-request.md) |
 | 🎞 思い出アルバム / 合宿・イベントの写真・動画 / memories / Drive 直送 / アルバム・投稿者フォルダ | [decisions/052](docs/design/decisions/052-memories-album-drive.md) |

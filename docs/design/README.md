@@ -75,6 +75,7 @@ NNN は連番（`001`, `002`, ...）。
 | [037](decisions/037-director-pricing-with-admin-approval.md) | ディレクターも単価を設定可・承認権限なしの単価変更は有効なまま admin 承認待ち | pricing, estimate, permissions, approval, director |
 | [044](decisions/044-tweet-reactions-extended-palette.md) | つぶやきのリアクションは「基本 5 種 ＋『＋』で開く拡張パレット（🤣 🔥 🎉 …約 40 種）」。DB は形式 CHECK のみ・許可値はコード側 | tweets, reactions, emoji, picker, palette, notifications |
 | [056](decisions/056-sales-crm-business-cards.md) | 🤝 営業・名刺管理：名刺を全員で共有し進み具合をかんばんで見る。メールは本人の Gmail から確認して送る（本人か代理のみ）。プロモ動画の紹介ページ URL・AI は月次上限 | sales, crm, business-card, pipeline, gmail, promo-page, ai, delegation |
+| [059](decisions/059-monthend-invoice-notify.md) | 月末の請求の知らせ：メンバーへ請求書の提出（20・24・25 日・締め日 25 日）／担当 D・P へ月の途中の点検（20 日）。判定は請求書エディタと同じ・本人だけに 1 人 1 通・既定 OFF・空撃ちあり | notifications, invoices, monthend, chatwork, scheduler |
 
 ### 共通参照
 - [philosophy.md](philosophy.md) — 共通設計原則

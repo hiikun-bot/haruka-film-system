@@ -1210,6 +1210,27 @@ router.post('/admin/delivery-ledger/recon/notify', requireAuth, requireRole('adm
   }
 });
 
+// ADR 059: 月末の請求の知らせ。ワーカが請求書エディタと同じ単価行の読み出しを使えるように登録する
+require('../workers/monthend-notifier').setDeps({ loadInvoiceEstimateLines });
+
+// ADR 059: 空撃ち（管理者）。指定日に送るとしたら誰に何が届くかを返す。送信・記録は一切しない。
+//   GET /admin/monthend-notify/preview?date=YYYY-MM-DD（省略時は今日 JST）&kind=invoice|midmonth|both（既定 both）
+router.get('/admin/monthend-notify/preview', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const MN = require('../utils/monthend-notify');
+    const { jstToday } = require('../utils/overdue-notify');
+    const date = req.query.date ? String(req.query.date).trim() : jstToday();
+    if (!MN.isYmd(date) || MN.addDaysYmd(date, 0) !== date) return res.status(400).json({ error: 'date は YYYY-MM-DD 形式で指定してください' });
+    const kind = String(req.query.kind || 'both');
+    const kinds = kind === 'invoice' ? ['invoice'] : kind === 'midmonth' ? ['midmonth'] : ['invoice', 'midmonth'];
+    const { preview } = require('../workers/monthend-notifier');
+    res.json(await preview({ date, kinds }));
+  } catch (e) {
+    console.error('[monthend-notify/preview] failed:', e?.message || e);
+    res.status(500).json({ error: e?.message || String(e) });
+  }
+});
+
 router.get('/projects/:id', async (req, res) => {
   // ADR 017: liaison + director に is_external / external_company を含めて返す
   const detailSelectWith = `
@@ -21088,12 +21109,8 @@ async function ieTrashReceiptFiles(fileIds, where) {
 }
 
 // 候補・明細の CR 取得用 select（base64 列は入れない・PR #940）。resolveCreativeRoleCost が読む列を含める
-const IE_CREATIVE_SELECT = `
-  id, file_name, status, creative_type, final_deadline, draft_deadline, delivered_at, first_draft_submitted_at,
-  delivered_director_ids, delivered_producer_ids, project_id, line_id, category_id,
-  projects(id, name, director_id, producer_id, billing_timing, clients(name, client_code)),
-  creative_assignments(user_id, role, rank_applied)
-`;
+// 月末の知らせ（ADR 059）と同じ候補を見るため、定義は utils/invoice-editor.js に置く
+const IE_CREATIVE_SELECT = IE.CANDIDATE_CREATIVE_SELECT;
 const IE_IN_CHUNK = 150; // .in() の URL 長対策（uuid 36 文字 × 150 ≒ 5.6KB）
 
 function ieChunk(arr, n = IE_IN_CHUNK) {
@@ -21305,21 +21322,7 @@ async function ieBuildCrRows(issuerId, creativeIds, { sortStart = 0, excludeKeys
 
 /** 候補の OR 条件（遡り範囲〜対象月末の計上イベント ＋ 対象月が締切の未納品）。新方式の開始月より前には遡らない */
 function ieCandidateOrFilter(year, month, notBeforeYm) {
-  const targetYm = IE.ymOf(year, month);
-  const startYm = IE.previousStartYm(targetYm, notBeforeYm);
-  const [sy, sm] = startYm.split('-').map(Number);
-  const startIso = IE.jstMonthRangeIso(sy, sm).startIso;
-  const endIso = IE.jstMonthRangeIso(year, month).endIso;
-  const windowStartDate = `${startYm}-01`;
-  const targetStartDate = `${targetYm}-01`;
-  const targetEndDate = IE.invoiceDate(year, month);
-  return [
-    `and(delivered_at.gte.${startIso},delivered_at.lt.${endIso})`,
-    `and(first_draft_submitted_at.gte.${startIso},first_draft_submitted_at.lt.${endIso})`,
-    `and(delivered_at.is.null,final_deadline.gte.${windowStartDate},final_deadline.lte.${targetEndDate})`,
-    `and(delivered_at.is.null,final_deadline.is.null,draft_deadline.gte.${windowStartDate},draft_deadline.lte.${targetEndDate})`,
-    `and(first_draft_submitted_at.is.null,draft_deadline.gte.${targetStartDate},draft_deadline.lte.${targetEndDate})`,
-  ].join(',');
+  return IE.candidateOrFilter(year, month, notBeforeYm);
 }
 
 /** 明細行 → 画面用（kind / 参考単価 / 注意） */

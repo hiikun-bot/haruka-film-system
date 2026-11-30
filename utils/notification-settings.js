@@ -16,7 +16,7 @@
 //   1) migration で notification_settings に <type>_enabled BOOLEAN NOT NULL DEFAULT <既定> 列を追加
 //   2) 下の CATALOG に 1 行追加（column / defaultEnabled / label / description）
 //   3) public/js/notification-card.js の ICON_BY_TYPE にアイコンを追加
-//   常時 ON（設定で止められない）にしたい種別は CATALOG に載せない。
+//   常時 ON（設定で止められない）にしたい種別は CATALOG に載せず、下の ALWAYS_ON_TYPES に 1 行足す（migration 不要）。
 
 // 表示順 = この配列の順（メンバー編集モーダルの通知タブ）
 const CATALOG = [
@@ -103,6 +103,14 @@ const LEGACY_COLUMNS = {
   assignment: { column: 'assignment_enabled', defaultEnabled: true },
   invoice:    { column: 'invoice_enabled',    defaultEnabled: true },
 };
+
+// 本人の受信設定では止められない種別（列を持たない＝常に届く）。業務が止まる知らせは本人の裁量に委ねない（ADR 043 §3）。
+// ここは一覧（どんな常時 ON の種別があるか）を残すための台帳で、判定には使わない（列が無い種別は isEnabledFor が常に true）。
+// 送るかどうかの全体スイッチは管理者が system_settings で持つ（例: ADR 059 の monthend_notify_*_enabled・既定 OFF）。
+const ALWAYS_ON_TYPES = [
+  { type: 'invoice_submit_reminder', icon: '🧾', label: '請求書の提出のお知らせ（締め日前・ADR 059）' },
+  { type: 'midmonth_check',          icon: '📋', label: '月の途中の点検（担当ディレクター／プロデューサー・ADR 059）' },
+];
 
 const BY_TYPE = new Map();
 for (const c of CATALOG) BY_TYPE.set(c.type, c);
@@ -194,6 +202,7 @@ function publicCatalog() {
 
 module.exports = {
   CATALOG,
+  ALWAYS_ON_TYPES,
   isConfigurableType,
   settingColumnFor,
   defaultEnabledFor,

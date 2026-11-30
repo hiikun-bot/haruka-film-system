@@ -1144,6 +1144,13 @@ const runSchemaSync = require('./db/migrate');
     } catch (e) {
       console.error('[startup] overdue-notifier 起動失敗:', e.message);
     }
+    // 月末の請求の知らせ（ADR 059）: 20・24・25 日の平日 JST 10時台。スイッチ（system_settings）が ON のものだけ送る・既定 OFF
+    try {
+      const { startMonthendNotifier } = require('./workers/monthend-notifier');
+      startMonthendNotifier();
+    } catch (e) {
+      console.error('[startup] monthend-notifier 起動失敗:', e.message);
+    }
     // 単価の承認待ち（ADR 037 追補）: 残っていれば平日 JST 10時台に管理者のマイチャットへまとめて 1 通
     try {
       const { startPricingPendingReminder } = require('./workers/pricing-pending-reminder');
@@ -1217,6 +1224,12 @@ const runSchemaSync = require('./db/migrate');
       stopOverdueNotifier();
     } catch (e) {
       console.error('[shutdown] overdue-notifier 停止失敗:', e.message);
+    }
+    try {
+      const { stopMonthendNotifier } = require('./workers/monthend-notifier');
+      stopMonthendNotifier();
+    } catch (e) {
+      console.error('[shutdown] monthend-notifier 停止失敗:', e.message);
     }
     try {
       const { stopPricingPendingReminder } = require('./workers/pricing-pending-reminder');
