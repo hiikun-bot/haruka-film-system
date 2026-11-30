@@ -1,4 +1,4 @@
--- 月末の支払い準備 Stage 2（ADR 058）: 振込用カナ名義 ＋ 外部の支払先・支払予定
+-- 月末の支払い準備 Stage 2（ADR 060）: 振込用カナ名義 ＋ 外部の支払先・支払予定
 --
 -- 1) users.transfer_holder_kana
 --    屋号つき口座の振込用の受取人名（「屋号カナ＋氏名カナ」）。あれば GMO 一括振込 CSV の受取人名に優先して使う。
@@ -16,7 +16,7 @@
 -- ============================================================
 ALTER TABLE users ADD COLUMN IF NOT EXISTS transfer_holder_kana TEXT;
 COMMENT ON COLUMN users.transfer_holder_kana IS
-  'ADR058: 振込用の受取人名（カナ）。屋号つき口座の「屋号カナ＋氏名カナ」など。あれば GMO 一括振込 CSV で account_holder_kana より優先。管理者が入力';
+  'ADR060: 振込用の受取人名（カナ）。屋号つき口座の「屋号カナ＋氏名カナ」など。あれば GMO 一括振込 CSV で account_holder_kana より優先。管理者が入力';
 
 -- ============================================================
 -- 2) external_payees: 外部の支払先
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS external_payees (
   created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-COMMENT ON TABLE external_payees IS 'ADR058: HFS に請求書の無い外部の支払先（外注の個人・事業者）。管理者のみ。口座は任意';
+COMMENT ON TABLE external_payees IS 'ADR060: HFS に請求書の無い外部の支払先（外注の個人・事業者）。管理者のみ。口座は任意';
 ALTER TABLE external_payees ENABLE ROW LEVEL SECURITY;
 
 CREATE OR REPLACE FUNCTION external_payees_touch_bank_info_updated_at() RETURNS trigger
@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS external_payments (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-COMMENT ON TABLE external_payments IS 'ADR058: 外部の支払先への支払予定（相手・金額・期限・請求書の有無・支払済みか）。月末の支払い準備の一覧に並ぶ';
+COMMENT ON TABLE external_payments IS 'ADR060: 外部の支払先への支払予定（相手・金額・期限・請求書の有無・支払済みか）。月末の支払い準備の一覧に並ぶ';
 CREATE INDEX IF NOT EXISTS idx_external_payments_year_month ON external_payments(year, month);
 CREATE INDEX IF NOT EXISTS idx_external_payments_payee ON external_payments(payee_id);
 CREATE INDEX IF NOT EXISTS idx_external_payments_unpaid ON external_payments(status) WHERE status = 'unpaid';
