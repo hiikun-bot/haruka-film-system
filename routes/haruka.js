@@ -21323,7 +21323,7 @@ function ieCandidateOrFilter(year, month, notBeforeYm) {
 }
 
 /** 明細行 → 画面用（kind / 参考単価 / 注意） */
-function ieItemView(it, { creative, refPrice, requireReceipt = ieReceiptSupported() }) {
+function ieItemView(it, { creative, refPrice, coAssignees = [], requireReceipt = ieReceiptSupported() }) {
   const kind = IE.lineKind(it); // cr / fixed / expense（手で足した立替経費）/ manual
   const ref = kind === 'cr' ? (refPrice != null ? refPrice : (it.original_unit_price ?? null)) : null;
   const project = creative ? creative.projects : null;
@@ -21346,6 +21346,9 @@ function ieItemView(it, { creative, refPrice, requireReceipt = ieReceiptSupporte
     sort_order: it.sort_order ?? 0,
     amount: IE.lineAmount(it),
     issues: IE.lineIssues(it, ref, { requireReceipt }),
+    // 同じ CR に同じ役割（D / P）で登録されているほかの人の表示名。画面の注意書き用で、金額・提出チェックには使わない
+    // （ADR 046 追補 2026-11-30（2））
+    co_assignees: kind === 'cr' ? coAssignees : [],
     ...ieReceiptView(it),
     ...ieMediaView(creative),
   };
@@ -21394,18 +21397,59 @@ async function ieLoadItems(invoiceId) {
   return data || [];
 }
 
+/**
+ * ディレクション費 / プロデュース費 の行について、同じ CR に同じ役割で登録されているほかの人の表示名を引く
+ * （ADR 046 追補 2026-11-30（2）。画面の注意書き用。止めない・金額に使わない）。
+ * 対象の user_id をまとめて 1 回で読む（N+1 なし）。名前が読めなくてもエディタは開けるよう、失敗は空で返す。
+ * @returns {Promise<Map<string, string[]>>} 明細 id → 表示名（「ニックネーム（名前）」）の配列
+ */
+async function ieLoadCoAssignees(items, creativesById, issuerId, designationsByCreative) {
+  const idsByItem = new Map();
+  const allIds = new Set();
+  for (const it of (items || [])) {
+    if (!it || !it.creative_id || !IE.CO_ASSIGNEE_ROLE_BY_COST_TYPE[it.cost_type]) continue;
+    const creative = creativesById.get(it.creative_id);
+    if (!creative) continue;
+    const ids = IE.coAssigneeIds(creative, issuerId, it.cost_type, designationsByCreative ? designationsByCreative.get(creative.id) : null);
+    if (!ids.length) continue;
+    idsByItem.set(it.id, ids);
+    for (const id of ids) allIds.add(id);
+  }
+  const out = new Map();
+  if (!allIds.size) return out;
+  const nameById = new Map();
+  try {
+    const results = await Promise.all(ieChunk([...allIds]).map(chunk =>
+      supabase.from('users').select('id, full_name, nickname').in('id', chunk)));
+    for (const r of results) {
+      if (r.error) throw new Error(r.error.message);
+      for (const u of (r.data || [])) nameById.set(u.id, formatUserLabel(u));
+    }
+  } catch (e) {
+    console.warn('[invoice-editor] 同じ役割のほかの人の名前を読めませんでした（注意書きは出しません）:', e.message);
+    return out;
+  }
+  for (const [itemId, ids] of idsByItem) {
+    const names = ids.map(id => nameById.get(id)).filter(Boolean);
+    if (names.length) out.set(itemId, names);
+  }
+  return out;
+}
+
 /** エディタ表示用の全体（GET と提出 409 のときに使う）。参考単価はその時点で再計算 */
 async function ieBuildEditorState(inv) {
   const items = await ieLoadItems(inv.id);
   const creativesById = await ieFetchCreativesByIds(items.map(i => i.creative_id), { withFiles: true });
-  const [refPrices, issuerR] = await Promise.all([
-    ieResolveRefPrices([...creativesById.values()], inv.issuer_id),
+  const [{ refPrices, designationsByCreative }, issuerR] = await Promise.all([
+    ieResolvePricing([...creativesById.values()], inv.issuer_id),
     supabase.from('users').select('id, full_name, invoice_registration_number, business_type').eq('id', inv.issuer_id).maybeSingle(),
   ]);
   const issuer = issuerR.data || {};
+  const coAssigneesByItem = await ieLoadCoAssignees(items, creativesById, inv.issuer_id, designationsByCreative);
   const views = items.map(it => ieItemView(it, {
     creative: it.creative_id ? creativesById.get(it.creative_id) : null,
     refPrice: it.creative_id ? (refPrices.get(IE.billedKey(it.creative_id, it.cost_type)) ?? null) : null,
+    coAssignees: coAssigneesByItem.get(it.id) || [],
   }));
   const totals = IE.computeTotals(items, { withholding_enabled: inv.withholding_enabled !== false });
   return {

@@ -283,6 +283,56 @@
     return a ? (a.rank_applied ?? null) : null;
   }
 
+  // ---------- 同じ役割のほかの人（注意書き・ADR 046 追補 2026-11-30（2）） ----------
+
+  // ディレクション費 / プロデュース費 の行 → 担当の役割（ほかの費目は対象外）
+  const CO_ASSIGNEE_ROLE_BY_COST_TYPE = { director_fee: 'director', producer_fee: 'producer' };
+  const CO_ASSIGNEE_ROLE_LABELS = { director: 'ディレクター', producer: 'プロデューサー' };
+
+  /**
+   * この CR で、uid と同じ役割（ディレクション費 / プロデュース費）を請求しうる「ほかの人」の user_id 一覧。
+   * 請求書エディタの行に「◯◯さんも登録されています」と知らせるためだけに使う（金額・提出チェックには使わない）。
+   *   - 対象は issuerCostRoles と同じ見方: 納品時スナップショット（無ければ案件の D / P）＋ 担当の role が同じ人
+   *   - uid 本人は除く。director_as_editor や Wチェックは対象外
+   *   - 受取人指定（opts = payeeDesignations の結果）でその役割が uid に指定されているときは、ほかの人は
+   *     請求できないので空（blockedRoles のときは uid 側に行が出ないので、これも空）
+   * @param {{ designatedRoles?: string[], blockedRoles?: string[] }} [opts]
+   * @returns {string[]}
+   */
+  function coAssigneeIds(creative, uid, costType, opts) {
+    const role = CO_ASSIGNEE_ROLE_BY_COST_TYPE[costType];
+    if (!creative || !uid || !role) return [];
+    const designated = (opts && Array.isArray(opts.designatedRoles)) ? opts.designatedRoles : [];
+    const blocked = (opts && Array.isArray(opts.blockedRoles)) ? opts.blockedRoles : [];
+    if (designated.includes(role) || blocked.includes(role)) return [];
+    const ids = [];
+    const add = (id) => { if (id && id !== uid && !ids.includes(id)) ids.push(id); };
+    add(role === 'director' ? snapshotDirectorId(creative) : snapshotProducerId(creative));
+    for (const a of (creative.creative_assignments || [])) {
+      if (a && a.role === role) add(a.user_id || (a.users && a.users.id) || null);
+    }
+    return ids;
+  }
+
+  /**
+   * 行の下に出す注意書き。names が空・対象外の費目なら ''。
+   * 例: 「⚠ パンセさんもディレクターとして登録されています（ディレクション費の参考単価は1本 1,000円です）。
+   *       どなたが請求するか、念のためご確認ください」
+   * 言い切らない（2 人で分担して両方が請求する案件もあるため、止めずに知らせるだけ）。
+   * @param {string[]} names - 表示名（「ニックネーム（名前）」の形に整えたもの）
+   * @param {string} costType
+   * @param {number|null} [refPrice] - 参考単価（> 0 のときだけ金額を添える）
+   */
+  function coAssigneeNote(names, costType, refPrice) {
+    const role = CO_ASSIGNEE_ROLE_BY_COST_TYPE[costType];
+    const list = (Array.isArray(names) ? names : []).map(n => String(n == null ? '' : n).trim()).filter(Boolean);
+    if (!role || !list.length) return '';
+    const who = list.map(n => `${n}さん`).join('・');
+    const price = Number(refPrice) > 0
+      ? `（${COST_TYPE_LABELS[costType]}の参考単価は1本 ${Number(refPrice).toLocaleString('ja-JP')}円です）` : '';
+    return `⚠ ${who}も${CO_ASSIGNEE_ROLE_LABELS[role]}として登録されています${price}。どなたが請求するか、念のためご確認ください`;
+  }
+
   /** 二重請求判定のキー */
   function billedKey(creativeId, costType) { return `${creativeId}::${costType}`; }
 
@@ -617,6 +667,7 @@
     parseExclusiveFrom, isExclusiveYm,
     billingTimingOf, isBillableCreative, billingDateOf, lookbackStartYm, previousStartYm, classifyCandidate,
     issuerCostRoles, issuerRankApplied, billedKey,
+    CO_ASSIGNEE_ROLE_BY_COST_TYPE, coAssigneeIds, coAssigneeNote,
     parseMoney, isCrLine, isFixedLine, isManualLine, isExpenseLine, isManualExpenseLine, isAdjustmentLine, lineKind,
     lineAmount, computeTotals, expenseOfInvoice, defaultWithholding,
     lineIssues, checkInvoiceForSubmit, crItemLabel, expenseItemLabel, adjustmentItemLabel,

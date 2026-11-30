@@ -64,6 +64,8 @@
 .ie-thumb-play { position: absolute; inset: auto 3px 2px auto; font-size: 9px; color: #fff; background: rgba(0, 0, 0, .55); border-radius: 3px; padding: 0 3px; line-height: 14px; }
 .ie-origin { margin-top: 3px; line-height: 1; }
 .ie-origin:empty { display: none; }
+/* 同じ CR に同じ役割でほかの人も登録されているときの注意書き（ADR 046 追補 2026-11-30（2）。知らせるだけ） */
+.ie-co-note { margin-top: 4px; color: #92400E; font-size: 11px; line-height: 1.5; white-space: normal; }
 .ie-tag-sys { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #DCFCE7; color: #15803D; white-space: nowrap; }
 .ie-tag-chg { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #FFEDD5; color: #C2410C; white-space: nowrap; font-weight: 600; }
 
