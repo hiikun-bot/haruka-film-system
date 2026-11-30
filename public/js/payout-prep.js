@@ -14,7 +14,7 @@
   'use strict';
 
   const MODAL_ID = 'modal-payout-prep';
-  const S = { lookback: 6, data: null, queue: null, sel: new Map(), notifySel: new Set(), loading: false, busy: false };
+  const S = { lookback: 6, data: null, queue: null, sel: new Map(), extSel: new Set(), notifySel: new Set(), loading: false, busy: false };
 
   /* global API */
   function api() { return ((typeof API !== 'undefined' && API) ? API : '/api/haruka') + '/admin/payout-prep'; }
@@ -38,6 +38,8 @@
 
   // ---------- 選択 ----------
   function rowOf(uid) { return ((S.data && S.data.rows) || []).find(r => String(r.user_id) === String(uid)) || null; }
+  function extRows() { return (S.data && S.data.external && S.data.external.available && S.data.external.rows) || []; }
+  function extRowOf(uid) { return extRows().find(r => String(r.user_id) === String(uid)) || null; }
   function payMonths(r) { return r.months.filter(m => !m.blocked); }
   function initSelection() {
     S.sel = new Map();
@@ -55,9 +57,22 @@
       if (!months.length || amount <= 0) continue;
       out.push({ row: r, months, amount });
     }
+    // 外部の支払先（ADR 058 Stage 3）: 支払予定ごとに選ぶ
+    for (const r of extRows()) {
+      if (!r.payable) continue;
+      const payments = r.payments.filter(pm => S.extSel.has(String(pm.id)));
+      const amount = payments.reduce((s, pm) => s + pm.amount, 0);
+      if (!payments.length || amount <= 0) continue;
+      out.push({ row: r, months: [], payments, amount, external: true });
+    }
     return out;
   }
-  function toSelections(list) { return list.map(x => ({ user_id: x.row.user_id, months: x.months.map(m => m.key) })); }
+  function toBody(list) {
+    return {
+      selections: list.filter(x => !x.external).map(x => ({ user_id: x.row.user_id, months: x.months.map(m => m.key) })),
+      external_payment_ids: list.filter(x => x.external).flatMap(x => x.payments.map(pm => pm.id)),
+    };
+  }
 
   // ---------- 描画 ----------
   function shell() {
@@ -80,7 +95,9 @@
       <h3 style="font-size:14px;margin:18px 0 6px">② 銀行で振込の手続きをしたら記録する</h3>
       <div id="pp-mark-bar" style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap"></div>
       <h3 style="font-size:14px;margin:18px 0 6px">③ 着金したら本人に連絡する</h3>
-      <div id="pp-notify"></div>`;
+      <div id="pp-notify"></div>
+      <h3 style="font-size:14px;margin:18px 0 6px">④ 外部の支払先（HFS に請求書の無い外注など）</h3>
+      <div id="pp-ext"></div>`;
   }
 
   function bankCell(r) {
@@ -89,7 +106,12 @@
     const src = r.name_source === 'transfer'
       ? '<span title="振込用カナ名義を使っています" style="font-size:10px;padding:1px 5px;border-radius:5px;background:#e8f5e9;color:#1b5e20;margin-left:4px">振込用名義</span>' : '';
     return `<div style="font-variant-numeric:tabular-nums">${esc(b.bank_code)}-${esc(b.branch_code)} ${esc(b.account_type_label || '')} ${esc(b.account_number_last4)}</div>
-      <div style="font-size:12px">${esc(b.beneficiary_name)}${src}</div>`;
+      <div style="font-size:12px">${esc(b.beneficiary_name)}${src}</div>${kanaBtn(r)}`;
+  }
+  function kanaBtn(r) {
+    if (r.kind === 'external' || !(S.data && S.data.transfer_kana_available)) return '';
+    const label = r.transfer_holder_kana ? '✏️ 振込用名義を直す' : '✏️ 振込用名義を入れる';
+    return `<button class="btn-sm" style="font-size:11px;margin-top:2px" onclick="window.__ppEditKana('${esc(r.user_id)}')" title="屋号つき口座など、口座名義のままでは銀行が受け付けないときの受取人名（例: ﾔﾏﾀﾞｼｮｳﾃﾝ ﾔﾏﾀﾞ ﾀﾛｳ）">${label}</button>`;
   }
 
   function renderTable() {
@@ -125,7 +147,39 @@
         <td style="font-size:11px;min-width:200px;line-height:1.6">${notes}</td>
         <td>${one}</td></tr>`;
     }).join('');
-    return `<table class="pp-tbl"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    return `<table class="pp-tbl"><thead><tr>${head}</tr></thead><tbody>${body}${renderExtRows()}</tbody></table>`;
+  }
+
+  // 外部の支払先（請求書なし・ADR 058 Stage 3）の行。支払予定ごとにチェック
+  function renderExtRows() {
+    const rows = extRows();
+    if (!rows.length) return '';
+    const head = `<tr><td colspan="7" style="background:var(--bg-subtle,#f6f6f6);font-size:12px;font-weight:700">🤝 外部の支払先（請求書なし）</td></tr>`;
+    return head + rows.map(r => {
+      const uid = esc(r.user_id);
+      const pms = r.payments.map(pm => {
+        const box = r.payable
+          ? `<input type="checkbox" ${S.extSel.has(String(pm.id)) ? 'checked' : ''} onchange="window.__ppToggleExt('${esc(pm.id)}',this.checked)">`
+          : '<span title="対象外">—</span>';
+        return `<label style="display:flex;gap:6px;align-items:baseline;font-size:12px">${box}
+          <span>${esc(pm.title)}</span><span style="color:var(--text-muted)">${pm.year}年${pm.month}月・${esc(pm.invoice_status_label || '')}${pm.due_date ? `・期限 ${esc(pm.due_date.slice(5).replace('-', '/'))}` : ''}</span>
+          <span style="margin-left:auto;font-variant-numeric:tabular-nums">${yen(pm.amount)}</span></label>`;
+      }).join('');
+      const selAmount = r.payments.filter(pm => S.extSel.has(String(pm.id))).reduce((s, pm) => s + pm.amount, 0);
+      const notes = [
+        ...r.errors.map(e => `<div style="color:#C0392B;font-weight:700">⛔ ${esc(e)}</div>`),
+        ...r.warnings.map(w => `<div style="color:#8a6d3b">⚠ ${esc(w)}</div>`),
+      ].join('');
+      const one = r.payable ? `<button class="btn-sm" onclick="window.__ppCsvOne('${uid}')" title="この相手だけの CSV（1 行）を保存します">📥 1件分</button>` : '';
+      return `<tr style="${r.payable ? '' : 'background:#fdf3f2'}">
+        <td></td>
+        <td style="white-space:nowrap">${esc(r.display_name)}</td>
+        <td style="min-width:260px">${pms}</td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums;font-weight:700">${yen(selAmount || r.amount)}</td>
+        <td style="white-space:nowrap">${bankCell(r)}</td>
+        <td style="font-size:11px;min-width:200px;line-height:1.6">${notes}</td>
+        <td>${one}</td></tr>`;
+    }).join('');
   }
 
   function renderBars() {
@@ -136,7 +190,8 @@
     if (sum) {
       sum.innerHTML = `${yen(s.people)}人（払える人 ${yen(s.payable_people)}人・${yen(s.payable_amount)}円）`
         + (s.blocked_people ? ` ／ <span style="color:#C0392B;font-weight:700">⛔ 口座の不備などで払えない人 ${yen(s.blocked_people)}人</span>` : '')
-        + (s.pending_invoice_count ? ` ／ 承認待ちの請求書 ${yen(s.pending_invoice_count)}件は対象外` : '');
+        + (s.pending_invoice_count ? ` ／ 承認待ちの請求書 ${yen(s.pending_invoice_count)}件は対象外` : '')
+        + (extRows().length ? ` ／ 外部の支払先 ${yen(extRows().length)}件（${yen(extRows().reduce((a, r) => a + r.amount, 0))}円・選んだものだけ払います）` : '');
     }
     const csv = el('pp-csv-bar');
     if (csv) {
@@ -186,6 +241,7 @@
     if (tbl) tbl.innerHTML = renderTable();
     renderBars();
     renderNotify();
+    renderExt();
   }
 
   // 人をまたいだ二重請求の疑い（#1306 の既存 API）を、未払いのある月について件数だけ知らせる
@@ -223,8 +279,12 @@
       const [unpaid, nq] = await Promise.all([call(`/unpaid?lookback=${S.lookback}`), call('/notify-queue')]);
       S.data = unpaid;
       S.queue = nq.queue || [];
-      if (!keepSelection) initSelection();
-      else for (const uid of [...S.sel.keys()]) { const r = rowOf(uid); if (!r || !r.payable) S.sel.delete(uid); }
+      if (!keepSelection) { initSelection(); S.extSel = new Set(); }
+      else {
+        for (const uid of [...S.sel.keys()]) { const r = rowOf(uid); if (!r || !r.payable) S.sel.delete(uid); }
+        const live = new Set(extRows().filter(r => r.payable).flatMap(r => r.payments.map(pm => String(pm.id))));
+        for (const id of [...S.extSel]) if (!live.has(id)) S.extSel.delete(id);
+      }
       S.notifySel = new Set(S.queue.filter(x => x.sendable).map(x => String(x.user_id)));
       renderAll();
       loadCrossDup();
@@ -241,7 +301,7 @@
   async function downloadCsv(list, fileName, path = '/csv') {
     const res = await window.apiFetch(api() + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ selections: toSelections(list), lookback: S.lookback }),
+      body: JSON.stringify({ ...toBody(list), lookback: S.lookback }),
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -285,6 +345,16 @@
   }
   function csvOne(uid) {
     return withBusy(async () => {
+      const ex = extRowOf(uid);
+      if (ex) {
+        if (!ex.payable) return;
+        const chosen = ex.payments.filter(pm => S.extSel.has(String(pm.id)));
+        const payments = chosen.length ? chosen : ex.payments;
+        const amount = payments.reduce((s, pm) => s + pm.amount, 0);
+        const out = await downloadCsv([{ row: ex, months: [], payments, amount, external: true }], `GMO一括振込_${stamp()}_${safeName(ex.display_name)}.csv`);
+        toast(`CSV を保存しました（${yen(out.total)}円）`, 'success');
+        return;
+      }
       const r = rowOf(uid);
       if (!r || !r.payable) return;
       const set = S.sel.get(String(uid));
@@ -307,7 +377,7 @@
       const msg = `${list.length}人・合計 ${yen(total)}円 を「支払い済み」として記録します。\n着金日: ${paidDate}\n受付番号（メモ）: ${memo || '（なし）'}\n\n本人への連絡は送りません。銀行での振込手続きが済んでいることを確かめてください。`;
       if (!confirm(msg)) return;
       const out = await call('/mark-paid', {
-        selections: toSelections(list), lookback: S.lookback, paid_date: paidDate, memo,
+        ...toBody(list), lookback: S.lookback, paid_date: paidDate, memo,
         expected_count: list.length, expected_total: total,
       });
       const parts = [`${out.marked.length}人を支払い済みにしました`];
@@ -331,6 +401,142 @@
       if (out.failed.length) alert('送れなかった人:\n' + out.failed.map(f => `${f.display_name || ''}: ${f.reason}`).join('\n'));
       await load({ keepSelection: true });
       if (typeof window.loadPayoutPage === 'function' && el('page-payout') && el('page-payout').classList.contains('active')) window.loadPayoutPage();
+    });
+  }
+
+  // ---------- 振込用カナ名義（ADR 058 Stage 3）----------
+  function editKana(uid) {
+    return withBusy(async () => {
+      const r = rowOf(uid);
+      if (!r) return;
+      const cur = r.transfer_holder_kana || '';
+      const v = prompt(`${r.display_name} さんの振込用カナ名義（屋号つき口座は「屋号カナ＋氏名カナ」）。\nあれば CSV の受取人名にこちらを使います。空にすると口座名義に戻ります。`, cur);
+      if (v === null) return;
+      const out = await apiJson('PUT', `/users/${encodeURIComponent(uid)}/transfer-kana`, { transfer_holder_kana: v });
+      toast(out.preview ? `振込用カナ名義を保存しました（CSV では ${out.preview}）` : '振込用カナ名義を消しました（口座名義を使います）', 'success');
+      await load({ keepSelection: true });
+    });
+  }
+
+  async function apiJson(method, path, body) {
+    const res = await window.apiFetch(api() + path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || '処理に失敗しました');
+    return data;
+  }
+
+  // ---------- ④ 外部の支払先・支払予定（ADR 058 Stage 3）----------
+  const INV_OPTS = [['none', '請求書なし（まだ）'], ['received', '請求書あり'], ['not_needed', '請求書は不要']];
+  function renderExt() {
+    const box = el('pp-ext');
+    if (!box) return;
+    const ext = (S.data && S.data.external) || {};
+    if (!ext.available) { box.innerHTML = '<div style="font-size:12px;color:var(--text-muted)">外部の支払先は、DB の準備（migration）が済むと使えます。</div>'; return; }
+    const payees = ext.payees || [];
+    const ym = { y: Number(todayJst().slice(0, 4)), m: Number(todayJst().slice(5, 7)) };
+    const payeeOpts = payees.filter(p => p.is_active !== false).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+    const unpaid = extRows().flatMap(r => r.payments.map(pm => ({ ...pm, payee: r.display_name })));
+    const recent = (ext.recent || []).map(pm => ({ ...pm, payee: (payees.find(p => p.id === pm.payee_id) || {}).name || '' }));
+    const unpaidHtml = unpaid.length ? unpaid.map(pm => `<div style="display:flex;gap:8px;align-items:baseline;font-size:12px;padding:2px 0;flex-wrap:wrap">
+        <span>${esc(pm.payee)}</span><span>${esc(pm.title)}</span><span style="color:var(--text-muted)">${pm.year}年${pm.month}月${pm.due_date ? `・期限 ${esc(pm.due_date)}` : ''}・${esc(pm.invoice_status_label || '')}</span>
+        <span style="font-variant-numeric:tabular-nums">${yen(pm.amount)}円</span>
+        <button class="btn-sm" style="font-size:11px" onclick="window.__ppExt('invoice','${esc(pm.id)}')">請求書の有無</button>
+        <button class="btn-sm" style="font-size:11px" onclick="window.__ppExt('paidOne','${esc(pm.id)}')" title="CSV を使わずに払ったとき">手で払った</button>
+        <button class="btn-sm" style="font-size:11px" onclick="window.__ppExt('cancel','${esc(pm.id)}')">取り消す</button></div>`).join('')
+      : '<div style="font-size:12px;color:var(--text-muted)">未払いの支払予定はありません（未払いのものは上の①の一覧に並びます）</div>';
+    const recentHtml = recent.length ? `<details style="margin-top:6px"><summary style="font-size:12px;cursor:pointer">最近の支払済み・取消（${recent.length}件）</summary>${recent.map(pm => `<div style="font-size:12px;padding:2px 0">
+        ${pm.status === 'paid' ? '✅' : '✖'} ${esc(pm.payee)} ${esc(pm.title)} ${yen(pm.amount)}円 ${pm.paid_at ? `（着金日 ${esc(new Date(pm.paid_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }))}）` : ''}${pm.memo ? ` ${esc(pm.memo)}` : ''}
+        <button class="btn-sm" style="font-size:11px" onclick="window.__ppExt('reopen','${esc(pm.id)}')">未払いに戻す</button></div>`).join('')}</details>` : '';
+    const payeeList = payees.length ? payees.map(p => `<span style="display:inline-flex;gap:4px;align-items:center;font-size:12px;margin:2px 8px 2px 0">
+        ${p.is_active === false ? '<s>' : ''}${esc(p.name)}${p.is_active === false ? '</s>' : ''}
+        <span style="color:var(--text-muted)">${p.has_bank ? `${esc(p.bank_code || '')}-${esc(p.branch_code || '')} ${esc(p.account_number_last4 || '')}` : '口座なし'}</span>
+        <button class="btn-sm" style="font-size:11px" onclick="window.__ppExt('editPayee','${esc(p.id)}')">直す</button></span>`).join('') : '<span style="font-size:12px;color:var(--text-muted)">まだ登録がありません</span>';
+    box.innerHTML = `
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;line-height:1.7">請求書を HFS で出さない外注先への支払いを、その月の支払予定として入れておくと①の一覧に並び、CSV・支払い記録にも入ります。口座は任意です（無い相手は CSV に入らないので、銀行の画面で手で振り込んで「手で払った」を押します）。</div>
+      <div style="font-size:13px;font-weight:600;margin:6px 0 2px">未払いの支払予定</div>${unpaidHtml}${recentHtml}
+      <div style="font-size:13px;font-weight:600;margin:10px 0 2px">支払予定を追加</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;font-size:12px">
+        <label>支払先<br><select class="form-input" id="pp-ext-payee" style="width:auto">${payeeOpts || '<option value="">（先に支払先を登録）</option>'}</select></label>
+        <label>何月分<br><input type="month" class="form-input" id="pp-ext-ym" style="width:auto" value="${ym.y}-${String(ym.m).padStart(2, '0')}"></label>
+        <label style="flex:1;min-width:160px">内容<br><input type="text" class="form-input" id="pp-ext-title" maxlength="200" placeholder="例: 撮影補助 11/12"></label>
+        <label>金額（円）<br><input type="number" class="form-input" id="pp-ext-amount" min="1" step="1" style="width:120px"></label>
+        <label>支払期限<br><input type="date" class="form-input" id="pp-ext-due" style="width:auto"></label>
+        <label>請求書<br><select class="form-input" id="pp-ext-inv" style="width:auto">${INV_OPTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+        <button class="btn-primary" onclick="window.__ppExt('addPayment')" ${payeeOpts ? '' : 'disabled'}>＋ 追加</button>
+      </div>
+      <div style="font-size:13px;font-weight:600;margin:10px 0 2px">支払先</div>
+      <div>${payeeList}</div>
+      <button class="btn-sm" style="margin-top:4px" onclick="window.__ppExt('addPayee')">＋ 支払先を登録</button>`;
+  }
+
+  function askPayee(p) {
+    const cur = p || {};
+    const name = prompt('支払先の名前（会社名・屋号・氏名）', cur.name || '');
+    if (name === null) return null;
+    const kind = confirm('個人ですか？（OK=個人 / キャンセル=事業者）') ? 'individual' : 'business';
+    const wantBank = confirm(cur.has_bank ? '口座を入れ直しますか？（キャンセル=今の口座のまま）' : '口座を登録しますか？（あとからでも登録できます）');
+    const out = { name, payee_kind: kind };
+    if (wantBank) {
+      const bank = prompt('銀行コード（4桁）', '') ?? '';
+      const branch = prompt('支店コード（3桁）', '') ?? '';
+      const type = prompt('科目（普通 / 当座）', '普通') ?? '';
+      const num = prompt('口座番号（7桁）', '') ?? '';
+      const kana = prompt('受取人名（カナ）', '') ?? '';
+      Object.assign(out, { bank_code: bank, branch_code: branch, account_type: type, account_number: num, account_holder_kana: kana });
+    }
+    return out;
+  }
+
+  function extActions(action, id) {
+    return withBusy(async () => {
+      const ext = (S.data && S.data.external) || {};
+      if (action === 'addPayee') {
+        const body = askPayee(null);
+        if (!body) return;
+        await apiJson('POST', '/external/payees', body);
+        toast('支払先を登録しました', 'success');
+      } else if (action === 'editPayee') {
+        const p = (ext.payees || []).find(x => String(x.id) === String(id));
+        if (!p) return;
+        if (p.is_active !== false && confirm(`${p.name} を「使わない」にしますか？（キャンセル=内容を直す）`)) {
+          await apiJson('PATCH', `/external/payees/${id}`, { is_active: false });
+        } else {
+          const body = askPayee(p);
+          if (!body) return;
+          if (p.is_active === false) body.is_active = true;
+          await apiJson('PATCH', `/external/payees/${id}`, body);
+        }
+        toast('支払先を更新しました', 'success');
+      } else if (action === 'addPayment') {
+        const ymv = (el('pp-ext-ym') || {}).value || '';
+        await apiJson('POST', '/external/payments', {
+          payee_id: (el('pp-ext-payee') || {}).value || '',
+          year: ymv.slice(0, 4), month: ymv.slice(5, 7),
+          title: (el('pp-ext-title') || {}).value || '',
+          amount: Number((el('pp-ext-amount') || {}).value || 0),
+          due_date: (el('pp-ext-due') || {}).value || null,
+          invoice_status: (el('pp-ext-inv') || {}).value || 'none',
+        });
+        toast('支払予定を追加しました', 'success');
+      } else if (action === 'invoice') {
+        const v = prompt('請求書の有無: 1=まだ無い / 2=受け取った / 3=不要', '2');
+        const map = { 1: 'none', 2: 'received', 3: 'not_needed' };
+        if (!v || !map[v.trim()]) return;
+        await apiJson('PATCH', `/external/payments/${id}`, { invoice_status: map[v.trim()] });
+      } else if (action === 'paidOne') {
+        const d = prompt('着金日（YYYY-MM-DD・土日祝は不可）', '');
+        if (!d) return;
+        const memo = prompt('受付番号（メモ・任意）', '') || '';
+        await apiJson('PATCH', `/external/payments/${id}`, { status: 'paid', paid_date: d.trim(), memo });
+        toast('支払済みにしました', 'success');
+      } else if (action === 'cancel') {
+        if (!confirm('この支払予定を取り消しますか？')) return;
+        await apiJson('PATCH', `/external/payments/${id}`, { status: 'cancelled' });
+      } else if (action === 'reopen') {
+        if (!confirm('未払いに戻しますか？（着金日は消えます）')) return;
+        await apiJson('PATCH', `/external/payments/${id}`, { status: 'unpaid' });
+      }
+      await load({ keepSelection: true });
     });
   }
 
@@ -365,4 +571,7 @@
   window.__ppCsvOne = csvOne;
   window.__ppMarkPaid = markPaid;
   window.__ppNotify = notify;
+  window.__ppToggleExt = (id, on) => { if (on) S.extSel.add(String(id)); else S.extSel.delete(String(id)); renderAll(); };
+  window.__ppEditKana = editKana;
+  window.__ppExt = extActions;
 })(window, document);

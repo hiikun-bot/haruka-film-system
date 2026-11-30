@@ -10,7 +10,7 @@
 // テスト: tests/utils/payout-prep.test.js
 // =============================================================
 
-const { buildBeneficiary, maskAccountNumber, accountTypeLabel } = require('./zengin-format');
+const { buildBeneficiary, maskAccountNumber, accountTypeLabel, normalizeBeneficiaryName } = require('./zengin-format');
 const plan = require('./bank-transfer-plan');
 const { isMemberInvoice } = require('./invoice-type');
 const { buildPayoutMessage } = require('./payout');
@@ -189,6 +189,7 @@ function buildRow({ userId, user, months, now }) {
     bank_recent_days_remaining: bankRecentDays,
     name_source: bene.name_source,
     name_needs_check: !!bene.name_needs_check,
+    transfer_holder_kana: user && user.transfer_holder_kana ? String(user.transfer_holder_kana) : null,
     beneficiary: bene.ok ? bene.item : null,
   };
 }
@@ -436,6 +437,7 @@ function buildNotifyQueue({ records, users, todayJst }) {
 function publicRow(row) {
   const b = row.beneficiary;
   return {
+    kind: 'member',
     user_id: row.user_id,
     full_name: row.full_name,
     nickname: row.nickname,
@@ -450,6 +452,7 @@ function publicRow(row) {
     bank_recent_days_remaining: row.bank_recent_days_remaining,
     name_source: row.name_source,
     name_needs_check: row.name_needs_check,
+    transfer_holder_kana: row.transfer_holder_kana || null,
     bank: b ? {
       bank_code: b.bank_code,
       branch_code: b.branch_code,
@@ -464,6 +467,216 @@ function publicRow(row) {
       has_record: !!m.payout_record_id,
     })),
   };
+}
+
+// ---------- 振込用カナ名義（ADR 058 Stage 3・users.transfer_holder_kana）----------
+
+/**
+ * 管理者が入れた振込用カナ名義を検証する。空なら「消す」（null）。
+ * 保存するのは入力そのもの（全角カナでもよい）で、CSV に出すときに normalizeBeneficiaryName で半角にする。
+ * 使えない文字が混ざる・30 文字を超えるときは保存させない（受取人名が黙って変わるのを防ぐ）。
+ * @returns {{ ok: true, value: string|null, preview: string|null } | { ok: false, error: string }}
+ */
+function validateTransferKana(input) {
+  const raw = String(input == null ? '' : input).replace(/[\r\n\t]+/g, ' ').trim();
+  if (!raw) return { ok: true, value: null, preview: null };
+  if (raw.length > 60) return { ok: false, error: '振込用カナ名義が長すぎます' };
+  const n = normalizeBeneficiaryName(raw);
+  if (n.error) return { ok: false, error: n.error };
+  if (n.warnings.length) return { ok: false, error: `${n.warnings.join(' / ')}。カナ・英大文字・数字・( ) . - / のみで入れてください` };
+  if (n.value.includes(',')) return { ok: false, error: 'カンマは CSV で使えないため入れられません' };
+  return { ok: true, value: raw, preview: n.value };
+}
+
+// ---------- 外部の支払先（ADR 058 Stage 3・external_payees / external_payments）----------
+
+const EXTERNAL_INVOICE_STATUSES = ['none', 'received', 'not_needed'];
+const EXTERNAL_INVOICE_LABEL = { none: '請求書なし', received: '請求書あり', not_needed: '不要' };
+const EXTERNAL_KEY_PREFIX = 'ext:';
+
+/**
+ * 外部の支払先の未払いの支払予定を、相手ごとに 1 行にまとめる（メンバーの行と同じ形・kind='external'）。
+ * 口座が無い相手は CSV に入れられない（手で振り込むか口座を登録する）。
+ */
+function buildExternalRows({ payees, payments, todayJst, now = Date.now() }) {
+  const payeeById = new Map((payees || []).map(p => [p.id, p]));
+  const byPayee = new Map();
+  for (const pm of payments || []) {
+    if (!pm || String(pm.status) !== 'unpaid') continue;
+    if (!byPayee.has(pm.payee_id)) byPayee.set(pm.payee_id, []);
+    byPayee.get(pm.payee_id).push(pm);
+  }
+  const rows = [];
+  for (const [payeeId, list] of byPayee) {
+    const payee = payeeById.get(payeeId) || null;
+    list.sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')) || monthIndex(a.year, a.month) - monthIndex(b.year, b.month));
+    const errors = [];
+    const warnings = [];
+    if (!payee) errors.push('支払先が見つかりません');
+    if (payee && payee.is_active === false) warnings.push('使わない設定の支払先です');
+    const hasBank = !!(payee && (payee.bank_code || payee.branch_code || payee.account_number));
+    let bene = { ok: false, item: null, errors: [], warnings: [] };
+    if (!hasBank) errors.push('口座が登録されていません（CSV に入れられません。銀行の画面で手で振り込むか、口座を登録してください）');
+    else {
+      bene = buildBeneficiary(payee);
+      if (!bene.ok) errors.push(...bene.errors.map(e => `口座の不備: ${e}`));
+      warnings.push(...bene.warnings);
+    }
+    let bankRecentDays = null;
+    const t = payee && payee.bank_info_updated_at ? new Date(payee.bank_info_updated_at).getTime() : NaN;
+    if (hasBank && Number.isFinite(t) && (now - t) / 86400000 < plan.BANK_INFO_GUARD_DAYS) {
+      bankRecentDays = Math.max(1, Math.ceil(plan.BANK_INFO_GUARD_DAYS - (now - t) / 86400000));
+      warnings.push(`口座情報が登録・変更されてから 7 日以内です（あと ${bankRecentDays} 日）。相手に確かめてから払ってください`);
+    }
+    for (const pm of list) {
+      if (pm.due_date && todayJst && String(pm.due_date) < todayJst) warnings.push(`「${pm.title}」の支払期限（${pm.due_date}）を過ぎています`);
+      if (pm.invoice_status === 'none') warnings.push(`「${pm.title}」は請求書をまだ受け取っていません`);
+    }
+    const amount = list.reduce((s, pm) => s + (Number(pm.amount) || 0), 0);
+    if (amount <= 0) errors.push('振込額が 0 円以下です');
+    const name = payee ? String(payee.name || '') : '';
+    rows.push({
+      kind: 'external',
+      user_id: `${EXTERNAL_KEY_PREFIX}${payeeId}`,
+      payee_id: payeeId,
+      full_name: name,
+      nickname: null,
+      display_name: name || '(不明な支払先)',
+      is_active: payee ? payee.is_active !== false : false,
+      payments: list.map(pm => ({
+        id: pm.id, year: Number(pm.year), month: Number(pm.month), title: pm.title, amount: Number(pm.amount) || 0,
+        due_date: pm.due_date || null, invoice_status: pm.invoice_status || 'none', memo: pm.memo || null,
+      })),
+      months: [],
+      amount,
+      invoice_count: 0,
+      payable: errors.length === 0,
+      default_selected: false, // 外部の支払先は毎回選んで払う（既定では選ばない）
+      errors,
+      warnings: [...new Set(warnings)],
+      bank_recent_days_remaining: bankRecentDays,
+      name_source: 'account',
+      name_needs_check: false,
+      beneficiary: bene.ok ? bene.item : null,
+    });
+  }
+  rows.sort((a, b) => (a.display_name < b.display_name ? -1 : a.display_name > b.display_name ? 1 : 0));
+  return rows;
+}
+
+/**
+ * 外部の支払予定の選択（支払予定の id の配列）で絞る。
+ * @returns {{ rows: Array<object>, problems: string[] }}
+ */
+function applyExternalSelection(rows, paymentIds) {
+  const want = new Set((paymentIds || []).map(String));
+  const out = [];
+  const problems = [];
+  const found = new Set();
+  for (const row of rows || []) {
+    const pms = row.payments.filter(pm => want.has(String(pm.id)));
+    if (!pms.length) continue;
+    pms.forEach(pm => found.add(String(pm.id)));
+    if (!row.payable) { problems.push(`${row.display_name}: ${row.errors.join(' / ')}`); continue; }
+    const amount = pms.reduce((s, pm) => s + pm.amount, 0);
+    out.push({ ...row, payments: pms, amount });
+  }
+  const missing = [...want].filter(id => !found.has(id));
+  if (missing.length) problems.push(`外部の支払予定 ${missing.length} 件が未払いの一覧にありません（すでに支払い済みか、取り消された可能性があります）`);
+  return { rows: out, problems };
+}
+
+/** 外部の支払先の行を API に返す形（口座番号は下 4 桁） */
+function publicExternalRow(row) {
+  const b = row.beneficiary;
+  return {
+    kind: 'external',
+    user_id: row.user_id,
+    payee_id: row.payee_id,
+    display_name: row.display_name,
+    amount: row.amount,
+    payable: row.payable,
+    errors: row.errors,
+    warnings: row.warnings,
+    bank_recent_days_remaining: row.bank_recent_days_remaining,
+    bank: b ? {
+      bank_code: b.bank_code, branch_code: b.branch_code,
+      account_type_label: accountTypeLabel(b.account_type_code),
+      account_number_last4: maskAccountNumber(b.account_number),
+      beneficiary_name: b.beneficiary_name,
+    } : null,
+    payments: row.payments.map(pm => ({ ...pm, invoice_status_label: EXTERNAL_INVOICE_LABEL[pm.invoice_status] || pm.invoice_status })),
+  };
+}
+
+/** 支払先の登録・更新の入力を検証（口座は任意。入れるなら全項目そろって振込に使える形であること） */
+function validateExternalPayee(body, { partial = false } = {}) {
+  const b = body || {};
+  const out = {};
+  const str = (v, max) => (v == null ? null : String(v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) || null);
+  if (!partial || 'name' in b) {
+    const name = str(b.name, 100);
+    if (!name) return { ok: false, error: '支払先の名前を入れてください' };
+    out.name = name;
+  }
+  if (!partial || 'payee_kind' in b) {
+    const kind = String(b.payee_kind || 'business');
+    if (!['individual', 'business'].includes(kind)) return { ok: false, error: '個人か事業者かを選んでください' };
+    out.payee_kind = kind;
+  }
+  for (const k of ['contact', 'note']) if (!partial || k in b) out[k] = str(b[k], k === 'note' ? 500 : 200);
+  if ('is_active' in b) out.is_active = b.is_active !== false;
+  const bankKeys = ['bank_name', 'bank_code', 'branch_name', 'branch_code', 'account_type', 'account_number', 'account_holder_kana'];
+  if (bankKeys.some(k => k in b)) {
+    const bank = Object.fromEntries(bankKeys.map(k => [k, str(b[k], 100)]));
+    const any = bankKeys.some(k => k !== 'bank_name' && k !== 'branch_name' && bank[k]);
+    if (any) {
+      const v = buildBeneficiary(bank);
+      if (!v.ok) return { ok: false, error: `口座: ${v.errors.join(' / ')}` };
+      if (v.warnings.length) return { ok: false, error: `口座: ${v.warnings.join(' / ')}` };
+      if (bank.account_number && !/^\d{1,8}$/.test(bank.account_number)) return { ok: false, error: '口座番号は半角数字（8桁以内）で入れてください' };
+    }
+    Object.assign(out, any ? bank : Object.fromEntries(bankKeys.map(k => [k, null])));
+  }
+  return { ok: true, value: out };
+}
+
+/** 支払予定の登録・更新の入力を検証 */
+function validateExternalPayment(body, { partial = false } = {}) {
+  const b = body || {};
+  const out = {};
+  if (!partial || 'payee_id' in b) {
+    const id = typeof b.payee_id === 'string' ? b.payee_id.trim() : '';
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: '支払先を選んでください' };
+    out.payee_id = id;
+  }
+  if (!partial || 'year' in b || 'month' in b) {
+    const y = parseInt(b.year, 10), m = parseInt(b.month, 10);
+    if (!(y >= 2020 && y <= 2100) || !(m >= 1 && m <= 12)) return { ok: false, error: '何月の支払いかを選んでください' };
+    out.year = y; out.month = m;
+  }
+  if (!partial || 'title' in b) {
+    const t = String(b.title || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 200);
+    if (!t) return { ok: false, error: '内容を入れてください' };
+    out.title = t;
+  }
+  if (!partial || 'amount' in b) {
+    const a = Number(b.amount);
+    if (!Number.isInteger(a) || a <= 0 || a > 100000000) return { ok: false, error: '金額は 1 円以上の整数で入れてください' };
+    out.amount = a;
+  }
+  if (!partial || 'due_date' in b) {
+    const d = b.due_date == null || b.due_date === '' ? null : String(b.due_date);
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return { ok: false, error: '支払期限は YYYY-MM-DD で入れてください' };
+    out.due_date = d;
+  }
+  if (!partial || 'invoice_status' in b) {
+    const s = String(b.invoice_status || 'none');
+    if (!EXTERNAL_INVOICE_STATUSES.includes(s)) return { ok: false, error: '請求書の有無を選んでください' };
+    out.invoice_status = s;
+  }
+  if ('memo' in b) out.memo = cleanMemo(b.memo) || null;
+  return { ok: true, value: out };
 }
 
 module.exports = {
@@ -496,4 +709,12 @@ module.exports = {
   buildNotifyText,
   buildNotifyQueue,
   publicRow,
+  validateTransferKana,
+  EXTERNAL_INVOICE_STATUSES,
+  EXTERNAL_INVOICE_LABEL,
+  buildExternalRows,
+  applyExternalSelection,
+  publicExternalRow,
+  validateExternalPayee,
+  validateExternalPayment,
 };

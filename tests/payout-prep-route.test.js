@@ -5,9 +5,9 @@
 const mockDb = { calls: [], updateResult: { data: [{ id: 'r10' }], error: null }, insertResult: { data: [{ id: 'new1' }], error: null } };
 
 jest.mock('../supabase', () => {
-  const chain = (op, payload) => {
+  const chain = (table, op, payload) => {
     const q = {
-      op, payload, filters: [],
+      table, op, payload, filters: [],
       eq(c, v) { q.filters.push(['eq', c, v]); return q; },
       neq(c, v) { q.filters.push(['neq', c, v]); return q; },
       in(c, v) { q.filters.push(['in', c, v]); return q; },
@@ -15,14 +15,15 @@ jest.mock('../supabase', () => {
       select() { return q; },
       maybeSingle() { return Promise.resolve({ data: null, error: null }); },
       then(res, rej) {
-        mockDb.calls.push({ op: q.op, payload: q.payload, filters: q.filters });
+        mockDb.calls.push({ table: q.table, op: q.op, payload: q.payload, filters: q.filters });
+        if (mockDb.nextError) { const e = mockDb.nextError; mockDb.nextError = null; return Promise.resolve({ data: null, error: e }).then(res, rej); }
         const r = q.op === 'insert' ? mockDb.insertResult : mockDb.updateResult;
         return Promise.resolve(r).then(res, rej);
       },
     };
     return q;
   };
-  return { from: () => ({ update: (p) => chain('update', p), insert: (p) => chain('insert', p) }) };
+  return { from: (t) => ({ update: (p) => chain(t, 'update', p), insert: (p) => chain(t, 'insert', p) }) };
 });
 jest.mock('../auth', () => ({
   requireAuth: (req, res, next) => {
@@ -61,8 +62,12 @@ jest.mock('../utils/payout-prep-source', () => ({
       payoutRecords: mockFixture.payoutRecords, users: mockFixture.users,
       todayJst: '2026-11-30', now: new Date('2026-11-30T03:00:00Z').getTime(),
     });
-    return { ...built, today: '2026-11-30', payoutRecords: mockFixture.payoutRecords };
+    const ext = mockFixture.external;
+    const extRows = ext ? p.buildExternalRows({ payees: ext.payees, payments: ext.payments, todayJst: '2026-11-30', now: new Date('2026-11-30T03:00:00Z').getTime() }) : [];
+    return { ...built, today: '2026-11-30', payoutRecords: mockFixture.payoutRecords, transferKanaAvailable: true, external: ext ? { available: true, ...ext, recent: [], rows: extRows } : { available: false } };
   },
+  isMissingColumnError: (e) => e && e.code === '42703',
+  PAYEE_COLUMNS: '*', PAYMENT_COLUMNS: '*',
   loadNotifyQueue: async () => ({ queue: mockQueue, users: mockFixture.users, today: '2026-11-30' }),
 }));
 
@@ -179,3 +184,70 @@ test('POST /notify: 着金済みの人には 1 人 1 通（先に送信済みを
   expect(mockDb.calls[0].payload).toHaveProperty('message_sent_at');
 });
 
+
+// ---------- ADR 058 Stage 3 ----------
+const PAYEE = '11111111-1111-1111-1111-111111111111';
+const PM1 = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const USER_UUID = '33333333-3333-3333-3333-333333333333';
+
+describe('外部の支払先・振込用カナ名義', () => {
+  beforeAll(() => {
+    mockFixture.external = {
+      payees: [{ id: PAYEE, name: '株式会社エー', is_active: true, bank_code: '5', branch_code: '12', account_type: '普通', account_number: '1234567', account_holder_kana: 'エー', bank_info_updated_at: '2026-01-01T00:00:00Z' }],
+      payments: [{ id: PM1, payee_id: PAYEE, year: 2026, month: 11, title: '撮影補助', amount: 30000, invoice_status: 'received', status: 'unpaid', memo: null }],
+    };
+  });
+  afterAll(() => { delete mockFixture.external; });
+
+  test('GET /unpaid: 外部の行と支払先（口座は下 4 桁）', async () => {
+    const res = await get('/unpaid');
+    const text = await res.text();
+    expect(text).not.toContain('1234567');
+    const data = JSON.parse(text);
+    expect(data.external.available).toBe(true);
+    expect(data.external.rows[0]).toMatchObject({ kind: 'external', amount: 30000, payable: true });
+    expect(data.external.payees[0]).toMatchObject({ account_number_last4: '****4567', has_bank: true });
+  });
+
+  test('POST /csv: メンバーと外部の支払予定をまとめて 1 ファイル', async () => {
+    const res = await post('/csv', { selections: [{ user_id: 'u1', months: ['2026-10'] }], external_payment_ids: [PM1] });
+    expect(res.status).toBe(200);
+    const text = require('iconv-lite').decode(Buffer.from(await res.arrayBuffer()), 'Shift_JIS');
+    expect(text.split('\r\n').filter(Boolean).sort()).toEqual(['0005,012,1,1234567,ｴ-,30000,,,', '0310,001,1,0012345,ﾔﾏﾀﾞ ﾀﾛｳ,99790,,,']);
+  });
+
+  test('POST /csv: 外部だけでもよい・形式違いの id は 400', async () => {
+    expect((await post('/csv', { external_payment_ids: [PM1] })).status).toBe(200);
+    expect((await post('/csv', { external_payment_ids: ['x'] })).status).toBe(400);
+  });
+
+  test('POST /mark-paid: 外部の支払予定は external_payments を未払いのときだけ paid に', async () => {
+    const res = await post('/mark-paid', { external_payment_ids: [PM1], paid_date: '2026-12-30', memo: '受付 1', expected_count: 1, expected_total: 30000 });
+    expect(res.status).toBe(200);
+    const c = mockDb.calls.find(x => x.table === 'external_payments');
+    expect(c.payload).toMatchObject({ status: 'paid', paid_at: prep.paidAtIso('2026-12-30'), memo: '受付 1' });
+    expect(c.filters).toEqual(expect.arrayContaining([['eq', 'id', PM1], ['eq', 'status', 'unpaid']]));
+    expect(mockDb.calls.some(x => x.table === 'payout_records')).toBe(false);
+  });
+
+  test('PUT /users/:id/transfer-kana: 検証・保存・列が無ければ 503', async () => {
+    const put = (body) => fetch(`${base}/users/${USER_UUID}/transfer-kana`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-test-user': 'admin1', 'x-test-super': '1' }, body: JSON.stringify(body) });
+    expect((await put({ transfer_holder_kana: '山田商店' })).status).toBe(400);
+    const ok = await put({ transfer_holder_kana: 'ヤマダシヨウテン ヤマダ タロウ' });
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).preview).toBe('ﾔﾏﾀﾞｼﾖｳﾃﾝ ﾔﾏﾀﾞ ﾀﾛｳ');
+    expect(mockDb.calls.find(x => x.table === 'users').payload).toEqual({ transfer_holder_kana: 'ヤマダシヨウテン ヤマダ タロウ' });
+    mockDb.nextError = { code: '42703', message: 'column users.transfer_holder_kana does not exist' };
+    expect((await put({ transfer_holder_kana: 'ヤマダ' })).status).toBe(503);
+  });
+
+  test('PATCH /external/payments/:id: 1 件だけ支払済み（土日祝は 400）・取消は未払いのときだけ', async () => {
+    const patch = (body) => fetch(`${base}/external/payments/${PM1}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'x-test-user': 'admin1', 'x-test-super': '1' }, body: JSON.stringify(body) });
+    expect((await patch({ status: 'paid', paid_date: '2026-12-31' })).status).toBe(400);
+    expect((await patch({ status: 'cancelled' })).status).toBe(200);
+    const c = mockDb.calls.find(x => x.table === 'external_payments');
+    expect(c.filters).toEqual(expect.arrayContaining([['eq', 'status', 'unpaid']]));
+    mockDb.nextError = { code: '42P01', message: 'relation "external_payments" does not exist' };
+    expect((await patch({ status: 'cancelled' })).status).toBe(503);
+  });
+});

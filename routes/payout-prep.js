@@ -17,6 +17,10 @@
 //   POST /mark-paid              { selections, lookback, paid_date, memo, expected_count, expected_total }
 //                                 → payout_records に status=paid・paid_at=着金日・paid_via=manual・memo・ledger_snapshot を付ける。本人への連絡は送らない
 //   GET  /notify-queue           支払い済みにしたが「振り込みました」を送っていない人
+//   PUT  /users/:id/transfer-kana          振込用カナ名義（ADR 058 Stage 3。列が無ければ 503）
+//   POST /external/payees ・ PATCH /external/payees/:id      外部の支払先（口座は任意・全桁は返さない）
+//   POST /external/payments ・ PATCH /external/payments/:id  外部の支払予定（取消・戻す・1 件だけ支払済み）
+//   ※ /csv・/csv-zip・/mark-paid は external_payment_ids（外部の支払予定の id）も受け取る
 //   POST /notify                 { user_ids } → 着金日が来ている人にだけ 1 人 1 通で送る
 //
 // 金額・口座は毎回サーバーが請求書と users から組み立てる（画面から金額を受け取らない・ADR 054 §1-5 と同じ）。
@@ -28,16 +32,24 @@ const supabase = require('../supabase');
 const { requireAuth, requirePermission, requireSuperAdmin } = require('../auth');
 const prep = require('../utils/payout-prep');
 const source = require('../utils/payout-prep-source');
+const { maskAccountNumber } = require('../utils/zengin-format');
 
 const router = express.Router();
 const guard = [requireAuth, requirePermission('payout.page'), requireSuperAdmin];
 
 const MAX_SELECTIONS = 300;
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 本文の選択: selections（メンバー: user_id × 月）と external_payment_ids（外部の支払予定・ADR 058 Stage 3）。
+ * どちらか 1 つ以上は必要。
+ */
 function parseSelections(body) {
-  const raw = body && Array.isArray(body.selections) ? body.selections : null;
-  if (!raw || !raw.length) return { error: '払う人を 1 人以上選んでください' };
-  if (raw.length > MAX_SELECTIONS) return { error: '一度に選べる人数を超えています' };
+  const raw = body && Array.isArray(body.selections) ? body.selections : [];
+  const extRaw = body && Array.isArray(body.external_payment_ids) ? body.external_payment_ids : [];
+  if (!raw.length && !extRaw.length) return { error: '払う人を 1 人以上選んでください' };
+  if (raw.length > MAX_SELECTIONS || extRaw.length > MAX_SELECTIONS) return { error: '一度に選べる人数を超えています' };
   const out = [];
   for (const s of raw) {
     const userId = typeof s?.user_id === 'string' ? s.user_id.trim() : '';
@@ -45,7 +57,20 @@ function parseSelections(body) {
     const months = Array.isArray(s.months) ? s.months.map(String).filter(m => /^\d{4}-\d{2}$/.test(m)) : [];
     out.push({ user_id: userId, months });
   }
-  return { selections: out };
+  const externalIds = [...new Set(extRaw.map(String))];
+  if (externalIds.some(id => !UUID_RE.test(id))) return { error: 'external_payment_ids の形式が正しくありません' };
+  return { selections: out, externalIds };
+}
+
+/** メンバーと外部の支払先の選択を、最新の状態で組み立て直す */
+function resolveSelection(r, parsed) {
+  const mem = parsed.selections.length ? prep.applySelection(r.rows, parsed.selections) : { rows: [], problems: [] };
+  let ext = { rows: [], problems: [] };
+  if (parsed.externalIds.length) {
+    if (!r.external || !r.external.available) ext = { rows: [], problems: ['外部の支払先のテーブルがまだ作られていません（DB の migration 未適用）'] };
+    else ext = prep.applyExternalSelection(r.external.rows, parsed.externalIds);
+  }
+  return { rows: [...mem.rows, ...ext.rows], memberRows: mem.rows, externalRows: ext.rows, problems: [...mem.problems, ...ext.problems] };
 }
 
 function isMissingColumn(err) {
@@ -58,7 +83,19 @@ router.get('/unpaid', ...guard, async (req, res) => {
   try {
     const r = await source.loadUnpaid({ lookbackMonths: req.query.lookback });
     res.set('Cache-Control', 'no-store');
-    res.json({ today: r.today, rows: r.rows.map(prep.publicRow), summary: r.summary });
+    const ext = r.external || { available: false };
+    res.json({
+      today: r.today,
+      rows: r.rows.map(prep.publicRow),
+      summary: r.summary,
+      transfer_kana_available: !!r.transferKanaAvailable,
+      external: {
+        available: !!ext.available,
+        rows: (ext.rows || []).map(prep.publicExternalRow),
+        payees: (ext.payees || []).map(publicPayee),
+        recent: ext.recent || [],
+      },
+    });
   } catch (e) {
     console.error('[payout-prep/unpaid]', e.message);
     res.status(500).json({ error: `未払い一覧の取得に失敗しました: ${e.message}` });
@@ -71,7 +108,7 @@ router.post('/csv', ...guard, async (req, res) => {
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   try {
     const r = await source.loadUnpaid({ lookbackMonths: req.body?.lookback });
-    const sel = prep.applySelection(r.rows, parsed.selections);
+    const sel = resolveSelection(r, parsed);
     if (sel.problems.length) return res.status(409).json({ error: '選んだ内容をそのまま CSV にできません。一覧を読み込み直してください', problems: sel.problems });
     const csv = prep.buildGmoCsv(sel.rows);
     console.log(`[payout-prep/csv] by user=${req.user?.id} count=${csv.count}`);
@@ -95,7 +132,7 @@ router.post('/csv-zip', ...guard, async (req, res) => {
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   try {
     const r = await source.loadUnpaid({ lookbackMonths: req.body?.lookback });
-    const sel = prep.applySelection(r.rows, parsed.selections);
+    const sel = resolveSelection(r, parsed);
     if (sel.problems.length) return res.status(409).json({ error: '選んだ内容をそのまま CSV にできません。一覧を読み込み直してください', problems: sel.problems });
     const stamp = r.today.replace(/-/g, '');
     const files = prep.buildGmoCsvFiles(sel.rows);
@@ -167,6 +204,27 @@ async function markMonthPaid({ row, month, paidDate, memo, recByKey }) {
   return (data || []).length ? { ok: true, id: cur.id } : { ok: false, skipped: true };
 }
 
+/** 外部の支払予定を支払済みにする（未払いのものだけ・受付番号は既存メモに追記）。件数は 1 相手あたり数件 */
+async function markExternalPaid({ paidDate, memo, payments }) {
+  const nowIso = new Date().toISOString();
+  const doneIds = [];
+  let skipped = 0;
+  for (const pm of payments) {
+    const { data, error } = await supabase.from('external_payments')
+      .update({ status: 'paid', paid_at: prep.paidAtIso(paidDate), memo: prep.mergeMemo(pm.memo, memo), updated_at: nowIso })
+      .eq('id', pm.id).eq('status', 'unpaid').select('id');
+    if (error) return { error: error.message, done: doneIds.length > 0, doneIds };
+    if ((data || []).length) doneIds.push(pm.id); else skipped += 1;
+  }
+  return { done: doneIds.length > 0, doneIds, skipped: skipped > 0 };
+}
+
+/** 外部の支払先を API に返す形（口座番号は下 4 桁だけ） */
+function publicPayee(p) {
+  const { account_number: acct, ...rest } = p || {};
+  return { ...rest, account_number_last4: acct ? maskAccountNumber(acct) : null, has_bank: !!(p && (p.bank_code || p.branch_code || acct)) };
+}
+
 // POST /mark-paid
 router.post('/mark-paid', ...guard, async (req, res) => {
   const parsed = parseSelections(req.body);
@@ -178,7 +236,7 @@ router.post('/mark-paid', ...guard, async (req, res) => {
     const memo = prep.cleanMemo(req.body?.memo);
 
     const r = await source.loadUnpaid({ lookbackMonths: req.body?.lookback });
-    const sel = prep.applySelection(r.rows, parsed.selections);
+    const sel = resolveSelection(r, parsed);
     if (sel.problems.length) return res.status(409).json({ error: '選んだ内容が最新の状態と合いません。一覧を読み込み直してください', problems: sel.problems });
     const total = sel.rows.reduce((s, x) => s + x.amount, 0);
     // 画面で確認した件数・合計と、サーバーが今組み立てた内容が同じときだけ記録する（確認後に請求書が変わっていたら止める）
@@ -190,7 +248,13 @@ router.post('/mark-paid', ...guard, async (req, res) => {
     const marked = [];
     const skipped = [];
     const errors = [];
-    for (const row of sel.rows) {
+    for (const row of sel.externalRows) {
+      const out = await markExternalPaid({ paidDate: date.value, memo, payments: row.payments });
+      if (out.error) errors.push({ user_id: row.user_id, display_name: row.display_name, month: '外部', error: out.error });
+      if (out.skipped) skipped.push({ user_id: row.user_id, display_name: row.display_name, month: '外部' });
+      if (out.done) marked.push({ user_id: row.user_id, display_name: row.display_name, months: [], external_payment_ids: out.doneIds });
+    }
+    for (const row of sel.memberRows) {
       const done = [];
       for (const month of row.months) {
         const out = await markMonthPaid({ row, month, paidDate: date.value, memo, recByKey });
@@ -277,6 +341,136 @@ router.post('/notify', ...guard, async (req, res) => {
   } catch (e) {
     console.error('[payout-prep/notify]', e.message);
     res.status(500).json({ error: `連絡の送信に失敗しました: ${e.message}` });
+  }
+});
+
+// ---------- 振込用カナ名義（ADR 058 Stage 3）----------
+// PUT /users/:id/transfer-kana { transfer_holder_kana }（空で消す）
+router.put('/users/:id/transfer-kana', ...guard, async (req, res) => {
+  const id = String(req.params.id || '');
+  if (!UUID_RE.test(id)) return res.status(400).json({ error: 'メンバーの指定が正しくありません' });
+  const v = prep.validateTransferKana(req.body?.transfer_holder_kana);
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  try {
+    const { data, error } = await supabase.from('users')
+      .update({ transfer_holder_kana: v.value }).eq('id', id).select('id');
+    if (error) {
+      if (isMissingColumn(error)) return res.status(503).json({ error: '振込用カナ名義の列がまだ作られていません（DB の migration 未適用）' });
+      throw error;
+    }
+    if (!(data || []).length) return res.status(404).json({ error: 'メンバーが見つかりません' });
+    console.log(`[payout-prep/transfer-kana] by user=${req.user?.id} target=${id} set=${v.value ? 1 : 0}`);
+    res.json({ ok: true, transfer_holder_kana: v.value, preview: v.preview });
+  } catch (e) {
+    console.error('[payout-prep/transfer-kana]', e.message);
+    res.status(500).json({ error: `振込用カナ名義の保存に失敗しました: ${e.message}` });
+  }
+});
+
+// ---------- 外部の支払先・支払予定（ADR 058 Stage 3）----------
+function externalUnavailable(res, error) {
+  if (source.isMissingColumnError(error) || /does not exist|could not find the table|schema cache/i.test(String(error?.message || '')) || ['42P01', 'PGRST205'].includes(String(error?.code || ''))) {
+    res.status(503).json({ error: '外部の支払先のテーブルがまだ作られていません（DB の migration 未適用）' });
+    return true;
+  }
+  return false;
+}
+
+// POST /external/payees
+router.post('/external/payees', ...guard, async (req, res) => {
+  const v = prep.validateExternalPayee(req.body);
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  try {
+    const { data, error } = await supabase.from('external_payees')
+      .insert({ ...v.value, created_by: req.user?.id || null }).select(source.PAYEE_COLUMNS).single();
+    if (error) { if (externalUnavailable(res, error)) return; throw error; }
+    console.log(`[payout-prep/external-payee] create by user=${req.user?.id}`);
+    res.json({ ok: true, payee: publicPayee(data) });
+  } catch (e) {
+    console.error('[payout-prep/external-payee]', e.message);
+    res.status(500).json({ error: `支払先の登録に失敗しました: ${e.message}` });
+  }
+});
+
+// PATCH /external/payees/:id（口座を消すときは口座の項目を空で送る）
+router.patch('/external/payees/:id', ...guard, async (req, res) => {
+  const id = String(req.params.id || '');
+  if (!UUID_RE.test(id)) return res.status(400).json({ error: '支払先の指定が正しくありません' });
+  const v = prep.validateExternalPayee(req.body, { partial: true });
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  if (!Object.keys(v.value).length) return res.status(400).json({ error: '変更する項目がありません' });
+  try {
+    const { data, error } = await supabase.from('external_payees')
+      .update({ ...v.value, updated_at: new Date().toISOString() }).eq('id', id).select(source.PAYEE_COLUMNS);
+    if (error) { if (externalUnavailable(res, error)) return; throw error; }
+    if (!(data || []).length) return res.status(404).json({ error: '支払先が見つかりません' });
+    console.log(`[payout-prep/external-payee] update by user=${req.user?.id} target=${id}`);
+    res.json({ ok: true, payee: publicPayee(data[0]) });
+  } catch (e) {
+    console.error('[payout-prep/external-payee]', e.message);
+    res.status(500).json({ error: `支払先の更新に失敗しました: ${e.message}` });
+  }
+});
+
+// POST /external/payments
+router.post('/external/payments', ...guard, async (req, res) => {
+  const v = prep.validateExternalPayment(req.body);
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  try {
+    const { data, error } = await supabase.from('external_payments')
+      .insert({ ...v.value, created_by: req.user?.id || null }).select(source.PAYMENT_COLUMNS).single();
+    if (error) {
+      if (externalUnavailable(res, error)) return;
+      if (String(error.code) === '23503') return res.status(400).json({ error: '支払先が見つかりません' });
+      throw error;
+    }
+    console.log(`[payout-prep/external-payment] create by user=${req.user?.id}`);
+    res.json({ ok: true, payment: data });
+  } catch (e) {
+    console.error('[payout-prep/external-payment]', e.message);
+    res.status(500).json({ error: `支払予定の登録に失敗しました: ${e.message}` });
+  }
+});
+
+// PATCH /external/payments/:id
+//   内容の変更（未払いのものだけ）／ { status: 'cancelled' } 取り消し／ { status: 'unpaid' } 支払済み・取消を戻す／
+//   { status: 'paid', paid_date, memo } 1 件だけ支払済みにする（CSV を使わず手で振り込んだとき）
+router.patch('/external/payments/:id', ...guard, async (req, res) => {
+  const id = String(req.params.id || '');
+  if (!UUID_RE.test(id)) return res.status(400).json({ error: '支払予定の指定が正しくありません' });
+  const body = req.body || {};
+  const nowIso = new Date().toISOString();
+  let patch;
+  let onlyIf = null;
+  if ('status' in body) {
+    const st = String(body.status);
+    if (st === 'paid') {
+      const date = prep.validatePaidDate(body.paid_date, source.todayJst());
+      if (!date.ok) return res.status(400).json({ error: date.error });
+      patch = { status: 'paid', paid_at: prep.paidAtIso(date.value), updated_at: nowIso };
+      if ('memo' in body) patch.memo = prep.cleanMemo(body.memo) || null;
+      onlyIf = 'unpaid';
+    } else if (st === 'cancelled') { patch = { status: 'cancelled', updated_at: nowIso }; onlyIf = 'unpaid'; }
+    else if (st === 'unpaid') { patch = { status: 'unpaid', paid_at: null, updated_at: nowIso }; }
+    else return res.status(400).json({ error: 'status が正しくありません' });
+  } else {
+    const v = prep.validateExternalPayment(body, { partial: true });
+    if (!v.ok) return res.status(400).json({ error: v.error });
+    if (!Object.keys(v.value).length) return res.status(400).json({ error: '変更する項目がありません' });
+    patch = { ...v.value, updated_at: nowIso };
+    onlyIf = 'unpaid';
+  }
+  try {
+    let q = supabase.from('external_payments').update(patch).eq('id', id);
+    if (onlyIf) q = q.eq('status', onlyIf);
+    const { data, error } = await q.select(source.PAYMENT_COLUMNS);
+    if (error) { if (externalUnavailable(res, error)) return; throw error; }
+    if (!(data || []).length) return res.status(409).json({ error: '未払いの支払予定ではないため変更できません。一覧を読み込み直してください' });
+    console.log(`[payout-prep/external-payment] update by user=${req.user?.id} target=${id} status=${patch.status || '-'}`);
+    res.json({ ok: true, payment: data[0] });
+  } catch (e) {
+    console.error('[payout-prep/external-payment]', e.message);
+    res.status(500).json({ error: `支払予定の更新に失敗しました: ${e.message}` });
   }
 });
 
