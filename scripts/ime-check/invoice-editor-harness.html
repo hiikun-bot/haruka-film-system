@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- scripts/ime-check/check-invoice-editor-ime.mjs が一時フォルダにコピーして使う（エディタの script の src を差し替える）。apiFetch は偽物 -->
+<html><head><meta charset="utf-8"><title>ime harness</title></head>
+<body>
+<script>
+  window.API = '/api/haruka';
+  window.saved = [];
+  window.showToast = (m) => console.log('toast', m);
+  window.esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  window.openModal = () => {}; window.closeModal = () => {}; window.loadMyInvoices = () => {};
+  const state = {
+    editable: true, receipt_supported: true,
+    recipient: '株式会社テスト 御中', issuer: { full_name: 'テスト太郎' },
+    invoice_date: '2026-11-30', due_date: '2026-12-31',
+    invoice: { id: 'inv1', invoice_number: 'INV-1', status: 'draft', year: 2026, month: 11, updated_at: 't0', withholding_enabled: true, notes: '' },
+    items: [
+      { id: 'm1', kind: 'manual', label: '撮影補助', unit_price: 5000, quantity: 1, manual_reason: '', price_change_reason: '' },
+      { id: 'c1', kind: 'cr', creative_id: 'cr1', creative_label: 'CR_A', client_name: 'X', label: '編集', cost_type: 'editor', unit_price: 12000, ref_price: 10000, quantity: 1, price_change_reason: '', manual_reason: '', billing_date: '2026-11-10' },
+      { id: 'e1', kind: 'expense', cost_type: 'expense', label: 'タクシー', unit_price: 1200, quantity: 1, manual_reason: '', price_change_reason: '', expense_date: '2026-11-03', expense_payee: '', receipt_status: 'missing', receipt_missing_reason: '' },
+    ],
+  };
+  window.apiFetch = async (url, opt) => {
+    if (opt && opt.method === 'PUT') { window.saved.push(JSON.parse(opt.body)); return { ok: true, json: async () => ({ updated_at: 't' + window.saved.length, id_map: {} }) }; }
+    return { ok: true, json: async () => JSON.parse(JSON.stringify(state)) };
+  };
+</script>
+<script src="calc.js"></script>
+<script src="EDITOR_SRC"></script>
+</body></html>
