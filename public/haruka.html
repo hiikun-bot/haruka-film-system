@@ -2749,6 +2749,8 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 <script src="/js/drive-folder-url.js"></script>
 <!-- 🧾 請求書の「提出後に直すためのロック解除」（utils/invoice-unlock.js を server.js が配信・ADR 046 追補 2026-11-22）。ロック解除／差し戻しの見分けと理由の検証をサーバーと共有。インラインJSが参照するため defer なし -->
 <script src="/js/invoice-unlock.js"></script>
+<!-- 🏦 請求書の振込先に出す支店名の表記（utils/bank-branch-label.js を server.js が配信）。「支店」の二重表示を防ぐ判定を PDF と共有。インラインJSが参照するため defer なし -->
+<script src="/js/bank-branch-label.js"></script>
 </head>
 <body>
 <div id="toast-container"></div>
@@ -3298,6 +3300,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <div id="ei-readonly-notice" style="display:none;background:#FFF3F3;border:1px solid #F09595;color:#A32D2D;border-radius:6px;padding:8px 12px;font-size:12px;margin-bottom:12px;flex-shrink:0">
       ⚠ この請求書は提出済みのため明細を編集できません。
     </div>
+    <!-- 請求者の口座に不足（銀行コード・支店コードの未設定など）があるときだけ出す。文言は editInvoice が入れる -->
+    <div id="ei-bank-warning" style="display:none;background:#FFF8E1;border:1px solid #F59E0B;color:#92400E;border-radius:6px;padding:8px 12px;font-size:12px;margin-bottom:12px;flex-shrink:0"></div>
     <div style="overflow-y:auto;flex:1;padding-right:4px">
       <div style="margin-bottom:14px">
         <div style="font-size:12px;color:var(--text-muted);font-weight:600;margin-bottom:8px">明細（クリエイティブ単位でグルーピング表示）</div>
@@ -39238,6 +39242,7 @@ async function loadMyInvoices() {
         </div>
       </div>
       ${invoiceReturnedBannerHtml(inv)}
+      ${invoiceBankWarningText(inv) && inv.status !== 'approved' ? `<div style="margin-top:10px;font-size:12px;color:#92400E;background:#FFF8E1;border:1px solid #F59E0B;border-radius:8px;padding:8px 10px">⚠ 振込先の口座情報が不足しています（${esc(invoiceBankWarningText(inv))}）。プロフィール（メンバー画面の自分の編集）の「口座情報」タブから登録してください。</div>` : ''}
       ${inv.tax_mode === 'exclusive' ? `<div style="display:flex;gap:8px;margin-top:12px">
         <button class="${['draft','rejected'].includes(inv.status) ? 'btn-primary' : 'btn'} btn-sm" onclick="HFSInvoiceEditor.open('${inv.id}')">${['draft','rejected'].includes(inv.status) ? '開いて単価を入れる・提出' : '開く'}</button>
         ${['draft','rejected'].includes(inv.status) ? `<button class="btn btn-sm" style="color:#A32D2D" onclick="deleteInvoice('${inv.id}')">削除</button>` : ''}
@@ -39383,9 +39388,11 @@ function _renderAdminMonthTable(key, invs) {
       const rowBg = ri % 2 === 0 ? '#fff' : '#F7FFFE';
       const isClient = inv.invoice_type === 'client';
       const issuerName = inv.issuer ? NameDisplay.full(inv.issuer) : '-';
+      // 請求者の口座に不足があれば名前の下に印を出す（承認の前に気づけるように。承認は止めない）
+      const bankBadge = isClient ? '' : invoiceBankWarningBadgeHtml(inv);
       const issuerCell = isClient
         ? `<span style="font-size:11px;padding:2px 7px;border-radius:8px;background:#E8F0FE;color:#1A56DB;font-weight:600;margin-right:6px">発行</span>${esc(issuerName)}`
-        : esc(issuerName);
+        : esc(issuerName) + (bankBadge ? `<div style="margin-top:3px">${bankBadge}</div>` : '');
       return `<tr style="background:${isClient?'#F0F7FF':rowBg};border-bottom:0.5px solid var(--border)">
         <td style="padding:10px 12px;font-weight:600;font-size:13px;white-space:nowrap">${issuerCell}</td>
         <td style="padding:10px 12px;text-align:center">${isClient?'<span style="color:#1A56DB;font-size:11px">→クライアント</span>':nthLabel}</td>
@@ -39940,6 +39947,25 @@ function notifyInvoiceDrivePdfResult(data) {
   }
 }
 
+// 請求者の口座に不足（銀行コード・支店コードの未設定など）があるときの共通の文言・表示。
+// 一覧・詳細・提出のレスポンスに載る bank_warnings（文言の配列）を使う。知らせるだけで提出・承認は止めない
+function invoiceBankWarningText(inv) {
+  const w = inv && Array.isArray(inv.bank_warnings) ? inv.bank_warnings : [];
+  return w.length ? w.join(' / ') : '';
+}
+// 一覧に出す小さな印（管理者一覧の請求者の横・マイページのカード）
+function invoiceBankWarningBadgeHtml(inv) {
+  const t = invoiceBankWarningText(inv);
+  if (!t) return '';
+  return `<span title="${esc(t)}（このままだと振込の手続きができません）" style="display:inline-block;font-size:11px;font-weight:600;padding:2px 7px;border-radius:8px;background:#FFF8E1;color:#92400E;border:1px solid #F59E0B;white-space:nowrap;cursor:help">⚠ 口座情報が不足</span>`;
+}
+// 提出のレスポンスに口座の不足が載っていたらトーストで知らせる（提出は成立している）
+function notifyInvoiceBankWarnings(data) {
+  const t = invoiceBankWarningText(data);
+  if (!t) return;
+  showToast(`⚠ 振込先の口座情報が不足しています（${t}）。提出はできていますが、このままだと振込の手続きができません。プロフィール（メンバー画面の自分の編集）の「口座情報」タブから登録してください`, 'warn', 12000);
+}
+
 // ADR 047: 手動で Drive へ PDF を保存し直す（本人 or スタッフ）。成功したら Drive のファイルを開く
 async function saveInvoicePdfToDrive(id) {
   return btnBusy(busyBtnFrom(), async () => {
@@ -39988,7 +40014,7 @@ async function submitInvoice(id) {
     showToast(`提出に失敗しました: ${detail}`, 'error');
     return;
   }
-  try { notifyInvoiceDrivePdfResult(await res.json()); } catch {}
+  try { const d = await res.json(); notifyInvoiceDrivePdfResult(d); notifyInvoiceBankWarnings(d); } catch {}
   await loadMyInvoices();
   }, '確認中…');
 }
@@ -40018,7 +40044,7 @@ async function confirmDuplicateSubmit() {
     return;
   }
   _pendingSubmitId = null;
-  try { notifyInvoiceDrivePdfResult(await res.json()); } catch {}
+  try { const d = await res.json(); notifyInvoiceDrivePdfResult(d); notifyInvoiceBankWarnings(d); } catch {}
   await loadMyInvoices();
   });
 }
@@ -40077,6 +40103,13 @@ async function editInvoice(id) {
   // 提出済み以降は明細編集不可（読み取り専用）
   const editable = ['draft', 'rejected'].includes(inv.status);
   document.getElementById('ei-readonly-notice').style.display = editable ? 'none' : '';
+  // 請求者の口座の不足（管理者が承認の前に気づけるように。本人が開いたときも同じ注意が出る）
+  const bankWarnEl = document.getElementById('ei-bank-warning');
+  if (bankWarnEl) {
+    const bw = invoiceBankWarningText(inv);
+    bankWarnEl.textContent = bw ? `⚠ 口座情報が不足しています（${bw}）。このままだと振込の手続きができません。プロフィール（メンバー画面の編集）の「口座情報」タブへの登録が必要です。` : '';
+    bankWarnEl.style.display = bw ? '' : 'none';
+  }
   document.getElementById('ei-add-row').disabled = !editable;
   const saveBtn = document.getElementById('ei-save-btn');
   saveBtn.disabled = !editable;
@@ -40810,7 +40843,9 @@ async function printInvoice(id) {
 
   const bankLines = [
     issuer.bank_name   ? `${issuer.bank_name}${issuer.bank_code?` (${issuer.bank_code})`:''}` : '',
-    issuer.branch_name ? `${issuer.branch_name}支店${issuer.branch_code?` (${issuer.branch_code})`:''}` : '',
+    // 支店名が「◯◯支店」「◯◯出張所」などで登録されていても「支店」を二重に出さない（PDF と同じ判定）
+    window.BankBranchLabel ? BankBranchLabel.branchLine(issuer.branch_name, issuer.branch_code)
+      : (issuer.branch_name ? `${issuer.branch_name}${issuer.branch_code?` (${issuer.branch_code})`:''}` : ''),
     (issuer.account_type && issuer.account_number) ? `${issuer.account_type} ${issuer.account_number}` : '',
     issuer.account_holder_kana ? `口座名義：${issuer.account_holder_kana}` : '',
   ].filter(Boolean);

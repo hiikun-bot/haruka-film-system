@@ -78,8 +78,12 @@
     const billable = C().sortRows(d.items.filter(i => i.kind !== 'undelivered'), candSort());
     const undelivered = d.items.filter(i => i.kind === 'undelivered');
     const total = billable.length + d.hourly.length + d.installments.length;
+    // 同じ月の下書きがもうあるときは、いちばん上で知らせてそのまま開けるようにする（開くたびに下書きが増えるのを防ぐ）
+    const draftNote = d.existing_draft && d.existing_draft.id
+      ? `<div class="ie-banner" style="background:#FFF8E1;border:1px solid #F59E0B;color:#92400E;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px">📝 ${d.year}年${d.month}月分の下書き${d.existing_draft.invoice_number ? `（${h(d.existing_draft.invoice_number)}）` : ''}がすでにあります。続きはその下書きで入力してください（新しい下書きは作られません）。 <button type="button" class="btn btn-sm" onclick="HFSInvoiceEditor._openExistingDraft('${h(d.existing_draft.id)}')">下書きを開く</button></div>`
+      : '';
     if (!total && !undelivered.length) {
-      wrap.innerHTML = `<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:40px">${d.year}年${d.month}月に請求できるものはありません<br><span style="font-size:11px">一覧に無いクリエイティブは上の 🔍 にファイル名を入れると探せます</span></div><div id="ie-outside"></div>`;
+      wrap.innerHTML = `${draftNote}<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:40px">${d.year}年${d.month}月に請求できるものはありません<br><span style="font-size:11px">一覧に無いクリエイティブは上の 🔍 にファイル名を入れると探せます</span></div><div id="ie-outside"></div>`;
       outside.box = null;
       if (typeof applyInvoiceSearch === 'function') applyInvoiceSearch();
       updateCandidateCount();
@@ -110,7 +114,7 @@
         <td><div class="ie-c-sub">${tag}</div><div class="ie-c-file">${h(label)}（${yen(amount)}円）</div></td>
         <td></td>
       </tr>`;
-    wrap.innerHTML = `
+    wrap.innerHTML = `${draftNote}
       <table class="ie-cand-table">
         <thead><tr>
           <th class="ie-c-check"><input type="checkbox" id="ie-cand-all" checked onchange="HFSInvoiceEditor._toggleAllCandidates(this.checked)"></th>
@@ -254,6 +258,13 @@
     renderCandidates();
   }
 
+  /** 作成モーダルの「下書きを開く」: モーダルを閉じて、すでにある下書きをエディタで開く */
+  function openExistingDraft(id) {
+    if (!id) return;
+    closeModal('modal-gen-invoice');
+    open(id);
+  }
+
   async function createDraftFromModal() {
     const checked = [...document.querySelectorAll('.ie-cand-check:checked:not(:disabled)')];
     if (!checked.length) { showToast('請求するものを 1 件以上選んでください', 'warn'); return; }
@@ -281,7 +292,12 @@
       return;
     }
     closeModal('modal-gen-invoice');
-    showToast(`請求書 ${data.invoice_number} を作りました。単価を入れて提出してください`, 'success');
+    if (data.existing) {
+      // 同じ月の下書きがもうあるので、サーバーは新しく作らずそれを返している（下書きの作りすぎ防止）
+      showToast(`${cand.year}年${cand.month}月分の下書き${data.invoice_number ? `（${data.invoice_number}）` : ''}がすでにあるので、そちらを開きました。足りないクリエイティブは「＋ HFSのCRを追加」から足せます`, 'info', 9000);
+    } else {
+      showToast(`請求書 ${data.invoice_number} を作りました。単価を入れて提出してください`, 'success');
+    }
     if (typeof loadMyInvoices === 'function') loadMyInvoices();
     open(data.id);
   }
@@ -389,6 +405,14 @@
     return `${st}・保存済み${ed.lastSavedAt ? ' ' + jstHm(ed.lastSavedAt) : ''}`;
   }
 
+  // 発行者の口座に不足（銀行コード・支店コードの未設定など）があるときの注意書き。知らせるだけで提出は止めない。
+  // 月末に振込ファイルを作る段階で初めて分かる、を防ぐ（本人にも、明細を開いた管理者にも同じものが出る）
+  function bankWarningBannerHtml(s) {
+    const w = Array.isArray(s.bank_warnings) ? s.bank_warnings : [];
+    if (!w.length) return '';
+    return `<div class="ie-banner" style="background:#FFF8E1;border-color:#F59E0B;color:#92400E">⚠ 口座情報が不足しています（${h(w.join(' / '))}）。このままだと振込の手続きができません。プロフィール（メンバー画面の自分の編集）の「口座情報」タブから登録してください。</div>`;
+  }
+
   function render() {
     const el = overlay();
     const s = ed.state;
@@ -404,6 +428,7 @@
         </div>
         ${ed.conflict ? `<div class="ie-banner">別の画面でこの請求書が更新されました。上書きしないよう保存を止めています。 <button type="button" class="btn btn-sm" onclick="HFSInvoiceEditor.reload()">再読み込み</button></div>` : ''}
         ${returnedBannerHtml(inv)}
+        ${bankWarningBannerHtml(s)}
         <div class="ie-meta">
           <div><b>${h(s.recipient)}</b></div>
           <div>請求者 ${h(s.issuer.full_name)}${s.issuer.invoice_registration_number ? ` / 登録番号 ${h(s.issuer.invoice_registration_number)}` : ''}</div>
@@ -1281,6 +1306,7 @@
       (data.warnings || []).forEach(w => showToast(w, 'warn', 9000));
       showToast(`請求書 ${ed.state.invoice.invoice_number} を提出しました`, 'success');
       if (typeof notifyInvoiceDrivePdfResult === 'function') notifyInvoiceDrivePdfResult(data);
+      if (typeof notifyInvoiceBankWarnings === 'function') notifyInvoiceBankWarnings(data);
       ed.dirty = false;
       await close();
     } finally {
@@ -1354,6 +1380,7 @@
     _updateCandidateCount: updateCandidateCount,
     _toggleAllCandidates: toggleAllCandidates,
     _addOutsideToList: addOutsideToList,
+    _openExistingDraft: openExistingDraft,
     _pickSearch: pickSearch,
     _addCreative: addCreative,
   };
