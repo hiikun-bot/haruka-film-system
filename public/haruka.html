@@ -4992,6 +4992,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
           </select>
         </div>
       </div>
+      <!-- 承認待ちの点検・一括承認（管理者のみ・ADR 058）。loadInvoiceReviewPanel() が描く。承認待ちが無ければ出さない -->
+      <div id="inv-review-panel" style="display:none;margin-bottom:18px;border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden"></div>
       <!-- 月タブ -->
       <div id="inv-admin-month-tabs" style="display:flex;gap:0;flex-wrap:wrap;border-bottom:2px solid var(--border);margin-bottom:0"></div>
       <!-- テーブルエリア -->
@@ -21053,6 +21055,8 @@ function setPreviewRole(role) {
   if (document.getElementById('page-invoices')?.classList.contains('active')) {
     if (typeof loadMyInvoices === 'function') loadMyInvoices();
     if (typeof loadInvoices === 'function') loadInvoices();
+    // 承認待ちの点検・一括承認（ADR 058）は管理者だけ。invoice.all_view の無いロールでは loadAdminInvoices を通らないため、ここでも消す（ADR 015）
+    if (typeof invRvRender === 'function') invRvRender();
   }
   if (document.getElementById('page-knowledge')?.classList.contains('active') && typeof loadKnowledgePage === 'function') loadKnowledgePage();
   // 作業時間報告: 実効ロールで単価マスク・メンバー切替可否が変わるため、キャッシュ破棄＋表示中なら再取得（ADR 015 / ADR 028）
@@ -39261,10 +39265,218 @@ let _adminInvoiceMonths = [];            // GET /invoices/months の結果（タ
 let _adminInvoiceMonthCache = {};        // key -> 月別請求書リスト（SWR キャッシュ）
 let _adminInvoiceFetchSeq = 0;           // タブ連打時のレース防止トークン
 
+// ==================== 承認待ちの点検・一括承認（管理者のみ・ADR 058） ====================
+// 点検はサーバー（utils/invoice-review.js）。画面は結果を並べ、「問題なし」のものだけチェックして一括承認する。
+//   ✓ 問題なし … チェックできる / ⚠ 要確認・✕ 要修正 … チェックできない（行の「承認」で個別に承認はできる）
+// 出すのは管理者だけ（isTopAdmin＝実効ロール。VIEW AS でほかのロールを見ている間は出さない。API も 403 を返す）
+const INV_RV_MAX_KEY = 'hfs_inv_review_max_amount';
+const _invRv = { data: null, filter: null, selected: new Set(), maxAmount: null, lastResult: null, seq: 0, busy: false };
+const INV_RV_BADGE = {
+  ok:   { label: '✓ 問題なし', color: '#2E7D32', bg: '#E8F5E9' },
+  warn: { label: '⚠ 要確認',   color: '#92400E', bg: '#FEF3C7' },
+  ng:   { label: '✕ 要修正',   color: '#A32D2D', bg: '#FFEBEE' },
+};
+
+function invRvMaxAmount() {
+  if (_invRv.maxAmount == null) {
+    let saved = null;
+    try { saved = parseInt(localStorage.getItem(INV_RV_MAX_KEY), 10); } catch (_) {}
+    _invRv.maxAmount = Number.isFinite(saved) && saved >= 0 ? saved : ((_invRv.data && _invRv.data.default_max_amount) || 30000);
+  }
+  return _invRv.maxAmount;
+}
+function invRvYmKey(inv) { return `${inv.year || 0}-${String(inv.month || 0).padStart(2, '0')}`; }
+// 過去月の残り（サーバーの stale.before_ym＝いまの対象月 より前）か
+function invRvIsStale(inv) {
+  const before = _invRv.data && _invRv.data.stale && _invRv.data.stale.before_ym;
+  return !!before && invRvYmKey(inv) < before;
+}
+// いまの絞り込み（'all' / 'stale' / 'YYYY-MM'）で見えている請求書
+function invRvVisible() {
+  const list = (_invRv.data && _invRv.data.invoices) || [];
+  if (_invRv.filter === 'all') return list;
+  if (_invRv.filter === 'stale') return list.filter(invRvIsStale);
+  return list.filter(inv => invRvYmKey(inv) === _invRv.filter);
+}
+
+async function loadInvoiceReviewPanel() {
+  const el = document.getElementById('inv-review-panel');
+  if (!el) return;
+  if (!isTopAdmin()) { _invRv.data = null; _invRv.selected.clear(); el.style.display = 'none'; el.innerHTML = ''; return; }
+  const seq = ++_invRv.seq;
+  let res;
+  try { res = await apiFetch(`${API}/admin/invoices/review`); } catch (_) { res = null; }
+  if (seq !== _invRv.seq) return;
+  if (!res || !res.ok) {
+    // 権限なし（403）は何も出さない。それ以外の失敗は、承認待ちを見落とさないよう知らせる
+    _invRv.data = null; _invRv.selected.clear();
+    if (!res || res.status !== 403) {
+      el.style.display = '';
+      el.innerHTML = '<div style="padding:12px 14px;font-size:12px;color:#A32D2D">承認待ちの点検を読み込めませんでした。ページを更新してもう一度お試しください（下の一覧から個別に承認はできます）</div>';
+    } else { el.style.display = 'none'; el.innerHTML = ''; }
+    return;
+  }
+  _invRv.data = await res.json();
+  const months = _invRv.data.months || [];
+  // 絞り込みの既定: いまの対象月以降で一番新しい月。無ければ（残りしか無ければ）過去月の残り
+  const valid = _invRv.filter === 'all' || (_invRv.filter === 'stale' && _invRv.data.stale.count > 0) || months.some(m => m.key === _invRv.filter);
+  if (!valid) {
+    const cur = months.find(m => m.key >= _invRv.data.stale.before_ym);
+    _invRv.filter = cur ? cur.key : (_invRv.data.stale.count > 0 ? 'stale' : 'all');
+  }
+  invRvRender();
+}
+
+function invRvRender() {
+  const el = document.getElementById('inv-review-panel');
+  const d = _invRv.data;
+  if (!el) return;
+  if (!d || !isTopAdmin() || !(d.invoices || []).length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = '';
+  const rows = invRvVisible();
+  // 見えていない・「問題なし」でなくなった請求書は選択から外す（見えていないものを承認しない）
+  const selectable = new Set(rows.filter(v => v.review.level === 'ok').map(v => v.id));
+  for (const id of [..._invRv.selected]) if (!selectable.has(id)) _invRv.selected.delete(id);
+
+  const count = { ok: 0, warn: 0, ng: 0 };
+  rows.forEach(v => { count[v.review.level] = (count[v.review.level] || 0) + 1; });
+  const picked = rows.filter(v => _invRv.selected.has(v.id));
+  const pickedAmt = picked.reduce((s, v) => s + (v.billed_amount || 0), 0);
+  const stale = d.stale || { count: 0 };
+  const staleLabel = stale.latest ? `${stale.latest.year}年${stale.latest.month}月分以前` : '過去の月';
+  const staleBanner = stale.count > 0 ? `
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 14px;background:#FEF3C7;border-bottom:1px solid #F59E0B;font-size:12.5px;color:#92400E">
+      <span>⏳ <b>${esc(staleLabel)}に承認待ちが ${stale.count} 件</b>あります（支払いが済んでいるなら、承認して「提出済み」のまま残さないようにしましょう）</span>
+      ${_invRv.filter === 'stale' ? '' : `<button class="btn btn-sm" style="font-size:11px;padding:3px 10px" onclick="invRvSetFilter('stale')">過去の分を表示</button>`}
+    </div>` : '';
+  const opts = [
+    ...(d.months || []).map(m => ({ v: m.key, t: `${m.year ? `${m.year}年${m.month}月分` : '年月なし'}（${m.count}件）` })),
+    ...(stale.count > 0 ? [{ v: 'stale', t: `過去の分・${staleLabel}（${stale.count}件）` }] : []),
+    { v: 'all', t: `すべての月（${d.invoices.length}件）` },
+  ];
+  const fmtYen = (n) => (n == null ? '—' : `¥${Number(n).toLocaleString()}`);
+  const body = rows.map((v, i) => {
+    const b = INV_RV_BADGE[v.review.level] || INV_RV_BADGE.ng;
+    const ok = v.review.level === 'ok';
+    const reasons = v.review.findings.length
+      ? `<ul style="margin:0;padding-left:16px">${v.review.findings.map(f => `<li style="margin:1px 0;color:${f.level === 'ng' ? '#A32D2D' : '#92400E'}">${esc(f.message)}</li>`).join('')}</ul>`
+      : '<span style="color:var(--text-muted)">—</span>';
+    return `<tr style="background:${i % 2 === 0 ? '#fff' : '#F7FFFE'};border-bottom:0.5px solid var(--border);vertical-align:top">
+      <td style="padding:9px 8px 9px 12px;text-align:center"><input type="checkbox" ${ok ? '' : 'disabled'} ${_invRv.selected.has(v.id) ? 'checked' : ''} onchange="invRvToggle('${v.id}', this.checked)" title="${ok ? '一括承認に入れる' : '点検で指摘があるため、一括承認には入れられません（右の「承認」で個別に承認できます）'}" style="width:16px;height:16px;cursor:${ok ? 'pointer' : 'not-allowed'}"></td>
+      <td style="padding:9px 8px;font-weight:600;font-size:13px;white-space:nowrap">${esc(v.issuer ? NameDisplay.full(v.issuer) : '-')}<div style="font-weight:400;font-size:11px;color:var(--text-muted)">${v.year || '—'}年${v.month || '—'}月分・${esc(v.invoice_number || '番号なし')}</div></td>
+      <td style="padding:9px 8px;text-align:right;font-weight:700;white-space:nowrap">${fmtYen(v.billed_amount)}${v.expense_amount ? `<div style="font-size:10px;font-weight:400;color:var(--text-muted)">うち立替経費 ${fmtYen(v.expense_amount)}</div>` : ''}${v.payout_amount != null ? `<div style="font-size:10px;font-weight:400;color:var(--text-muted)">差引振込 ${fmtYen(v.payout_amount)}</div>` : ''}</td>
+      <td style="padding:9px 8px;text-align:center;white-space:nowrap"><span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:12px;background:${b.bg};color:${b.color}">${b.label}</span></td>
+      <td style="padding:9px 8px;font-size:11.5px;line-height:1.5;min-width:220px">${reasons}</td>
+      <td style="padding:9px 12px 9px 8px;white-space:nowrap;text-align:right">
+        <button class="btn btn-sm" style="font-size:11px;padding:3px 10px" onclick="editInvoice('${v.id}')" title="明細を表示">明細</button>
+        <button class="btn btn-sm" style="font-size:11px;padding:3px 10px;margin-left:4px" onclick="approveInvoice('${v.id}')" title="この1件だけ承認する">承認</button>
+      </td>
+    </tr>`;
+  }).join('');
+  const last = _invRv.lastResult;
+  const skipped = last ? (last.results || []).filter(r => !r.ok) : [];
+  const lastHtml = last ? `
+    <div style="margin:0 14px 12px;padding:9px 12px;border-radius:8px;font-size:12px;background:${skipped.length ? '#FEF3C7' : '#E8F5E9'};color:${skipped.length ? '#92400E' : '#2E7D32'}">
+      <b>${last.approved_count} 件を承認しました。</b>${skipped.length ? `承認しなかったもの ${skipped.length} 件:<ul style="margin:4px 0 0;padding-left:18px">${skipped.map(r => `<li>${esc(r.invoice_number || r.id)}: ${esc(r.error || '承認できませんでした')}</li>`).join('')}</ul>` : ''}
+    </div>` : '';
+
+  el.innerHTML = `
+    ${staleBanner}
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:11px 14px;border-bottom:1px solid var(--border)">
+      <div style="font-weight:700;font-size:13.5px;color:var(--em-dark)">✅ 承認待ちの点検</div>
+      <select class="form-select" style="width:auto;min-width:170px;font-size:12px;padding:4px 8px" onchange="invRvSetFilter(this.value)">
+        ${opts.map(o => `<option value="${esc(o.v)}"${o.v === _invRv.filter ? ' selected' : ''}>${esc(o.t)}</option>`).join('')}
+      </select>
+      <div style="font-size:12px;color:var(--text-muted)">
+        <span style="color:#2E7D32;font-weight:600">✓ ${count.ok}</span>　<span style="color:#92400E;font-weight:600">⚠ ${count.warn}</span>　<span style="color:#A32D2D;font-weight:600">✕ ${count.ng}</span>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 14px;border-bottom:1px solid var(--border);font-size:12px">
+      <span>税込</span>
+      <input id="inv-rv-max" type="number" min="0" step="1000" value="${invRvMaxAmount()}" onchange="invRvSetMax(this.value)" style="width:96px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:12px;text-align:right">
+      <span>円以下で「✓ 問題なし」のものを</span>
+      <button class="btn btn-sm" style="font-size:11px;padding:4px 12px" onclick="invRvSelectUnder()">選ぶ</button>
+      <button class="btn btn-sm" style="font-size:11px;padding:4px 12px" onclick="invRvClear()" ${picked.length ? '' : 'disabled'}>選択を外す</button>
+      <span style="color:var(--text-muted)">⚠・✕ は選べません（右の「承認」で1件ずつ承認できます）</span>
+    </div>
+    ${rows.length ? `<div style="overflow-x:auto;-webkit-overflow-scrolling:touch">
+      <table style="width:100%;min-width:760px;border-collapse:collapse;font-size:13px">
+        <thead><tr style="background:var(--em-pale);border-bottom:1.5px solid var(--em)">
+          <th style="padding:8px 8px 8px 12px;width:34px"></th>
+          <th style="padding:8px;text-align:left;font-size:11px;font-weight:600;color:var(--em-dark)">請求者</th>
+          <th style="padding:8px;text-align:right;font-size:11px;font-weight:600;color:var(--em-dark)">金額（税込）</th>
+          <th style="padding:8px;text-align:center;font-size:11px;font-weight:600;color:var(--em-dark)">点検</th>
+          <th style="padding:8px;text-align:left;font-size:11px;font-weight:600;color:var(--em-dark)">理由</th>
+          <th style="padding:8px 12px 8px 8px;text-align:right;font-size:11px;font-weight:600;color:var(--em-dark)">操作</th>
+        </tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>` : '<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--text-muted)">この絞り込みでは承認待ちがありません</div>'}
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:11px 14px">
+      <button id="inv-rv-approve-btn" class="btn-primary" style="font-size:13px;padding:7px 16px" onclick="invRvBulkApprove()" ${picked.length && !_invRv.busy ? '' : 'disabled'}>選んだ請求書を承認${picked.length ? `（${picked.length}件・¥${pickedAmt.toLocaleString()}）` : ''}</button>
+      <span style="font-size:11.5px;color:var(--text-muted)">承認の直前にサーバーでもう一度点検し、内容が変わっていたものは承認しません</span>
+    </div>
+    ${lastHtml}`;
+}
+
+function invRvSetFilter(v) { _invRv.filter = v; _invRv.selected.clear(); _invRv.lastResult = null; invRvRender(); }
+function invRvToggle(id, checked) {
+  const inv = invRvVisible().find(v => v.id === id);
+  if (checked && inv && inv.review.level === 'ok') _invRv.selected.add(id); else _invRv.selected.delete(id);
+  invRvRender();
+}
+function invRvClear() { _invRv.selected.clear(); invRvRender(); }
+function invRvSetMax(raw) {
+  const n = parseInt(raw, 10);
+  if (!Number.isFinite(n) || n < 0) { invRvRender(); return; }
+  _invRv.maxAmount = n;
+  try { localStorage.setItem(INV_RV_MAX_KEY, String(n)); } catch (_) {}
+}
+// 「税込◯円以下で問題なしのものを選ぶ」。金額はご請求金額（税込・立替経費込み）で比べる
+function invRvSelectUnder() {
+  const input = document.getElementById('inv-rv-max');
+  if (input) invRvSetMax(input.value);
+  const max = invRvMaxAmount();
+  _invRv.selected.clear();
+  invRvVisible().forEach(v => { if (v.review.level === 'ok' && (v.billed_amount || 0) <= max) _invRv.selected.add(v.id); });
+  if (!_invRv.selected.size) showToast(`税込 ${max.toLocaleString()} 円以下で「問題なし」の請求書はありません`, 'warn');
+  invRvRender();
+}
+async function invRvBulkApprove() {
+  if (_invRv.busy || !isTopAdmin()) return;
+  const picked = invRvVisible().filter(v => _invRv.selected.has(v.id) && v.review.level === 'ok');
+  if (!picked.length) return;
+  const amt = picked.reduce((s, v) => s + (v.billed_amount || 0), 0);
+  if (!confirm(`選んだ ${picked.length} 件（税込合計 ¥${amt.toLocaleString()}）を承認しますか？`)) return;
+  _invRv.busy = true; invRvRender();
+  try {
+    const res = await apiFetch(`${API}/admin/invoices/bulk-approve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      // 一覧に出ていた金額と更新時刻を一緒に送る（開いたあとに変わっていたらサーバーが承認しない）
+      body: JSON.stringify({ invoices: picked.map(v => ({ id: v.id, total_amount: v.total_amount, updated_at: v.updated_at })) }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(j.error || `一括承認に失敗しました（${res.status}）`, 'error');
+    } else {
+      _invRv.lastResult = j;
+      _invRv.selected.clear();
+      showToast(`${j.approved_count} 件を承認しました${j.skipped_count ? `（${j.skipped_count} 件は承認していません。理由は一覧の下に出ています）` : ''}`, j.skipped_count ? 'warn' : undefined);
+    }
+  } catch (e) {
+    showToast(`一括承認に失敗しました: ${e?.message || ''}`, 'error');
+  } finally {
+    _invRv.busy = false;
+  }
+  await loadAdminInvoices(); // 点検パネルも読み直す
+}
+
 async function loadAdminInvoices() {
   const status = document.getElementById('inv-filter-status')?.value || '';
   const el = document.getElementById('inv-admin-list');
   const tabsEl = document.getElementById('inv-admin-month-tabs');
+  // 承認待ちの点検パネル（管理者のみ）も一緒に読み直す。承認・差し戻し・ロック解除のあとに必ずここを通るため
+  loadInvoiceReviewPanel();
 
   // 軽量な月一覧（year/month/件数のみ）でタブを構築。明細ネスト込み全期間 fetch はしない
   const res = await apiFetch(`${API}/invoices/months${status ? `?status=${encodeURIComponent(status)}` : ''}`);
