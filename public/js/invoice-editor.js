@@ -292,7 +292,7 @@
   const ed = {
     id: null, state: null, rows: [], updatedAt: null, withholding: true, notes: '',
     timer: null, saving: null, dirty: false, conflict: false, problems: new Map(), keySeq: 0, lastSavedAt: null,
-    pickOpen: false, pickTimer: null,
+    pickOpen: false, pickTimer: null, composing: false,
   };
 
   // 保存できていない変更があるままタブを閉じる・再読み込みするときはブラウザの確認を出す（ADR 046 追補 2026-11-24（3））
@@ -315,8 +315,33 @@
       el.addEventListener('paste', onPaste);
       el.addEventListener('input', onInput);
       el.addEventListener('change', onChange);
+      el.addEventListener('compositionstart', onCompositionStart);
+      el.addEventListener('compositionend', onCompositionEnd);
     }
     return el;
+  }
+
+  // ---------- 日本語入力（IME）の変換中 ----------
+  // 変換中に入力欄を作り直す（refreshRow）と、変換中の文字が確定されたうえで新しい欄にもう一度入り、
+  // 「最初に打った文字が 2 つ出る」（2026-11-30 報告）。理由欄などは空→1 文字目で注意書きが消えて行を作り直すため、
+  // 1 文字目でちょうど起きていた。変換中は何もせず、確定（compositionend）の後でまとめて反映する。
+  // keyCode 229 は Safari の「確定の Enter」など、isComposing が false でも IME が処理中のキー
+  function isImeComposing(e) {
+    return !!(e && (e.isComposing || e.keyCode === 229));
+  }
+  function onCompositionStart(e) {
+    if (e.target && e.target.classList && e.target.classList.contains('ie-in')) ed.composing = true;
+  }
+  function onCompositionEnd(e) {
+    const t = e.target;
+    if (!t || !t.classList || !t.classList.contains('ie-in')) return;
+    ed.composing = false;
+    // ブラウザが確定した文字を欄に入れ終わってから反映する（Safari は compositionend の後に最後の input が来る）。
+    // その間に次の変換が始まっていたら、その確定のときにまとめて反映する
+    setTimeout(() => {
+      if (ed.composing || !t.isConnected) return;
+      onInput({ target: t });
+    }, 0);
   }
 
   async function open(id) {
@@ -391,6 +416,7 @@
 
   function render() {
     const el = overlay();
+    ed.composing = false; // 欄ごと作り直すので、変換中の印は持ち越さない（compositionend が来ないまま残らないように）
     const s = ed.state;
     const inv = s.invoice;
     const canEdit = editable();
@@ -833,6 +859,7 @@
   function onInput(e) {
     const t = e.target;
     if (!t.classList || !t.classList.contains('ie-in') || !editable()) return;
+    if (e.isComposing || ed.composing) return; // 変換中は欄を作り直さない（確定後に onCompositionEnd から呼ぶ）
     const i = Number(t.dataset.i);
     const col = t.dataset.col;
     const r = ed.rows[i];
@@ -900,6 +927,9 @@
   }
 
   function onKeyDown(e) {
+    // 変換中の Enter（確定）・矢印（候補選び）・Esc（変換の取り消し）は IME に任せる
+    // （行の移動や、エディタを閉じる操作にしない）
+    if (isImeComposing(e)) return;
     if (e.key === 'Escape' && e.target && e.target.id === 'ie-pick-q') { e.preventDefault(); togglePick(false); return; }
     if (e.key === 'Escape') { e.preventDefault(); close(); return; }
     const t = e.target;
