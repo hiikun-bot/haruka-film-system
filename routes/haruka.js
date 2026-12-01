@@ -22265,22 +22265,127 @@ router.post('/invoices/:id/submit', requireAuth, async (req, res) => {
 });
 
 // 請求書承認（submitted → approved）管理者のみ
+//   更新は utils/invoice-approve.js（一括承認と共用・ADR 058）。提出済みのものだけ承認する条件付き更新
 router.post('/invoices/:id/approve', requireAuth, requireLevel('admin'), async (req, res) => {
-  // 提出済みのものだけ承認する（条件付き更新）。別の画面でロック解除・差し戻しされた請求書を、
-  // 古い一覧の「承認」で承認済みに上書きしてしまわないように（ADR 046 追補 2026-11-22）
-  const { data, error } = await supabase
-    .from('invoices')
-    .update({ status: 'approved', approved_at: new Date().toISOString(), approved_by: req.user?.id || null, updated_at: new Date().toISOString() })
-    .eq('id', req.params.id)
-    .eq('status', 'submitted')
-    .select().maybeSingle();
-  if (error) return res.status(500).json({ error: error.message });
-  if (!data) {
-    const { data: cur } = await supabase.from('invoices').select('id').eq('id', req.params.id).maybeSingle();
-    if (!cur) return res.status(404).json({ error: '請求書が見つかりません' });
-    return res.status(409).json({ error: '提出済みの請求書だけ承認できます。画面を更新してください', code: 'NOT_SUBMITTED' });
+  const r = await approveSubmittedInvoice(supabase, { id: req.params.id, approverId: req.user?.id || null });
+  if (!r.ok) {
+    if (r.status === 409) return res.status(409).json({ error: r.error, code: r.code });
+    return res.status(r.status).json({ error: r.error });
   }
-  res.json(data);
+  res.json(r.invoice);
+});
+
+// ==================== 請求書の自動点検つき一覧・一括承認（ADR 058） ====================
+// 判定は utils/invoice-review.js（純関数）、読み出しは utils/invoice-review-source.js。DB 列・テーブルは足さない。
+// 承認は管理者だけ（個別の承認と同じ requireLevel('admin')＝実効ロールで判定。VIEW AS でほかのロールにしている間は 403）。
+const { approveSubmittedInvoice } = require('../utils/invoice-approve');
+const INV_REVIEW = require('../utils/invoice-review');
+const INV_REVIEW_SRC = require('../utils/invoice-review-source');
+const INV_BULK_APPROVE_MAX = 200;
+
+// GET /api/haruka/admin/invoices/review?year=2026&month=10
+//   提出済み（承認待ち）のメンバー請求書を、点検結果つきで返す。year / month は省略可（省略すると承認待ち全件）。
+//   months … 承認待ちがある月と件数 / stale … 過去月に残っている承認待ち（月末締め翌月末払い＝先月分より前）
+router.get('/admin/invoices/review', requireAuth, requireLevel('admin'), async (req, res) => {
+  try {
+    const opts = {};
+    if (req.query.year !== undefined || req.query.month !== undefined) {
+      const y = parseInt(req.query.year, 10), m = parseInt(req.query.month, 10);
+      if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) return res.status(400).json({ error: 'year / month を正しく指定してください' });
+      opts.year = y; opts.month = m;
+    }
+    opts.exclusiveFromYm = await ieLoadExclusiveFrom();
+    const [{ invoices, reviews }, monthRows] = await Promise.all([
+      INV_REVIEW_SRC.buildReview(supabase, opts),
+      INV_REVIEW_SRC.loadSubmittedMonths(supabase),
+    ]);
+    const byYm = new Map();
+    for (const r of monthRows) {
+      const key = `${r.year || 0}-${String(r.month || 0).padStart(2, '0')}`;
+      if (!byYm.has(key)) byYm.set(key, { key, year: r.year ?? null, month: r.month ?? null, count: 0 });
+      byYm.get(key).count++;
+    }
+    const rows = invoices.map(inv => INV_REVIEW_SRC.toListRow(inv, reviews.get(inv.id)));
+    rows.sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0) || (Number(b.month) || 0) - (Number(a.month) || 0)
+      || String(a.submitted_at || '').localeCompare(String(b.submitted_at || '')));
+    res.json({
+      year: opts.year ?? null,
+      month: opts.month ?? null,
+      default_max_amount: INV_REVIEW.DEFAULT_BULK_MAX_AMOUNT,
+      invoices: rows,
+      months: [...byYm.values()].sort((a, b) => b.key.localeCompare(a.key)),
+      stale: INV_REVIEW.summarizeStale(monthRows, new Date()),
+    });
+  } catch (e) {
+    console.error('[invoice-review][GET]', e);
+    res.status(500).json({ error: e.message || '請求書の点検に失敗しました' });
+  }
+});
+
+// POST /api/haruka/admin/invoices/bulk-approve
+//   body: { invoices: [{ id, total_amount, updated_at? }] }（最大 200 件）
+//   1 件ずつ、次をすべて満たすものだけ承認する。結果は件ごとに返す（1 件の失敗でほかを止めない）:
+//     - いま提出済み（submitted）のメンバー請求書である
+//     - 金額（total_amount）が、一覧に出ていたときと同じ（updated_at も送られていれば同じ）
+//     - サーバーでやり直した点検の結果が「問題なし」（ng はもちろん、一覧を開いたあとに warn に変わったものも承認しない）
+//   更新は個別の承認と同じ approveSubmittedInvoice（status / approved_at / approved_by / updated_at）。
+router.post('/admin/invoices/bulk-approve', requireAuth, requireLevel('admin'), async (req, res) => {
+  try {
+    const raw = req.body && req.body.invoices;
+    if (!Array.isArray(raw) || !raw.length) return res.status(400).json({ error: '承認する請求書を選んでください' });
+    if (raw.length > INV_BULK_APPROVE_MAX) return res.status(400).json({ error: `一度に承認できるのは ${INV_BULK_APPROVE_MAX} 件までです` });
+    const wanted = [];
+    const seenIds = new Set();
+    for (const x of raw) {
+      const id = x && typeof x.id === 'string' ? x.id.trim() : '';
+      const total = x ? Number(x.total_amount) : NaN;
+      if (!id || x.total_amount === null || x.total_amount === undefined || x.total_amount === '' || !Number.isFinite(total)) {
+        return res.status(400).json({ error: '請求書の ID と、一覧に出ていた金額（total_amount）を一緒に送ってください' });
+      }
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      wanted.push({ id, total, updatedAt: x.updated_at || null });
+    }
+
+    const { invoices, reviews } = await INV_REVIEW_SRC.buildReview(supabase, {
+      ids: wanted.map(w => w.id), exclusiveFromYm: await ieLoadExclusiveFrom(),
+    });
+    const byId = new Map(invoices.map(v => [v.id, v]));
+    const results = [];
+    for (const w of wanted) {
+      const inv = byId.get(w.id);
+      const out = { id: w.id, invoice_number: inv ? (inv.invoice_number || null) : null, ok: false };
+      if (!inv) {
+        results.push({ ...out, code: 'NOT_SUBMITTED', error: '提出済みではなくなりました（承認済み・差し戻し・削除など）' });
+        continue;
+      }
+      const sameTime = !w.updatedAt || new Date(w.updatedAt).getTime() === new Date(inv.updated_at).getTime();
+      if (Number(inv.total_amount) !== w.total || !sameTime) {
+        results.push({ ...out, code: 'AMOUNT_CHANGED', error: '一覧を開いたあとに内容が変わりました。画面を更新して確かめてください' });
+        continue;
+      }
+      const review = reviews.get(inv.id);
+      if (!review || review.level !== 'ok') {
+        const first = review && review.findings[0];
+        results.push({
+          ...out,
+          code: review && review.level === 'warn' ? 'REVIEW_WARN' : 'REVIEW_NG',
+          error: `点検で${review && review.level === 'warn' ? '確認が必要' : '問題あり'}と出たため承認していません${first ? `（${first.message}）` : ''}`,
+          review: review || null,
+        });
+        continue;
+      }
+      const r = await approveSubmittedInvoice(supabase, { id: inv.id, approverId: req.user?.id || null, expectedTotal: w.total });
+      if (!r.ok) results.push({ ...out, code: r.code, error: r.error });
+      else results.push({ ...out, ok: true, approved_at: r.invoice.approved_at || null });
+    }
+    const approved = results.filter(r => r.ok).length;
+    console.log(`[invoice-review][bulk-approve] by=${req.user?.id} requested=${wanted.length} approved=${approved} skipped=${results.length - approved}`);
+    res.json({ results, approved_count: approved, skipped_count: results.length - approved });
+  } catch (e) {
+    console.error('[invoice-review][bulk-approve]', e);
+    res.status(500).json({ error: e.message || '一括承認に失敗しました' });
+  }
 });
 
 // ==================== 提出後に直すためのロック解除（ADR 046 追補 2026-11-22） ====================

@@ -72,6 +72,7 @@
 | 🎞 思い出アルバム / 合宿・イベントの写真・動画 / memories / Drive 直送 / アルバム・投稿者フォルダ | [decisions/052](docs/design/decisions/052-memories-album-drive.md) |
 | 🤝 営業・名刺管理 / 名刺 / 商談 / かんばん / sales_contacts / 営業メール（本人の Gmail・代理送信）/ gmail.send / プロモ動画の紹介ページ `/pv/<token>` / ENABLE_SALES_AI | [decisions/056](docs/design/decisions/056-sales-crm-business-cards.md) |
 | 🏦 あおぞら銀行 API / 総合振込 / bulk-transfer / 振込依頼の承認 / payout.transfer / 再認証 / 口座変更ガード / 源泉徴収台帳 / 支払調書 / withholding | [decisions/054](docs/design/decisions/054-aozora-bank-api-transfer.md) |
+| ✅ 請求書の自動点検 / 一括承認 / 承認待ちの点検 / invoice-review / approveSubmittedInvoice / 過去月の承認待ち | [decisions/058](docs/design/decisions/058-invoice-review-bulk-approve.md) |
 | 🌐 みんなのポートフォリオ / 外部作品 / portfolio_external_works / URL 貼り付け（YouTube・Drive 共有・リンク）/ 直送アップロード / AI 提案（ENABLE_PORTFOLIO_AI_SUGGEST）/ inspect | [decisions/045](docs/design/decisions/045-portfolio-external-works.md) |
 | 共通の設計原則・新ADR を書くときの指針 | [philosophy.md](docs/design/philosophy.md) |
 | ball_holder / user.role / feed統合 / マスタ統廃合 | [open-questions.md](docs/design/open-questions.md) |
