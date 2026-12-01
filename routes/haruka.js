@@ -17777,6 +17777,12 @@ router.get('/invoices', async (req, res) => {
   if (!staff) {
     for (const inv of rows) if (inv.issuer_id !== req.user.id) RCPT.stripPrivateReceiptFields(inv);
   }
+  // 発行者の口座に不足（銀行コード・支店コードの未設定など）があれば bank_warnings に文言を載せる。
+  // 月末に振込ファイルを作る段階で初めて分かる、を防ぐ。発行者をまとめて読む（N+1 なし）。
+  // こちらが発行する側の請求書（invoice_type='client'）は対象外。口座番号そのものは返さない
+  const memberRows = rows.filter(inv => inv.invoice_type !== 'client' && inv.issuer_id);
+  const bankWarnings = await BANKW.loadBankWarnings(supabase, memberRows.map(inv => inv.issuer_id));
+  for (const inv of memberRows) inv.bank_warnings = bankWarnings.get(inv.issuer_id) || [];
   res.json(rows);
 });
 
@@ -18239,6 +18245,8 @@ router.get('/invoices/:id', requireAuth, async (req, res) => {
   if (data.issuer_id !== req.user?.id && !(await isStaffRequester(req))) {
     return res.status(403).json({ error: 'アクセス権限がありません' });
   }
+  // 発行者の口座の不足（一覧と同じ判定。issuer に口座の列を読んであるので追加のクエリなし）
+  if (data.invoice_type !== 'client' && data.issuer) data.bank_warnings = BANKW.bankWarningsOf(data.issuer);
   res.json(data);
 });
 
@@ -21004,6 +21012,8 @@ const IE = require('../utils/invoice-editor');
 // 立替経費の日付・支払先・領収書（ADR 046 追補 2026-11-23）。列は migrations/2026-11-23_invoice_items_expense_receipt.sql
 const RCPT = require('../utils/invoice-receipt');
 const IEA = require('../utils/invoice-editor-atomic');
+// 発行者の口座が振込ファイルを作れる状態か（銀行コード・支店コードの未設定など）。知らせるだけで提出・承認は止めない
+const BANKW = require('../utils/invoice-bank-warnings');
 
 // 領収書の列が本番にあるか（migration の適用前でも落ちないように、無ければ従来の列だけで読み書きする）。
 // 「無い」と分かったら 5 分は従来の列だけで動き、その後もう一度確かめる（適用後に再起動なしで有効になる）
@@ -21116,6 +21126,32 @@ async function ieLoadExclusiveFrom() {
 async function ieResolveIssuerId(req, requested) {
   if (requested && requested !== req.user.id && (await isStaffRequester(req))) return requested;
   return req.user.id;
+}
+
+/**
+ * 同じ発行者・同じ年月の「下書き」（新方式・メンバー請求書）があれば、いちばん最近さわったものを返す。
+ *   作成モーダルを開くたびに同じ中身の下書きが増えていた（1 人の同じ月に 9 件）のを防ぐために使う。
+ *   - 見るのは status='draft' だけ。差し戻し中・ロック解除中（rejected）は一度提出した別の請求書なので対象外
+ *     （同じ月の追加請求は従来どおり作れる）
+ *   - 読めなかったときは null（作成を止めない）
+ * @returns {Promise<{id: string, invoice_number: string|null}|null>}
+ */
+async function ieFindOpenDraft(issuerId, year, month) {
+  try {
+    const { data, error } = await supabase.from('invoices')
+      .select('id, invoice_number, invoice_type, tax_mode, status, updated_at')
+      .eq('issuer_id', issuerId).eq('year', year).eq('month', month)
+      .eq('status', 'draft').eq('tax_mode', 'exclusive')
+      .order('updated_at', { ascending: false }).limit(20);
+    if (error) { console.warn('[invoice-editor] 既存の下書きを確認できませんでした:', error.message); return null; }
+    const drafts = (data || [])
+      .filter(d => d.invoice_type !== 'client' && d.status === 'draft' && d.tax_mode === 'exclusive')
+      .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    return drafts.length ? { id: drafts[0].id, invoice_number: drafts[0].invoice_number || null } : null;
+  } catch (e) {
+    console.warn('[invoice-editor] 既存の下書きの確認に失敗:', e.message);
+    return null;
+  }
 }
 
 /** 請求書の閲覧・編集権限（本人 or admin/秘書）。exclusive 以外は対象外 */
@@ -21440,9 +21476,11 @@ async function ieLoadCoAssignees(items, creativesById, issuerId, designationsByC
 async function ieBuildEditorState(inv) {
   const items = await ieLoadItems(inv.id);
   const creativesById = await ieFetchCreativesByIds(items.map(i => i.creative_id), { withFiles: true });
-  const [{ refPrices, designationsByCreative }, issuerR] = await Promise.all([
+  const [{ refPrices, designationsByCreative }, issuerR, bankWarnings] = await Promise.all([
     ieResolvePricing([...creativesById.values()], inv.issuer_id),
     supabase.from('users').select('id, full_name, invoice_registration_number, business_type').eq('id', inv.issuer_id).maybeSingle(),
+    // 発行者の口座の不足（読めなくてもエディタは開ける＝空の Map が返る）
+    BANKW.loadBankWarnings(supabase, [inv.issuer_id]),
   ]);
   const issuer = issuerR.data || {};
   const coAssigneesByItem = await ieLoadCoAssignees(items, creativesById, inv.issuer_id, designationsByCreative);
@@ -21459,6 +21497,8 @@ async function ieBuildEditorState(inv) {
       updated_at: inv.updated_at, rejection_reason: inv.rejection_reason || null, tax_mode: inv.tax_mode,
     },
     issuer: { id: issuer.id || inv.issuer_id, full_name: issuer.full_name || '', invoice_registration_number: issuer.invoice_registration_number || '', business_type: issuer.business_type || null },
+    // 口座の不足の文言（銀行コード・支店コードの未設定など）。エディタの上に注意書きを出す。提出は止めない
+    bank_warnings: bankWarnings.get(inv.issuer_id) || [],
     recipient: '株式会社HARUKA FILM 御中',
     invoice_date: IE.invoiceDate(inv.year, inv.month),
     due_date: IE.paymentDueDate(inv.year, inv.month),
@@ -21485,7 +21525,11 @@ router.get('/invoice-editor/candidates', requireAuth, async (req, res) => {
 
     const uid = await ieResolveIssuerId(req, req.query.issuer_id);
     const withThumbs = ['1', 'true'].includes(String(req.query.with_thumbs || '').toLowerCase());
-    const creatives = await ieFetchIssuerCreatives(uid, ieCandidateOrFilter(year, month, exclusiveFrom), { withThumbs });
+    // 同じ月の下書きがもうあるなら、作成モーダルの上に「下書きがあります → 開く」を出す（下書きの作りすぎ防止）
+    const [creatives, existingDraft] = await Promise.all([
+      ieFetchIssuerCreatives(uid, ieCandidateOrFilter(year, month, exclusiveFrom), { withThumbs }),
+      ieFindOpenDraft(uid, year, month),
+    ]);
 
     const classified = [];
     for (const c of creatives) {
@@ -21528,6 +21572,7 @@ router.get('/invoice-editor/candidates', requireAuth, async (req, res) => {
     ]);
     res.json({
       ...base,
+      existing_draft: existingDraft,
       items,
       hourly: hourly.map(h => ({ hourly_key: h.hourly_key, label: h.label, total: h.total })),
       installments: installments.map(i => ({ installment_key: i.installment_key, label: i.label, total: i.total, is_monthly_fee: !!i.is_monthly_fee, pricing_pending: !!i.pricing_pending })),
@@ -21617,6 +21662,13 @@ router.post('/invoice-editor/drafts', requireAuth, async (req, res) => {
       return res.status(400).json({ error: '請求するものを 1 件以上選んでください' });
     }
     const issuerId = await ieResolveIssuerId(req, req.body.issuer_id);
+
+    // 同じ月の下書きがもうあるなら、新しく作らずそれを返す（画面はその下書きを開く）。
+    // 足したい CR はエディタの「＋ HFSのCRを追加」から。作り直すなら一覧で下書きを削除してから
+    const openDraft = await ieFindOpenDraft(issuerId, year, month);
+    if (openDraft) {
+      return res.json({ ok: true, id: openDraft.id, invoice_number: openDraft.invoice_number, existing: true });
+    }
 
     const [{ rows, problems, creativesById }, issuerR] = await Promise.all([
       ieBuildCrRows(issuerId, creativeIds),
@@ -22052,9 +22104,12 @@ router.post('/invoice-editor/:id/submit', requireAuth, async (req, res) => {
 
     // ADR 047: 提出時点の内容で Drive の PDF を保存（失敗しても提出は成立・既存と同じ扱い）
     const driveSync = await tryAutoSyncInvoicePdf(inv.id, req.user.id, 'editor-submit');
+    // 口座の不足（銀行コード・支店コードの未設定など）は提出を止めずに知らせる
+    const bankWarnings = (await BANKW.loadBankWarnings(supabase, [inv.issuer_id])).get(inv.issuer_id) || [];
     res.json({
       ...updated,
       totals,
+      bank_warnings: bankWarnings,
       warnings: totals.withholding_over_limit ? ['小計が100万円を超えています。源泉徴収は10.21%一律で計算しています（超える部分の20.42%は反映していません）'] : [],
       ...driveSync,
     });
@@ -22261,7 +22316,10 @@ router.post('/invoices/:id/submit', requireAuth, async (req, res) => {
   }
   // ADR 047: 提出時点の内容で Drive の PDF を上書き（下書き中の明細修正を反映）
   const driveSync = await tryAutoSyncInvoicePdf(id, req.user?.id, 'submit');
-  res.json({ ...data, ...driveSync });
+  // 口座の不足は提出を止めずに知らせる（画面が「基本情報から登録してください」と出す）
+  const bankWarnings = data.invoice_type === 'client'
+    ? [] : ((await BANKW.loadBankWarnings(supabase, [existing.issuer_id])).get(existing.issuer_id) || []);
+  res.json({ ...data, ...driveSync, bank_warnings: bankWarnings });
 });
 
 // 請求書承認（submitted → approved）管理者のみ

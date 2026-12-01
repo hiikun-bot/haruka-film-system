@@ -18,6 +18,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { branchLine } = require('./bank-branch-label');
 
 const FONT_DIR = path.join(__dirname, '..', 'assets', 'fonts');
 const FONT_REGULAR = path.join(FONT_DIR, 'NotoSansJP-Regular.otf');
@@ -125,7 +126,7 @@ function buildInvoicePdfModel(inv, { now = new Date() } = {}) {
 
   const bankLines = [
     issuer.bank_name ? `${issuer.bank_name}${issuer.bank_code ? ` (${issuer.bank_code})` : ''}` : '',
-    issuer.branch_name ? `${issuer.branch_name}支店${issuer.branch_code ? ` (${issuer.branch_code})` : ''}` : '',
+    branchLine(issuer.branch_name, issuer.branch_code),
     (issuer.account_type && issuer.account_number) ? `${issuer.account_type} ${issuer.account_number}` : '',
     issuer.account_holder_kana ? `口座名義：${issuer.account_holder_kana}` : '',
   ].filter(Boolean);
@@ -447,7 +448,7 @@ function buildIssuerContactLines(issuer) {
 function buildBankLines(issuer) {
   return [
     issuer.bank_name ? `${issuer.bank_name}${issuer.bank_code ? ` (${issuer.bank_code})` : ''}` : '',
-    issuer.branch_name ? `${issuer.branch_name}支店${issuer.branch_code ? ` (${issuer.branch_code})` : ''}` : '',
+    branchLine(issuer.branch_name, issuer.branch_code),
     (issuer.account_type && issuer.account_number) ? `${issuer.account_type} ${issuer.account_number}` : '',
     issuer.account_holder_kana ? `口座名義：${issuer.account_holder_kana}` : '',
   ].filter(Boolean);
