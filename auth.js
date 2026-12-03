@@ -92,7 +92,11 @@ passport.use(new LocalStrategy(
 // ==================== 認証ミドルウェア ====================
 function requireAuth(req, res, next) {
   if (req.isAuthenticated()) return next();
-  if (req.xhr || req.path.startsWith('/api/')) {
+  // req.path はルーター内では相対パス（/api/haruka 配下なら '/clients' 等）になるため、
+  // originalUrl で判定する。req.path だけだと API なのに 302 → login.html(HTML 200) が返り、
+  // フロントの res.json() が失敗して「保存を押しても何も起きない」状態になっていた（2026-12-03）。
+  const fullPath = req.originalUrl || req.url || req.path || '';
+  if (req.xhr || fullPath.startsWith('/api/')) {
     return res.status(401).json({ error: 'ログインが必要です', redirect: '/login.html' });
   }
   // 通知 URL（例: /haruka.html?creative=xxx）を踏んで未ログインだった場合、
