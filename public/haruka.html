@@ -11344,6 +11344,31 @@ function __gBusyEnd() {
 //   2段目を足した理由: コンテナ入れ替えの瞬断は1秒を超えることがあり、700ms 1回では拾いきれない。
 //   実例 2026/08/22 08:35:15 の /creatives/:id + /rounds 502 は #1069 マージ(08:34:40)の35秒後で、
 //   初回と 700ms 後のリトライがどちらも 502 になり、詳細モーダルがエラーになった。
+// ログイン切れのお知らせ（1分に1回まで）。入力中の内容を守るため、ログインは別タブで開いてもらう。
+let __sessionExpiredShownAt = 0;
+function _notifySessionExpired() {
+  const now = Date.now();
+  if (now - __sessionExpiredShownAt < 60000) return;
+  __sessionExpiredShownAt = now;
+  try {
+    if (typeof showToast === 'function') {
+      showToast('ログインが切れているため保存できませんでした。別タブでログインし直してから、もう一度保存してください。', 'error', 15000);
+    }
+  } catch (_) {}
+  try {
+    if (!document.getElementById('session-expired-bar')) {
+      const bar = document.createElement('div');
+      bar.id = 'session-expired-bar';
+      bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:100000;background:#A32D2D;color:#fff;font-size:13px;padding:8px 16px;text-align:center';
+      bar.innerHTML = '⚠️ ログインが切れています。入力中の内容はそのままで、'
+        + '<a href="/login.html" target="_blank" rel="noopener" style="color:#fff;font-weight:700;text-decoration:underline">別タブでログイン</a>'
+        + ' してから、もう一度保存してください。 '
+        + '<button type="button" style="margin-left:8px;background:transparent;border:1px solid #fff;color:#fff;border-radius:4px;cursor:pointer;font-size:12px" onclick="this.parentNode.remove()">閉じる</button>';
+      document.body.appendChild(bar);
+    }
+  } catch (_) {}
+}
+
 async function apiFetch(input, init = {}) {
   const headers = new Headers(init.headers || {});
   if (previewRole) headers.set('X-View-As', previewRole);
@@ -11415,6 +11440,35 @@ async function apiFetch(input, init = {}) {
       }
     } catch (_) {}
   }
+
+  // ログイン切れの検知（2026-12-03 クライアント編集で「保存を押しても何も起きない」件）。
+  // 以前はサーバーが API に 302 → login.html を返し、fetch がそれを追って HTML の 200 を受け取るため
+  // 呼び出し側の res.json() が失敗して無言になっていた。302 を追った結果（res.redirected で
+  // login.html に着いた）も 401 も、はっきり「ログインが切れています」と伝える。
+  // 入力中の内容を失わないよう、勝手にログイン画面へは飛ばさない。
+  try {
+    // ログインし直して API が通るようになったら帯を消す
+    if (res.ok && !res.redirected) document.getElementById('session-expired-bar')?.remove();
+    const landedOnLogin = res.redirected && /\/login\.html(\?|$)/.test(res.url || '');
+    if (landedOnLogin || res.status === 401) {
+      let isSessionExpired = landedOnLogin;
+      if (!isSessionExpired) {
+        try {
+          const j = await res.clone().json();
+          isSessionExpired = j?.error === 'ログインが必要です' || j?.redirect === '/login.html';
+        } catch (_) {}
+      }
+      if (isSessionExpired) {
+        _notifySessionExpired();
+        if (landedOnLogin) {
+          // HTML のまま返すと呼び出し側の res.json() が落ちるので、JSON の 401 に置き換える
+          return new Response(JSON.stringify({ error: 'ログインが切れています。ログインし直してください' }), {
+            status: 401, headers: { 'Content-Type': 'application/json' },
+          });
+        }
+      }
+    }
+  } catch (_) {}
   return res;
   } finally {
     if (trackGlobalBusy) __gBusyEnd();
