@@ -5829,6 +5829,61 @@ router.get('/project-join-requests', requireAuth, async (req, res) => {
   res.json((data || []).map(r => shapeJoinRequest(r, usersById, null)));
 });
 
+// ==================== ADR 063: 起動時の「承認のお知らせ」 ====================
+// GET /approvals/launch-summary
+//   HFS を開いた直後に画面中央へ出すポップアップの中身。
+//   todo   = 自分が承認する番のもの（参加申請＝自分宛て / 単価＝pricing_approve / 請求書＝admin / 契約＝contract.page）
+//   results= 自分が出した申請の結果（参加申請・単価）のうち未読の通知（直近 30 日・20 件まで）
+//   権限は実効ロール（X-View-As 反映）で判定。権限が無い区分は null で返し、数えない。
+//   どれか 1 つの読み出しが失敗しても、残りだけで返す（起動を止めない）。
+const APPROVAL_LAUNCH = require('../utils/approval-launch');
+router.get('/approvals/launch-summary', requireAuth, async (req, res) => {
+  const userId = req.user.id;
+  const codes = await getEffectiveRoleCodes(req);
+  const can = async (key) => {
+    try { return codes.length ? await roleCodesHavePermission(codes, key) : await userHasPermission(getEffectiveRole(req), key); }
+    catch { return false; }
+  };
+  const isAdmin = codes.length ? codes.includes('admin') : getEffectiveRole(req) === 'admin';
+  const [canPricing, canContract] = await Promise.all([can('project.pricing_approve'), can('contract.page')]);
+  const since = new Date(Date.now() - APPROVAL_LAUNCH.RESULT_LOOKBACK_DAYS * 86400000).toISOString();
+
+  const safe = async (label, fn, fallback) => {
+    try { return await fn(); } catch (e) { console.warn(`[approval-launch] ${label} failed:`, e.message); return fallback; }
+  };
+  const countOf = async (q) => { const { count, error } = await q; if (error) throw error; return count || 0; };
+
+  const [joinRequests, pricingCount, invoiceCount, contractCount, resultNotifications] = await Promise.all([
+    safe('join_requests', async () => {
+      const { data, error } = await supabase.from('project_join_requests')
+        .select(`${JOIN_REQUEST_SELECT}, projects(name, clients(name))`)
+        .eq('status', 'pending').contains('recipient_ids', [userId])
+        .order('created_at', { ascending: true }).limit(50);
+      if (error) { if (error.code === '42P01') return []; throw error; }
+      const ids = [...new Set((data || []).map(r => r.requester_id).filter(Boolean))];
+      const { data: us } = ids.length ? await supabase.from('users').select('id, full_name, nickname').in('id', ids) : { data: [] };
+      const usersById = new Map((us || []).map(u => [u.id, u]));
+      return (data || []).map(r => shapeJoinRequest(r, usersById, null));
+    }, []),
+    canPricing ? safe('pricing', () => countOf(supabase.from('project_estimate_lines').select('id', { count: 'exact', head: true }).eq('pricing_approval', 'pending')), 0) : null,
+    isAdmin ? safe('invoices', () => countOf(supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'submitted')), 0) : null,
+    canContract ? safe('contracts', () => countOf(supabase.from('member_contracts').select('id', { count: 'exact', head: true }).eq('status', 'submitted')), 0) : null,
+    safe('results', async () => {
+      const { data, error } = await supabase.from('notification_logs')
+        .select('id, notification_type, title, body, meta, link_url, is_read, created_at')
+        .eq('user_id', userId).eq('is_read', false)
+        .in('notification_type', ['project_join_request', 'pricing_approval'])
+        .not('delivered_at', 'is', null).is('cancelled_at', null)
+        .gte('created_at', since)
+        .order('created_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return data || [];
+    }, []),
+  ]);
+
+  res.json(APPROVAL_LAUNCH.buildLaunchSummary({ joinRequests, pricingCount, invoiceCount, contractCount, resultNotifications }));
+});
+
 // GET /project-join-requests/:id  申請者・宛先・管理者のみ。承認モーダル/ディープリンク用
 router.get('/project-join-requests/:id', requireAuth, async (req, res) => {
   const { data: r, error } = await supabase.from('project_join_requests')
