@@ -69,6 +69,7 @@
 | 🎬 新着納品ショーケース / showcase / スライドショー / まとめてナイス！ / showcase_hidden / 既読はlocalStorage / 作品ページ先頭 `#pf-showcase` / ホーム1行導線 / ナビ「🏆 作品」未見バッジ | [decisions/042](docs/design/decisions/042-portfolio-reactions.md)（追補 2026-09-17・2026-09-20・2026-09-23） |
 | 🧾 請求書 PDF の Drive 自動保存 / pdfkit / invoice-pdf / member_invoice_folders への同名上書き / 振込管理スキャンとの整合 | [decisions/047](docs/design/decisions/047-invoice-pdf-auto-drive.md) |
 | 🙋 案件への参加申請 / project_join_requests / 宛先選択（P・D・管理者）/ 承認で支払先登録 | [decisions/051](docs/design/decisions/051-project-join-request.md) |
+| 🔔 起動時の承認のお知らせ / 画面中央のポップアップ / approvals/launch-summary / 承認待ち・自分の申請の結果 | [decisions/063](docs/design/decisions/063-approval-launch-popup.md) |
 | 🎞 思い出アルバム / 合宿・イベントの写真・動画 / memories / Drive 直送 / アルバム・投稿者フォルダ | [decisions/052](docs/design/decisions/052-memories-album-drive.md) |
 | 🤝 営業・名刺管理 / 名刺 / 商談 / かんばん / sales_contacts / 営業メール（本人の Gmail・代理送信）/ gmail.send / プロモ動画の紹介ページ `/pv/<token>` / ENABLE_SALES_AI | [decisions/056](docs/design/decisions/056-sales-crm-business-cards.md) |
 | 🏦 あおぞら銀行 API / 総合振込 / bulk-transfer / 振込依頼の承認 / payout.transfer / 再認証 / 口座変更ガード / 源泉徴収台帳 / 支払調書 / withholding | [decisions/054](docs/design/decisions/054-aozora-bank-api-transfer.md) |

@@ -2751,6 +2751,8 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 <script src="/js/drive-folder-url.js"></script>
 <!-- 🧾 請求書の「提出後に直すためのロック解除」（utils/invoice-unlock.js を server.js が配信・ADR 046 追補 2026-11-22）。ロック解除／差し戻しの見分けと理由の検証をサーバーと共有。インラインJSが参照するため defer なし -->
 <script src="/js/invoice-unlock.js"></script>
+<!-- ADR 063: 起動時の承認のお知らせ（画面中央のポップアップ） -->
+<script src="/js/approval-launch-popup.js"></script>
 </head>
 <body>
 <div id="toast-container"></div>
@@ -11823,6 +11825,8 @@ async function init() {
   applyDeepLinkOnLoad();
   // 📖 初回ログインの人にだけ「新メンバー向けガイド」をモーダルで案内（?creative= 等のディープリンクがあるときは邪魔しない）
   if (!window.location.search) { setTimeout(() => { try { maybeShowFirstLoginGuidePrompt(); } catch (e) { console.warn('[HFS] first-login guide prompt failed:', e); } }, 600); }
+  // 🔔 承認のお知らせ（ADR 063）: 自分の承認待ち・自分の申請の結果があれば画面中央に出す（ほかのモーダルが閉じるまで待つ）
+  try { if (typeof window.showApprovalLaunchPopup === 'function') window.showApprovalLaunchPopup(); } catch (e) { console.warn('[HFS] approval launch popup failed:', e); }
 
   await dataReady;
   // roles マスタが fallback 定数と異なる環境で、roles 到着前に描画された一覧を正で再描画
