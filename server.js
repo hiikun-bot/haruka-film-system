@@ -305,7 +305,7 @@ app.use(async (req, res, next) => {
       // ?next=/haruka.html?creative=xxx 形式で指定があれば、許可済みパターンに限り尊重する
       if (req.path === '/login.html' || req.path === '/') {
         const nextParam = String(req.query?.next || '');
-        const safeNext = /^\/haruka\.html(\?|$)/.test(nextParam) ? nextParam : '/haruka.html';
+        const safeNext = googleLogin.safeNext(nextParam);
         return res.redirect(safeNext);
       }
       next();
@@ -344,6 +344,9 @@ app.use('/api/haruka/sales', require('./routes/sales'));
 // 🏦 あおぞら銀行 API 総合振込（ADR 054）。/admin/bank/* と /admin/payouts/transfer/* だけを受け、
 // それ以外の /api/haruka/admin/* は next() で harukaRouter へ流れる。ENABLE_AOZORA_TRANSFER=true でなければ 404
 app.use('/api/haruka/admin', require('./routes/bank-transfer'));
+
+// 🚁 ドローン二等 学科トレーニングの人ごとの学習記録（ADR 061）。本人の記録だけを読み書き
+app.use('/api/haruka/drone-gakka', require('./routes/drone-gakka'));
 
 // HARUKA FILM SYSTEM API
 app.use('/api/haruka', harukaRouter);
@@ -398,7 +401,7 @@ if (videoOrgEnabled) {
 app.get('/login.html', (req, res) => {
   if (req.isAuthenticated?.()) {
     const nextParam = String(req.query?.next || '');
-    const safeNext = /^\/haruka\.html(\?|$)/.test(nextParam) ? nextParam : '/haruka.html';
+    const safeNext = googleLogin.safeNext(nextParam);
     return res.redirect(safeNext);
   }
   res.sendFile(path.join(__dirname, 'public', 'login.html'));
@@ -463,6 +466,16 @@ app.use('/js/invoice-unlock.js', express.static(path.join(__dirname, 'utils/invo
 app.get('/haruka.html', requireAuth, (req, res) => {
   harukaHtmlDelivery.serve(req, res);
 });
+// ドローン二等 学科トレーニング（ドローン部の学習アプリ・1ページ＋data.json）。
+// 講習動画（YouTube 限定公開）へのリンクを含むので、public/ には置かず、ログインした人だけに配信する。
+// 中身は別リポジトリ drone-gakka-app で組み立てて private/drone-gakka/ に置く（README 参照）。
+// 末尾の / が無い入口だけ / 付きへ（Express は /drone-gakka/ もこのルートに当てるので、そのときは素通し）
+app.get('/drone-gakka', (req, res, next) => (req.originalUrl.split('?')[0] === '/drone-gakka' ? res.redirect('/drone-gakka/') : next()));
+// 問題データは動画の ID（限定公開・DB にだけある）を足して配る（routes/drone-gakka.js。ADR 061）
+app.get('/drone-gakka/data.json', requireAuth, require('./routes/drone-gakka').serveData);
+app.use('/drone-gakka', requireAuth, express.static(path.join(__dirname, 'private/drone-gakka'), {
+  setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
+}));
 // その他の静的ファイル（ロゴ・/js・/css 等）
 // 静的アセットは 1時間キャッシュさせて再訪時の読み込みを高速化する。
 // ただし HTML（login.html / guide.html 等）と service-worker.js は

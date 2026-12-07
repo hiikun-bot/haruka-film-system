@@ -301,7 +301,8 @@ function showError(msg) {
 function resolveNextUrl() {
   try {
     const nextParam = new URLSearchParams(location.search).get('next') || '';
-    if (/^\/haruka\.html(\?|$)/.test(nextParam)) return nextParam;
+    // 許可する戻り先はサーバーの utils/google-login.js の SAFE_NEXT_RE と同じ
+    if (/^\/(?:haruka\.html|drone-gakka\/)(?:\?|$)/.test(nextParam)) return nextParam;
   } catch (_) { /* noop */ }
   return '/haruka.html';
 }
