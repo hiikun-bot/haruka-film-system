@@ -48,6 +48,16 @@ describe('safeNext', () => {
     expect(g.safeNext('//evil.example.com')).toBe('/haruka.html');
     expect(g.safeNext(undefined)).toBe('/haruka.html');
   });
+  test('学習アプリ /drone-gakka/ には戻れる。似せた URL は戻さない', () => {
+    expect(g.safeNext('/drone-gakka/')).toBe('/drone-gakka/');
+    expect(g.safeNext('/drone-gakka/?x=1')).toBe('/drone-gakka/?x=1');
+    expect(g.safeNext('/drone-gakka')).toBe('/haruka.html');
+    expect(g.safeNext('/drone-gakka//evil.example.com')).toBe('/haruka.html');
+    expect(g.safeNext('/drone-gakka/data.json')).toBe('/haruka.html');
+    expect(g.safeNext('/drone-gakka-evil/')).toBe('/haruka.html');
+    expect(g.isSafeNextPath('/haruka.html')).toBe(true);
+    expect(g.isSafeNextPath('https://evil.example.com/drone-gakka/')).toBe(false);
+  });
 });
 
 describe('state', () => {

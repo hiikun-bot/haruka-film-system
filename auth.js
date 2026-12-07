@@ -5,6 +5,7 @@ const bcrypt         = require('bcryptjs');
 const supabase       = require('./supabase');
 // Stage 0 / Step 2 (ADR 003): ロール判定を user_roles ベースに置換するためのヘルパ群
 const rolesUtil = require('./utils/roles');
+const { isSafeNextPath } = require('./utils/google-login');
 
 // ==================== セッションのシリアライズ ====================
 passport.serializeUser((user, done) => done(null, user.id));
@@ -101,10 +102,10 @@ function requireAuth(req, res, next) {
   }
   // 通知 URL（例: /haruka.html?creative=xxx）を踏んで未ログインだった場合、
   // ログイン後に元の URL へ戻れるよう ?next= に originalUrl を保持する。
-  // GET 以外、または originalUrl が /haruka.html 以外（オープンリダイレクト防止）
-  // の場合は素朴に /login.html へ。
+  // GET 以外、または originalUrl が許可した戻り先（/haruka.html・/drone-gakka/。utils/google-login.js）以外
+  // （オープンリダイレクト防止）の場合は素朴に /login.html へ。
   const originalUrl = req.originalUrl || '';
-  if (req.method === 'GET' && /^\/haruka\.html(\?|$)/.test(originalUrl)) {
+  if (req.method === 'GET' && isSafeNextPath(originalUrl)) {
     return res.redirect('/login.html?next=' + encodeURIComponent(originalUrl));
   }
   res.redirect('/login.html');
