@@ -74,20 +74,14 @@
   .homebtn { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px; border: 1px solid var(--brand); border-radius: 18px; background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 700; cursor: pointer; flex: none; }
   .homebtn span { font-size: 17px; line-height: 1; }
 
-  /* 答え合わせのあとの「次へ」。解説のすぐ下（マウスのパソコン）と、下の帯（指のスマホ）を出し分ける */
-  .next-inline { display: none; flex-direction: column; gap: 8px; }
-  .next-inline .btn--primary { flex: 2 1 220px; }
-  .next-inline .auto-stop { flex: 1 1 120px; }
-  .auto-left { font-size: 15px; font-weight: 600; opacity: .85; }
-  .auto-bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
-  .auto-bar i { display: block; height: 100%; width: 100%; background: var(--brand); transform-origin: left; animation: auto-run 10s linear forwards; }
-  @keyframes auto-run { to { transform: scaleX(0); } }
+  /* 練習の「次へ」：画面の下の帯に固定。答える前は薄く出しておき、答えると押せる（指の位置が毎回同じ） */
+  .dock--practice .next-btn { flex: 1; min-height: 56px; font-size: 17px; gap: 6px; border-radius: 14px; }
+  .dock--practice .next-btn .arrow { font-size: 24px; line-height: 1; margin-top: -2px; }
+  .dock--practice .next-btn:disabled { background: var(--bg, #f4f7f7); color: var(--muted); border-style: dashed; font-size: 14px; font-weight: 600; cursor: default; opacity: 1; }
   .keys { display: none; }
   kbd { display: inline-block; min-width: 22px; padding: 1px 6px; margin: 0 2px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); font: 600 12px/1.5 var(--font-num); color: var(--ink); text-align: center; }
   @media (hover: hover) and (pointer: fine) {
-    .next-inline { display: flex; }
     .keys { display: block; }
-    .dock--practice { display: none; }
   }
 
   /* ボタン */
@@ -517,15 +511,11 @@
     if (/^(BUTTON|A)$/.test(tag) && (e.key === 'Enter' || e.key === ' ')) return;    // ボタンにカーソルがある時は、そのボタンの動きを優先
     if (keyHandler(e)) e.preventDefault();
   });
-  // 答え合わせのあと、自動で次の問題へ進むためのタイマー
-  const AUTO_SEC = 10;
-  let autoId = null;
-  const stopAuto = () => { if (autoId) { clearInterval(autoId); autoId = null; } };
   const go = (name) => { if (location.hash === '#' + name) render(); else location.hash = name; };
   window.addEventListener('hashchange', () => render());
   function render(keep) {
     const name = (location.hash || '#home').slice(1);
-    stopClock(); stopKyoScroll(); stopAuto(); keyHandler = null;
+    stopClock(); stopKyoScroll(); keyHandler = null;
     const y = window.scrollY;
     if (!keep) window.scrollTo(0, 0);
     else requestAnimationFrame(() => window.scrollTo(0, y));
@@ -965,6 +955,8 @@
       requestAnimationFrame(() => { const v2 = document.querySelector('.verdict'); if (v2) v2.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); });
     };
     const fresh = s.fresh; s.fresh = false;   // 答えた直後の1回だけ動かす
+    const last = s.i === s.items.length - 1;
+    const next = () => { if (last) finish(); else { s.i++; render(); } };
     let opts;
     if (q.format === 'tf') {
       opts = h('div', { class: 'opts opts--tf' }, [true, false].map((v) => {
@@ -995,46 +987,15 @@
         h('p', { class: 'note' }, '教則：' + TMAP[q.topic].t.kyosoku),
         qCrop(q) || h('div', { class: 'links' }, kyoChip(TMAP[q.topic].t, q)),
         h('div', { class: 'links' }, videoChip(q, true))) : null);
+    // 「次へ」は画面の下の帯に固定（問題や解説の長さに関係なく、毎回同じ場所を押せる）。答える前から帯を出しておき、
+    // 答えると押せるようになる。自動では進まない
+    dock(answered
+      ? h('button', { class: 'btn btn--primary next-btn', id: 'next', type: 'button', onclick: next }, last ? '結果を見る' : '次の問題へ', h('span', { class: 'arrow', 'aria-hidden': 'true' }, '›'))
+      : h('button', { class: 'btn next-btn', id: 'next', type: 'button', disabled: true }, '答えを選ぶと、ここで次へ進めます')).classList.add('dock--practice');
     if (answered) {
-      const last = s.i === s.items.length - 1;
-      const next = () => { stopAuto(); if (last) finish(); else { s.i++; render(); } };
-      // 「次へ」と「止める」は2か所に出す：解説のすぐ下（マウスで使うパソコン向け）と、画面の下の帯（指で使うスマホ向け）
-      const mkNext = (id) => h('button', { class: 'btn btn--primary', id, onclick: next }, last ? '結果を見る' : '次の問題へ', h('span', { class: 'auto-left num' }));
-      const mkStop = (id) => h('button', { class: 'btn auto-stop', id, onclick: () => pause() }, '止める');
-      const hint = h('p', { class: 'auto-hint small muted', 'aria-live': 'polite' });
-      const bar = h('div', { class: 'auto-bar', 'aria-hidden': 'true' }, h('i'));
-      // 解説の文のすぐ下に置く（その下に、教則の原文や教則へのリンクが続く）
-      $app.querySelector('.verdict .explain').after(h('div', { class: 'next-inline' }, h('div', { class: 'btn-row' }, mkNext('next-inline'), mkStop('stop-inline')), bar, hint,
-        h('p', { class: 'keys small muted' }, 'キー操作：', h('kbd', null, 'Enter'), ' 次へ　', h('kbd', null, 'スペース'), ' 止める')));
-      const d = dock(mkNext('next'), mkStop('stop')); d.classList.add('dock--practice');
-      const setLeft = (t) => document.querySelectorAll('.auto-left').forEach((n) => { n.textContent = t; });
-      let running = false;
-      const pause = (msg) => {
-        stopAuto(); running = false; setLeft(''); bar.remove();
-        document.querySelectorAll('.auto-stop').forEach((n) => n.remove());
-        hint.textContent = msg || '自動送りを止めました。「' + (last ? '結果を見る' : '次の問題へ') + '」で進みます。';
-      };
-      if (fresh) {                       // 答えた直後だけ、10秒たったら自動で次へ（教則を見て戻ってきた時などは動かさない）
-        running = true;
-        let until = Date.now() + AUTO_SEC * 1000; let lastT = Date.now();
-        hint.textContent = AUTO_SEC + '秒たつと、自動で' + (last ? '結果へ' : '次の問題へ') + '進みます。じっくり読みたい時は「止める」を押してください。';
-        bar.firstChild.style.animationDuration = AUTO_SEC + 's';
-        const tick = () => {
-          const now = Date.now();
-          if (document.hidden) until += now - lastT;        // ほかの画面を見ている間は、数えない
-          lastT = now;
-          const left = Math.ceil((until - now) / 1000);
-          if (left <= 0) return next();
-          setLeft('（あと' + left + '秒）');
-        };
-        tick(); autoId = setInterval(tick, 200);
-      } else {
-        pause('「' + (last ? '結果を見る' : '次の問題へ') + '」で進みます。');
-      }
+      put(h('p', { class: 'keys small muted' }, 'キー操作：', h('kbd', null, 'Enter'), ' 次へ'));
       keyHandler = (e) => {
-        if (e.key === 'Enter' || e.key === 'ArrowRight') { next(); return true; }
-        if (e.key === ' ') { if (running) pause(); else next(); return true; }
-        if (e.key === 'Escape' && running) { pause(); return true; }
+        if (e.key === 'Enter' || e.key === 'ArrowRight' || e.key === ' ') { next(); return true; }
         return false;
       };
     } else {
