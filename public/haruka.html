@@ -11496,6 +11496,33 @@ function _checkBuildMismatch(res) {
   try { _showUpdateBar(); } catch (_) {}
 }
 
+// 保存していない入力の一覧（更新の知らせの「再読み込み」で消える前に確認するため）。
+// 個別の「未保存」フラグに加え、開いているモーダルで書き換えた入力・いま入力中の欄も拾う（多めに拾って確認を出す側に倒す）
+function _unsavedInputSummary() {
+  const out = [];
+  try { if (typeof _directorFeeDirty !== 'undefined' && _directorFeeDirty) out.push('案件のディレクター単価'); } catch (_) {}
+  try { if (typeof whHasUnsavedOnPage === 'function' && whHasUnsavedOnPage()) out.push('作業時間報告の未保存の行'); } catch (_) {}
+  try { if (typeof msActiveResumableUploads !== 'undefined' && msActiveResumableUploads.size > 0) out.push('アップロード中のファイル'); } catch (_) {}
+  const changed = (el) => {
+    if (el.disabled || el.readOnly) return false;
+    if (el.tagName === 'SELECT') return [...el.options].some((o) => o.selected !== o.defaultSelected);
+    if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+    if (/^(button|submit|hidden|file|password|search)$/.test(el.type)) return false;
+    return el.value !== el.defaultValue;
+  };
+  try {
+    const modals = [...document.querySelectorAll('.modal-overlay.open')];
+    const titles = modals.filter((m) => [...m.querySelectorAll('input, textarea, select')].some(changed))
+      .map((m) => (m.querySelector('.modal-title')?.textContent || '').replace(/[×✕]/g, '').trim().slice(0, 30) || '開いている画面');
+    for (const t of titles) out.push(t + '（入力途中）');
+  } catch (_) {}
+  try {
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && changed(a) && !out.some((t) => /入力途中/.test(t))) out.push('いま入力中の欄');
+  } catch (_) {}
+  return [...new Set(out)];
+}
+
 // 「新しいバージョンがあります」の帯。キー操作（Cmd+Shift+R）はスマホでできないので、押せる「再読み込み」ボタンを付ける。
 // 自動では消さない（× で閉じるまで残す）。入力中の内容が消えないよう、勝手には再読み込みしない
 function _showUpdateBar() {
@@ -11511,7 +11538,24 @@ function _showUpdateBar() {
   btn.type = 'button';
   btn.textContent = '↻ 再読み込み';
   btn.style.cssText = 'flex-shrink:0;border:0;border-radius:999px;padding:8px 14px;background:#fb8c00;color:#fff;font-weight:700;font-size:13px;cursor:pointer';
-  btn.addEventListener('click', () => { btn.disabled = true; btn.textContent = '読み込み中…'; location.reload(); });
+  btn.addEventListener('click', async () => {
+    // 保存していない入力（案件のディレクター単価・作業時間の未保存行・入力途中のモーダル等）があれば、先に保存を促す
+    const unsaved = _unsavedInputSummary();
+    if (unsaved.length) {
+      const ok = typeof showConfirmDialog === 'function'
+        ? await showConfirmDialog({
+          title: '保存していない入力があります',
+          message: '再読み込みすると、次の入力が消えます。\n' + unsaved.map((t) => '・' + t).join('\n') + '\n\n先に保存してから、もう一度「再読み込み」を押してください。',
+          okLabel: '保存せずに再読み込み',
+          cancelLabel: '戻って保存する',
+          okVariant: 'danger',
+        })
+        : window.confirm('保存していない入力があります。保存せずに再読み込みしますか？');
+      if (!ok) return;
+      window.__skipUnsavedGuard = true;   // 確認済みなので、ブラウザ標準の「離れますか？」は重ねて出さない
+    }
+    btn.disabled = true; btn.textContent = '読み込み中…'; location.reload();
+  });
   const close = document.createElement('button');
   close.type = 'button';
   close.setAttribute('aria-label', '閉じる');
@@ -34603,6 +34647,7 @@ function whRenderTable(d) {
 
 // ブラウザを閉じる・リロード時: 未保存行があれば標準の確認ダイアログを出す
 window.addEventListener('beforeunload', (e) => {
+  if (window.__skipUnsavedGuard) return;
   if (typeof whHasUnsavedOnPage === 'function' && whHasUnsavedOnPage()) {
     e.preventDefault();
     e.returnValue = '';
