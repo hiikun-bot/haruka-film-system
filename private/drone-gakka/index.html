@@ -79,6 +79,14 @@
   .dock--practice .next-btn .arrow { font-size: 24px; line-height: 1; margin-top: -2px; }
   .dock--practice .next-btn:disabled { background: var(--bg, #f4f7f7); color: var(--muted); border-style: dashed; font-size: 14px; font-weight: 600; cursor: default; opacity: 1; }
   .keys { display: none; }
+  /* 分野の「続きから」 */
+  .btn.resume { flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 12px 18px; margin: 4px 0 10px; }
+  .resume-k { font-size: 13px; font-weight: 700; opacity: .85; }
+  .resume-t { font-size: 16px; font-weight: 700; line-height: 1.45; }
+  .resume-s { font-size: 13px; font-weight: 600; opacity: .85; }
+  .next-unit { margin-top: 8px; }
+  .row--last { border-color: var(--brand) !important; box-shadow: 0 0 0 2px var(--accent-soft); }
+  .last-tag { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 11.5px; font-weight: 700; vertical-align: 2px; }
   /* 答えたあとの「いまここ」地図と、論点の要点 */
   .where, .points-map { background: rgba(255,255,255,.72); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 4px 0; }
   .where-h { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
@@ -481,6 +489,18 @@
     for (const q of u.questions) { const p = progress[q.id]; if (p && p.n) { done++; if (p.last) ok++; } }
     return { total: u.questions.length, done, ok };
   };
+  // 分野の「続きから」：最後に開いた分野（lastunit）。まだ解いていない問題があればその分野、なければ次の分野
+  const unanswered = (u) => u.questions.filter((q) => !(progress[q.id] && progress[q.id].n));
+  const lastUnit = () => UNITS.find((u) => u.id === store.get('lastunit', null)) || null;
+  const nextUnitAfter = (u) => { const i = UNITS.indexOf(u); return i >= 0 ? UNITS.slice(i + 1).find((x) => unanswered(x).length) || null : null; };
+  function resumeTarget() {
+    const u = lastUnit(); if (!u) return null;
+    return unanswered(u).length ? u : nextUnitAfter(u);
+  }
+  function startUnitRest(u) {
+    const rest = unanswered(u);
+    startPractice(rest.length ? rest : u.questions, u.label + 'の問題' + (rest.length && rest.length < u.questions.length ? '（続きから）' : ''), 'u-' + u.id);
+  }
   const wrongIds = () => allQ().filter((q) => progress[q.id] && progress[q.id].n && !progress[q.id].last).map((q) => q.id);
   const record = (qid, ok) => {
     const at = Date.now();
@@ -589,6 +609,14 @@
         h('div', null, h('div', { class: 'v' }, String(done), h('small', null, '/ ' + qs.length)), h('div', { class: 'k' }, '解いた問題')),
         h('div', null, h('div', { class: 'v' }, done ? String(pct(ok, done)) : '–', h('small', null, '％')), h('div', { class: 'k' }, '正答率（直近）')),
         h('div', null, h('div', { class: 'v' }, lm ? String(lm.ok) : '–', h('small', null, lm ? '/ ' + lm.total : '')), h('div', { class: 'k' }, '前回の模擬試験'))),
+      (() => {
+        const ru = resumeTarget(); if (!ru) return null;
+        const rest = unanswered(ru).length; const s2 = unitStat(ru);
+        return h('button', { class: 'btn btn--primary resume', id: 'resume-unit', onclick: () => startUnitRest(ru) },
+          h('span', { class: 'resume-k' }, '▶ 分野の続きから'),
+          h('span', { class: 'resume-t' }, ru.label + '　' + ru.title),
+          h('span', { class: 'resume-s' }, '残り ' + rest + '問（' + s2.total + '問中 ' + s2.done + '問 済み）'));
+      })(),
       weakPanel(),
       h('section', { class: 'panel panel--exam' },
         h('p', { class: 'eyebrow' }, '本番形式'),
@@ -667,9 +695,10 @@
       const no = u.kind === 'episode'
         ? h('div', { class: 'no' }, h('small', null, '第'), u.episode, h('span', { class: 'small muted' }, ' 話'))
         : h('div', { class: 'no no--k' }, '教則', h('b', null, u.label.replace('教則 ', '')));
-      return h('button', { class: 'row', onclick: () => go('u-' + u.id) }, no,
+      const isLast = lastUnit() === u;
+      return h('button', { class: 'row' + (isLast ? ' row--last' : ''), id: 'row-' + u.id, onclick: () => go('u-' + u.id) }, no,
         h('div', { class: 'body' },
-          h('div', { class: 't' }, u.title),
+          h('div', { class: 't' }, u.title, isLast ? h('span', { class: 'last-tag' }, '前回ここ') : null),
           h('div', { class: 'small muted' }, '問題 ' + s.total + '問　正解 ' + s.ok + '問' + (u.video ? '　動画あり' : '')),
           h('div', { class: 'meter', role: 'img', 'aria-label': '正解 ' + s.ok + ' / ' + s.total }, h('i', { style: 'width:' + pct(s.ok, s.total) + '%' }))),
         h('span', { class: 'chev', 'aria-hidden': 'true' }));
@@ -680,6 +709,8 @@
       SUBJ_ORDER.filter((s) => UNITS.some((u) => u.subject === s)).map((s) => h('section', null,
         h('h2', { class: 'grp' }, s, h('small', null, EXAM_SUBJ.includes(s) ? '試験科目' : '基礎')),
         h('div', { class: 'list' }, UNITS.filter((u) => u.subject === s).map(row)))));
+    const lu = lastUnit();      // 前回の分野のところまで送る（一覧の先頭からさがさなくてよいように）
+    if (lu) requestAnimationFrame(() => { const el = document.getElementById('row-' + lu.id); if (el) el.scrollIntoView({ block: 'center' }); });
   }
 
   // ---------- 単元のページ（要点） ----------
@@ -705,9 +736,11 @@
               h('a', { class: 'chip', href: yt(u, s.start), target: '_blank', rel: 'noopener' }, (s.kind === 'lecture' ? '解説を動画で見る' : '教則の確認を動画で見る') + '（' + mmss(s.start) + '〜）'))) : null,
             !u.video && t.vr && META && META.videos ? h('div', { class: 'links' }, t.vr.slice(0, 2).map((v) => pinChip(v.ep, v.start, v.end, '講習動画で見る：'))) : null,
             h('p', { class: 'note' }, '教則：' + t.kyosoku), topicCrop(t)))))));
+    const rest = unanswered(u).length; const partial = rest > 0 && rest < u.questions.length;
     dock(
-      h('button', { class: 'btn btn--primary', id: 'unit-all', onclick: () => startPractice(u.questions, u.label + 'の問題', 'u-' + u.id) }, '問題を解く（' + u.questions.length + '問）'),
-      c3.length ? h('button', { class: 'btn', id: 'unit-c3', onclick: () => startPractice(c3, u.label + 'の三択', 'u-' + u.id) }, '三択だけ（' + c3.length + '問）') : null);
+      partial ? h('button', { class: 'btn btn--primary', id: 'unit-rest', onclick: () => startUnitRest(u) }, '続きから（残り' + rest + '問）') : null,
+      h('button', { class: 'btn' + (partial ? '' : ' btn--primary'), id: 'unit-all', onclick: () => startPractice(u.questions, u.label + 'の問題', 'u-' + u.id) }, (partial ? '最初から' : '問題を解く') + '（' + u.questions.length + '問）'),
+      !partial && c3.length ? h('button', { class: 'btn', id: 'unit-c3', onclick: () => startPractice(c3, u.label + 'の三択', 'u-' + u.id) }, '三択だけ（' + c3.length + '問）') : null);
   }
 
 
@@ -937,6 +970,7 @@
   // ---------- 練習（1問ごとに答え合わせ） ----------
   function startPractice(qs, title, backTo) {
     if (!qs.length) return;
+    if (/^u-/.test(backTo || '')) store.set('lastunit', backTo.slice(2));
     session = { kind: 'practice', title, backTo, items: qs.map(makeItem), i: 0, streak: 0, fresh: false };
     go('practice');
   }
@@ -1226,9 +1260,13 @@
             qCrop(it.q) || h('div', { class: 'links' }, kyoChip(TMAP[it.q.topic].t, it.q)),
             h('div', { class: 'links' }, videoChip(it.q))));
       }))));
+    const fromU = /^u-/.test(r.backTo || '') ? UNITS.find((x) => x.id === r.backTo.slice(2)) : null;
+    const nu = fromU ? (unanswered(fromU).length ? fromU : nextUnitAfter(fromU)) : null;
+    // 分野の練習のあとは、下の帯に「次の分野へ」（その分野に残りがあれば「この分野の続き」）。戻るは上の帯から
     dock(
-      wrong.length ? h('button', { class: 'btn btn--primary', id: 'retry-wrong', onclick: () => startPractice(wrong.map((it) => it.q), 'まちがえた問題の解き直し', 'home') }, 'まちがえた' + wrong.length + '問を解く') : null,
-      h('button', { class: 'btn' + (wrong.length ? '' : ' btn--primary'), id: 'again', onclick: () => (r.kind === 'mock' ? startMock() : go(r.backTo)) }, r.kind === 'mock' ? 'もう一度 模擬試験' : '戻る'));
+      wrong.length ? h('button', { class: 'btn' + (nu ? '' : ' btn--primary'), id: 'retry-wrong', onclick: () => startPractice(wrong.map((it) => it.q), 'まちがえた問題の解き直し', 'home') }, 'まちがえた' + wrong.length + '問を解く') : null,
+      nu ? h('button', { class: 'btn btn--primary', id: 'next-unit', onclick: () => startUnitRest(nu) }, (nu === fromU ? 'この分野の続き' : '次の分野へ') + '（' + nu.label + '）›')
+        : h('button', { class: 'btn' + (wrong.length ? '' : ' btn--primary'), id: 'again', onclick: () => (r.kind === 'mock' ? startMock() : go(r.backTo)) }, r.kind === 'mock' ? 'もう一度 模擬試験' : '戻る'));
     if (fresh) countUp(document.getElementById('score'), r.ok, 900);
   }
 
