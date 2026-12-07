@@ -376,9 +376,25 @@
     return el;
   };
   const put = (...kids) => { for (const kid of kids.flat(Infinity)) { if (kid == null || kid === false) continue; $app.appendChild(kid.nodeType ? kid : document.createTextNode(String(kid))); } };
+  // 端末の保存先。HFS（/drone-gakka/）で開いたときは「誰の記録か」がサーバーから分かるまで端末に書かず（mem）、
+  // 分かったら「dgk1:u:<アカウントID>:」の下に保存する。共用のパソコンで、前の人の記録が次の人のアカウントに混ざらないように
+  const SYNC_URL = /^\/drone-gakka\//.test(location.pathname) ? '/api/haruka/drone-gakka/progress' : null;
+  var PFX = SYNC_URL ? null : 'dgk1:';
+  const mem = {};
   const store = {
-    get(k, d) { try { const v = localStorage.getItem('dgk1:' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('dgk1:' + k, JSON.stringify(v)); } catch (e) { /* 保存できなくても動かす */ } if (/^(progress|lastmock|last:)/.test(k)) queueSync(); },
+    get(k, d) {
+      try { const v = PFX ? localStorage.getItem(PFX + k) : mem[k]; return v ? JSON.parse(v) : d; } catch (e) { return d; }
+    },
+    set(k, v) {
+      try { if (PFX) localStorage.setItem(PFX + k, JSON.stringify(v)); else mem[k] = JSON.stringify(v); } catch (e) { /* 保存できなくても動かす */ }
+      if (/^(lastmock|last:)/.test(k)) queueSync();
+    },
+    keys(prefix) {
+      const out = [];
+      if (!PFX) { for (const k of Object.keys(mem)) if (k.indexOf(prefix) === 0) out.push(k); return out; }
+      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(PFX + prefix) === 0) out.push(k.slice(PFX.length)); } } catch (e) { /* noop */ }
+      return out;
+    },
   };
   const mmss = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -450,7 +466,14 @@
     return { total: u.questions.length, done, ok };
   };
   const wrongIds = () => allQ().filter((q) => progress[q.id] && progress[q.id].n && !progress[q.id].last).map((q) => q.id);
-  const record = (qid, ok) => { const p = progress[qid] || { n: 0, ok: 0, last: false }; p.n++; if (ok) p.ok++; p.last = ok; p.at = Date.now(); progress[qid] = p; store.set('progress', progress); };
+  const record = (qid, ok) => {
+    const at = Date.now();
+    const p = progress[qid] || { n: 0, ok: 0, last: false }; p.n++; if (ok) p.ok++; p.last = ok; p.at = at; progress[qid] = p; store.set('progress', progress);
+    if (SYNC_URL) {                     // サーバーへは「増えた分」だけ送る（記録全体で上書きしない）
+      const pend = store.get('pending', {}); const d = pend[qid] || { n: 0, ok: 0, last: false, at: 0 };
+      d.n++; if (ok) d.ok++; d.last = ok; d.at = at; pend[qid] = d; store.set('pending', pend); queueSync();
+    }
+  };
 
   // 模擬試験に出す問題の山（4科目の三択。講義の説明だけが根拠の問題は除く）
   const examPool = () => {
@@ -1151,50 +1174,82 @@
   }
 
   // ---------- 記録をサーバーへ（HFS の /drone-gakka/ で開いたときだけ。ADR 061） ----------
-  // 開いたとき：サーバーの記録と端末の記録を合わせて、両方を同じにする。答えるたび：少し待ってまとめて保存
-  const SYNC_URL = /^\/drone-gakka\//.test(location.pathname) ? '/api/haruka/drone-gakka/progress' : null;
-  var syncOn = false; var syncTimer = null; var syncMe = null;   // var：起動の途中で store.set が呼ばれても動くように
-  function localState() {
-    const results = {};
-    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('dgk1:last:') === 0) results[k.slice(10)] = JSON.parse(localStorage.getItem(k)); } } catch (e) { /* noop */ }
-    return { v: 1, progress, lastmock: store.get('lastmock', null), results };
-  }
-  const newer = (a, b) => (!a ? b : !b ? a : (b.at || 0) > (a.at || 0) ? b : a);
-  function mergeState(a, b) {
-    const out = { v: 1, progress: Object.assign({}, a.progress || {}), lastmock: newer(a.lastmock, b.lastmock), results: Object.assign({}, a.results || {}) };
-    for (const [id, p] of Object.entries(b.progress || {})) {
-      const q = out.progress[id];
-      if (!q || (p.n || 0) > (q.n || 0) || ((p.n || 0) === (q.n || 0) && (p.at || 0) > (q.at || 0))) out.progress[id] = p;   // 解いた回数の多い方・新しい方
+  // 端末の記録は、アカウントごとの保存先（dgk1:u:<ID>:）に置く。ログインしていない端末の記録や、ほかの人の記録は送らない。
+  // サーバーへは「前回から増えた回答」（pending）だけを送り、サーバーが足し込んだ記録全体を受け取って画面に使う。
+  //   送信中のもの（outbox）は送信 ID（bid）付きで、届いたと分かるまで同じ ID で送り直す（サーバーは同じ ID を 2 回足さない）
+  var syncOn = false; var syncTimer = null; var syncMe = null; var syncBusy = false;   // var：起動の途中で store.set が呼ばれても動くように
+  const newBid = () => 'b' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  function addDeltas(base, deltas) {
+    const out = Object.assign({}, base || {});
+    for (const [id, d] of Object.entries(deltas || {})) {
+      const q = Object.assign({ n: 0, ok: 0, last: false, at: 0 }, out[id] || {});
+      q.n += d.n; q.ok += d.ok; if ((d.at || 0) >= (q.at || 0)) { q.last = d.last; q.at = d.at; }
+      out[id] = q;
     }
-    for (const [k, r] of Object.entries(b.results || {})) out.results[k] = newer(out.results[k], r);
     return out;
   }
-  function applyState(st) {
-    progress = st.progress || {};
-    try {
-      localStorage.setItem('dgk1:progress', JSON.stringify(progress));
-      if (st.lastmock) localStorage.setItem('dgk1:lastmock', JSON.stringify(st.lastmock));
-      for (const [k, r] of Object.entries(st.results || {})) if (r) localStorage.setItem('dgk1:last:' + k, JSON.stringify(r));
-    } catch (e) { /* noop */ }
+  function localResults() {
+    const results = {};
+    for (const k of store.keys('last:')) results[k.slice(5)] = store.get(k, null);
+    return results;
   }
-  function pushSync(keepalive) {
+  /** サーバーの記録＋まだ届いていない回答 → 画面と端末の記録 */
+  function applyServer(st) {
+    st = st || {};
+    const ob = store.get('outbox', null);
+    progress = addDeltas(addDeltas(st.progress || {}, ob && ob.deltas), store.get('pending', {}));
+    store.set('progress', progress);
+    const lm = st.lastmock; const mine = store.get('lastmock', null);
+    if (lm && (!mine || (lm.at || 0) > (mine.at || 0))) store.set('lastmock', lm);
+    for (const [k, r] of Object.entries(st.results || {})) {
+      const m = store.get('last:' + k, null);
+      if (r && (!m || (r.at || 0) > (m.at || 0))) store.set('last:' + k, r);
+    }
+  }
+  async function pushSync(keepalive) {
     clearTimeout(syncTimer); syncTimer = null;
     if (!syncOn) return;
-    fetch(SYNC_URL, { method: 'PUT', credentials: 'same-origin', keepalive: !!keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ state: localState() }) }).catch(() => {});
+    if (syncBusy) { queueSync(); return; }
+    let ob = store.get('outbox', null);
+    if (!ob) {                                   // 新しい送信：pending を outbox へ移す
+      ob = { bid: newBid(), deltas: store.get('pending', {}) };
+      store.set('outbox', ob); store.set('pending', {});
+    }
+    syncBusy = true;
+    try {
+      const r = await fetch(SYNC_URL, { method: 'PUT', credentials: 'same-origin', keepalive: !!keepalive, headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ bid: ob.bid, deltas: ob.deltas, results: localResults(), lastmock: store.get('lastmock', null) }) });
+      if (!r.ok || r.redirected) return;         // 送れなかった分は outbox に残り、次に同じ ID で送り直す
+      const j = await r.json();
+      store.set('outbox', null);
+      applyServer(j.state);
+      if (Object.keys(store.get('pending', {})).length) queueSync();
+    } catch (e) { /* 通信できないときは次の機会に */ } finally { syncBusy = false; }
   }
   function queueSync() { if (syncOn && !syncTimer) syncTimer = setTimeout(pushSync, 1500); }
   async function startSync() {
     if (!SYNC_URL) return;
     try {
       const r = await fetch(SYNC_URL, { credentials: 'same-origin', headers: { accept: 'application/json' } });
-      if (!r.ok || r.redirected || !/json/.test(r.headers.get('content-type') || '')) return;     // 未準備・ログイン切れは端末の中だけで動く
+      if (!r.ok || r.redirected || !/json/.test(r.headers.get('content-type') || '')) return;     // 未準備・ログイン切れは、この画面の中だけで動く（端末に残さない）
       const j = await r.json();
       syncMe = j.me || {};
-      applyState(mergeState(localState(), j.state || {}));
-      syncOn = true; pushSync();
+      if (!syncMe.id) return;
+      // この画面を開いてから記録が分かるまでの回答（mem）は、いまログインしている本人のもの → 本人の保存先へ移す
+      const early = store.get('pending', {}); const earlyRes = {}; for (const k of store.keys('last:')) earlyRes[k] = store.get(k, null);
+      const earlyLm = store.get('lastmock', null);
+      PFX = 'dgk1:u:' + syncMe.id + ':';
+      // 以前の版（#1359）がアカウントを分けずに置いた記録は、誰のものか分からないので送らずに消す
+      try { const old = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('dgk1:') === 0 && k.indexOf('dgk1:u:') !== 0) old.push(k); } old.forEach((k) => localStorage.removeItem(k)); } catch (e) { /* noop */ }
+      store.set('pending', addDeltas(store.get('pending', {}), early));
+      for (const [k, v] of Object.entries(earlyRes)) if (v) store.set(k, v);
+      if (earlyLm) store.set('lastmock', earlyLm);
+      applyServer(j.state);
+      syncOn = true;
+      if (store.get('outbox', null) || Object.keys(store.get('pending', {})).length || Object.keys(earlyRes).length || earlyLm) pushSync();
       const here = (location.hash || '#home').slice(1);
       if (here === 'home' || here === '') render();
-    } catch (e) { /* 通信できないときは端末の中だけ */ }
+    } catch (e) { /* 通信できないときは、この画面の中だけ */ }
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden && syncTimer) pushSync(true); });
 

@@ -5,9 +5,13 @@
 // mount: server.js で app.use('/api/haruka/drone-gakka', require('./routes/drone-gakka'))
 //        を app.use('/api/haruka', harukaRouter) より前に置く。
 //
-//   GET /progress … 自分の記録 { me: {name}, state, updated_at }（まだ無ければ state は null）
-//   PUT /progress … 自分の記録を上書き保存 { state }。端末どうしの合わせ込みはアプリ側で
-//                   「取得 → 合わせる → 保存」してから送る
+//   GET /progress … 自分の記録 { me: {id, name}, state, updated_at }（まだ無ければ state は null）
+//   PUT /progress … 前回の保存から増えた分（回答ごとの差分）を足し込む
+//                   { deltas: {問題ID: {n, ok, last, at}}, results: {キー: 結果}, lastmock }
+//                   → 足し込んだ後の記録全体 { state, updated_at } を返す（アプリはそれを取り込む）。
+//                   記録全体を上書きしないので、スマホとパソコンを同時に使っても片方の分が消えない。
+//                   古いアプリが送る { state }（記録全体）は「回数の多い方・新しい方」で合わせるだけ（上書きしない）。
+//                   同時に保存が来たときは updated_at を見て読み直し、最大 4 回やり直す。
 //
 // 権限: ログインしている本人の記録だけ（req.user.id。VIEW AS の影響なし）。他人の記録は読めない。
 // テーブルがまだ無い（migration 未適用）ときは 503 を返し、アプリは端末の中の記録だけで動く。
@@ -25,6 +29,61 @@ const MAX_STATE_BYTES = 512 * 1024;   // 385問ぶんの記録で数十KB。大�
 const isMissingTable = (err) => !!err && (err.code === '42P01' || err.code === 'PGRST205' || /drone_gakka_progress/.test(err.message || '') && /does not exist|schema cache/.test(err.message || ''));
 const myName = (u) => (u && (u.nickname || u.name || u.full_name)) || '';
 
+// ---- 記録の足し込み（純関数。テスト用に分けてある） ----
+const MAX_DELTAS = 2000;
+const at = (x) => (x && Number.isFinite(Number(x.at)) ? Number(x.at) : 0);
+const newer = (a, b) => (!a ? b || null : !b ? a : at(b) > at(a) ? b : a);
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+
+/** 送られてきた変更を検証する。おかしければ null */
+function parseChanges(body) {
+  if (!isObj(body)) return null;
+  if (isObj(body.state)) return { legacy: body.state };
+  if (!isObj(body.deltas) && !isObj(body.results) && !isObj(body.lastmock)) return null;
+  const deltas = isObj(body.deltas) ? body.deltas : {};
+  const keys = Object.keys(deltas);
+  if (keys.length > MAX_DELTAS) return null;
+  for (const id of keys) {
+    const d = deltas[id];
+    if (id.length > 60 || !isObj(d) || !intIn(d.n, 1, 1000) || !intIn(d.ok, 0, d.n) || !Number.isFinite(Number(d.at))) return null;
+  }
+  const results = isObj(body.results) ? body.results : {};
+  if (Object.keys(results).length > 200 || Object.values(results).some((r) => r != null && !isObj(r))) return null;
+  if (body.lastmock != null && !isObj(body.lastmock)) return null;
+  if (body.bid != null && (typeof body.bid !== 'string' || !/^[\w-]{6,40}$/.test(body.bid))) return null;
+  return { deltas, results, lastmock: body.lastmock || null, bid: body.bid || null };
+}
+
+/** いまの記録に変更を足し込んだ新しい記録を返す（元は変えない） */
+function applyChanges(state, ch) {
+  const cur = isObj(state) ? state : {};
+  const out = { v: 1, progress: Object.assign({}, cur.progress || {}), lastmock: cur.lastmock || null, results: Object.assign({}, cur.results || {}), bids: Array.isArray(cur.bids) ? cur.bids.slice() : [] };
+  if (ch.legacy) {                     // 古いアプリ：回数の多い方・同じなら新しい方（上書きはしない）
+    for (const [id, p] of Object.entries(ch.legacy.progress || {})) {
+      const q = out.progress[id];
+      if (isObj(p) && (!q || (p.n || 0) > (q.n || 0) || ((p.n || 0) === (q.n || 0) && at(p) > at(q)))) out.progress[id] = p;
+    }
+    for (const [k, r] of Object.entries(ch.legacy.results || {})) if (isObj(r)) out.results[k] = newer(out.results[k], r);
+    out.lastmock = newer(out.lastmock, isObj(ch.legacy.lastmock) ? ch.legacy.lastmock : null);
+    return out;
+  }
+  // 同じ送信（通信が切れて送り直したもの）は 2 回足さない。送信ごとの ID を最近 50 件だけ覚えておく
+  if (ch.bid) {
+    if (out.bids.includes(ch.bid)) return out;
+    out.bids = out.bids.concat(ch.bid).slice(-50);
+  }
+  for (const [id, d] of Object.entries(ch.deltas)) {
+    const q = Object.assign({ n: 0, ok: 0, last: false, at: 0 }, out.progress[id] || {});
+    q.n += d.n; q.ok += d.ok;
+    if (Number(d.at) >= at(q)) { q.last = !!d.last; q.at = Number(d.at); }   // 「直近が正解か」は新しい方
+    out.progress[id] = q;
+  }
+  for (const [k, r] of Object.entries(ch.results)) if (r) out.results[k] = newer(out.results[k], r);
+  out.lastmock = newer(out.lastmock, ch.lastmock);
+  return out;
+}
+
 router.get('/progress', async (req, res) => {
   const { data, error } = await supabase.from('drone_gakka_progress').select('state, updated_at').eq('user_id', req.user.id).maybeSingle();
   if (error) {
@@ -33,21 +92,37 @@ router.get('/progress', async (req, res) => {
     return res.status(500).json({ error: '記録を読み込めませんでした' });
   }
   res.set('Cache-Control', 'no-store');
-  res.json({ me: { name: myName(req.user) }, state: data ? data.state : null, updated_at: data ? data.updated_at : null });
+  res.json({ me: { id: String(req.user.id), name: myName(req.user) }, state: data ? data.state : null, updated_at: data ? data.updated_at : null });
 });
 
 router.put('/progress', async (req, res) => {
-  const state = req.body && req.body.state;
-  if (!state || typeof state !== 'object' || Array.isArray(state)) return res.status(400).json({ error: 'state がありません' });
-  if (Buffer.byteLength(JSON.stringify(state)) > MAX_STATE_BYTES) return res.status(413).json({ error: '記録が大きすぎます' });
-  const updated_at = new Date().toISOString();
-  const { error } = await supabase.from('drone_gakka_progress').upsert({ user_id: req.user.id, state, updated_at }, { onConflict: 'user_id' });
-  if (error) {
+  if (Buffer.byteLength(JSON.stringify(req.body || {})) > MAX_STATE_BYTES) return res.status(413).json({ error: '記録が大きすぎます' });
+  const ch = parseChanges(req.body);
+  if (!ch) return res.status(400).json({ error: '記録の形が正しくありません' });
+  const fail = (error) => {
     if (isMissingTable(error)) return res.status(503).json({ error: 'not_ready' });
     console.error('[drone-gakka] save progress', error.message);
     return res.status(500).json({ error: '記録を保存できませんでした' });
+  };
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data: row, error } = await supabase.from('drone_gakka_progress').select('state, updated_at').eq('user_id', req.user.id).maybeSingle();
+    if (error) return fail(error);
+    const state = applyChanges(row && row.state, ch);
+    if (Buffer.byteLength(JSON.stringify(state)) > MAX_STATE_BYTES) return res.status(413).json({ error: '記録が大きすぎます' });
+    const updated_at = new Date(Math.max(Date.now(), row ? Date.parse(row.updated_at) + 1 : 0)).toISOString();
+    if (!row) {
+      const { error: e2 } = await supabase.from('drone_gakka_progress').insert({ user_id: req.user.id, state, updated_at });
+      if (!e2) return res.json({ ok: true, state, updated_at });
+      if (e2.code === '23505') continue;                     // ほかの端末が先に作った → 読み直す
+      return fail(e2);
+    }
+    // 読んだ時から誰も書いていないときだけ書く（同時に保存されたら読み直して足し直す）
+    const { data: upd, error: e3 } = await supabase.from('drone_gakka_progress').update({ state, updated_at })
+      .eq('user_id', req.user.id).eq('updated_at', row.updated_at).select('user_id');
+    if (e3) return fail(e3);
+    if (upd && upd.length) return res.json({ ok: true, state, updated_at });
   }
-  res.json({ ok: true, updated_at });
+  res.status(409).json({ error: '保存が混み合っています。少し待ってからもう一度お試しください' });
 });
 
 // ---- /drone-gakka/data.json：問題データに講習動画の ID を足して配る（server.js が requireAuth の後に呼ぶ） ----
@@ -99,4 +174,4 @@ async function serveData(req, res) {
 
 module.exports = router;
 module.exports.serveData = serveData;
-module.exports._test = { isMissingTable, MAX_STATE_BYTES, withVideos };
+module.exports._test = { isMissingTable, MAX_STATE_BYTES, withVideos, parseChanges, applyChanges };
