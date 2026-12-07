@@ -95,6 +95,7 @@
     try {
       await HfsPasskey.register('');
       document.getElementById('pk-reauth').style.display = 'none';
+      hideNudge();
       toast('この端末を登録しました。次から顔認証・指紋でログインできます', 'success');
       localStorage.removeItem(NUDGE_KEY);
       await loadList();
@@ -113,7 +114,11 @@
     loadList();
   }
 
+  // 登録できたら、画面下のおすすめバーは片付ける（本人確認から戻った直後に出ていたものが残らないように）
+  function hideNudge() { const b = document.getElementById('pk-nudge'); if (b) b.remove(); }
+
   window.openPasskeyModal = function (ret) {
+    hideNudge();
     ensureModal();
     document.getElementById('pk-reauth').style.display = 'none';
     if (ret && ret.reauth === 'ok') setTimeout(() => toast('本人確認できました。「この端末を登録する」を押してください', 'success'), 300);
@@ -129,10 +134,16 @@
       if (!window.HfsPasskey || !(await HfsPasskey.platformAvailable())) return;
       if (!window.matchMedia('(max-width: 768px)').matches && !/iPhone|iPad|Android/.test(navigator.userAgent)) return;
       if (Number(localStorage.getItem(NUDGE_KEY) || 0) > Date.now()) return;
+      if (/[?&]page=passkey\b/.test(location.search)) return;                    // 登録画面を開いて戻ってきたところ
+      const modal = document.getElementById('modal-passkeys');
+      if (modal && modal.classList.contains('open')) return;                     // 登録画面を開いている間は出さない
       const res = await fetch('/api/haruka/passkeys', { credentials: 'include' });
       if (!res.ok) return;
       const data = await res.json();
       if (data.ready === false || data.rp_ok === false || (data.items || []).length) return;
+      const m2 = document.getElementById('modal-passkeys');
+      if (m2 && m2.classList.contains('open')) return;
+      if (document.getElementById('pk-nudge')) return;
       const bar = document.createElement('div');
       bar.id = 'pk-nudge';
       bar.setAttribute('role', 'status');
