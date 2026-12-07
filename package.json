@@ -21,6 +21,7 @@
     "@aws-sdk/s3-request-presigner": "3.1079.0",
     "@ffprobe-installer/ffprobe": "^2.1.2",
     "@google-cloud/vertexai": "^1.10.0",
+    "@simplewebauthn/server": "^14.1.0",
     "@supabase/supabase-js": "^2.118.0",
     "archiver": "^7.0.1",
     "axios": "^1.21.0",

@@ -345,6 +345,8 @@ app.use('/api/haruka/sales', require('./routes/sales'));
 // それ以外の /api/haruka/admin/* は next() で harukaRouter へ流れる。ENABLE_AOZORA_TRANSFER=true でなければ 404
 app.use('/api/haruka/admin', require('./routes/bank-transfer'));
 
+// 🔐 パスキーの登録・一覧・削除（ADR 062）。本人のパスキーだけ。ログインは /auth/passkey/login/*
+app.use('/api/haruka/passkeys', require('./routes/passkeys'));
 // 🚁 ドローン二等 学科トレーニングの人ごとの学習記録（ADR 061）。本人の記録だけを読み書き
 app.use('/api/haruka/drone-gakka', require('./routes/drone-gakka'));
 
@@ -806,6 +808,76 @@ app.get('/auth/google/callback', async (req, res) => {
   } catch (e) {
     console.warn('[auth/google] callback failed:', e?.message);
     return fail('google_failed');
+  }
+});
+
+// ==================== パスキーでログイン（顔認証・指紋。ADR 062） ====================
+// 登録はログイン後に本人が行う（routes/passkeys.js）。ここはログイン画面の「パスキーでログイン」用。
+// 端末に保存された鍵（discoverable credential）を選んでもらうので、メールアドレスの入力は要らない。
+// 本人確認（顔・指紋・端末のパスコード）を必須にし、鍵の持ち主が有効なメンバーのときだけログインさせる。
+const passkeyUtil = require('./utils/passkey');
+let _swa = null;
+const swaLib = () => (_swa = _swa || require('@simplewebauthn/server'));
+
+app.post('/auth/passkey/login/options', loginRateLimit, async (req, res) => {
+  const rp = passkeyUtil.resolveRp(googleLoginHost(req));
+  if (!rp) return res.status(400).json({ error: 'このアドレスからはパスキーでログインできません。いつもの HFS のアドレスで開き直してください' });
+  try {
+    const options = await swaLib().generateAuthenticationOptions({ rpID: rp.rpID, userVerification: 'required', allowCredentials: [] });
+    req.session.passkey_auth = { challenge: options.challenge, at: Date.now() };
+    res.json(options);
+  } catch (e) {
+    console.warn('[auth/passkey] options failed:', e?.message);
+    res.status(500).json({ error: 'パスキーでのログインを始められませんでした' });
+  }
+});
+
+app.post('/auth/passkey/login/verify', loginRateLimit, async (req, res, next) => {
+  const fail = (status, error) => res.status(status).json({ error });
+  const rp = passkeyUtil.resolveRp(googleLoginHost(req));
+  const c = passkeyUtil.takeChallenge(req.session, 'passkey_auth');
+  const response = req.body && req.body.response;
+  if (!rp || !c) return fail(400, 'ログインの有効期限が切れました。もう一度「パスキーでログイン」を押してください');
+  if (!response || typeof response.id !== 'string') return fail(400, 'パスキーの情報が届きませんでした');
+  try {
+    const { data: pk, error } = await supabase.from('user_passkeys').select('*').eq('credential_id', response.id).maybeSingle();
+    if (error) { console.warn('[auth/passkey] lookup:', error.message); return fail(500, 'ログインに失敗しました'); }
+    if (!pk) return fail(401, 'このパスキーは HFS に登録されていません。メールアドレスか Google でログインしてから、パスキーを登録し直してください');
+    const { data: user, error: uerr } = await supabase.from('users').select('*').eq('id', pk.user_id).maybeSingle();
+    if (uerr || !user) return fail(401, 'ログインに失敗しました');
+    if (!user.is_active) { logLoginEvent(req, 'login_failed', user.id); return fail(401, 'このアカウントは現在使えません'); }
+    let v;
+    try {
+      v = await swaLib().verifyAuthenticationResponse({
+        response,
+        expectedChallenge: c.challenge,
+        expectedOrigin: rp.origin,
+        expectedRPID: rp.rpID,
+        credential: { id: pk.credential_id, publicKey: new Uint8Array(Buffer.from(pk.public_key, 'base64url')), counter: Number(pk.counter) || 0, transports: pk.transports || undefined },
+        requireUserVerification: true,
+      });
+    } catch (e) {
+      console.warn('[auth/passkey] verify failed:', e?.message);
+      logLoginEvent(req, 'login_failed', user.id);
+      return fail(401, 'パスキーを確かめられませんでした。もう一度お試しください');
+    }
+    if (!v.verified) { logLoginEvent(req, 'login_failed', user.id); return fail(401, 'パスキーを確かめられませんでした'); }
+    await supabase.from('user_passkeys').update({ counter: v.authenticationInfo.newCounter || 0, last_used_at: new Date().toISOString() }).eq('id', pk.id);
+    req.logIn(user, async (err) => {
+      if (err) return next(err);
+      await applySessionLifetime(req, user);
+      res.setHeader('Set-Cookie', `auto_login_off=; Max-Age=0; Path=/`);
+      try {
+        const ip = getClientIP(req);
+        const ua = req.headers['user-agent'] || '';
+        await supabase.from('user_activity_logs').insert({ user_id: user.id, action: 'login', ip_address: ip, user_agent: ua });
+        await supabase.from('users').update({ login_count: (user.login_count || 0) + 1, last_seen_at: new Date().toISOString() }).eq('id', user.id);
+      } catch (e) { console.warn('[auth/passkey] login log failed:', e?.message); }
+      res.json({ ok: true, next: googleLogin.safeNext(req.body && req.body.next) });
+    });
+  } catch (e) {
+    console.warn('[auth/passkey] login failed:', e?.message);
+    return fail(500, 'ログインに失敗しました');
   }
 });
 

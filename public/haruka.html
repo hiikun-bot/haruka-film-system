@@ -2736,6 +2736,8 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 <script defer src="/js/vendor/chart.umd.js"></script>
 <!-- カスタム確認モーダル: window.showConfirmDialog を提供（ネイティブ confirm() の代替） -->
 <script src="/js/confirm-dialog.js"></script>
+<script src="/js/passkey.js" defer></script>
+<script src="/js/passkey-settings.js" defer></script>
 <!-- 共通: ユーザー名表示ヘルパー（システム標準）— 全画面でこのヘルパー経由で名前を表示。インラインJSより先に読み込む -->
 <script src="/js/name-display.js"></script>
 <script src="/js/mention-resolve.js"></script>
@@ -4430,6 +4432,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <span class="user-role" id="user-role" onclick="openMyProfile()" title="プロフィール編集" style="cursor:pointer">-</span>
       <a class="hbtn-icon" href="/guide.html" target="_blank" title="新メンバー向けガイド（メンバー登録・データ構造ほか）" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center">📖</a>
       <button class="hbtn-icon" onclick="openChangePasswordModal()" title="パスワード変更">🔑</button>
+      <button class="hbtn-icon" onclick="openPasskeyModal()" title="パスキー（顔認証・指紋でログイン）">🔐</button>
       <button class="hbtn-icon danger" onclick="logout()" title="ログアウト">⏻</button>
     </div>
   </div>
@@ -4505,6 +4508,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <div class="nav-drawer-account">
       <a class="nav-drawer-btn nav-drawer-account-btn" href="/guide.html" target="_blank" style="text-decoration:none">📖 新メンバー向けガイド</a>
       <button class="nav-drawer-btn nav-drawer-account-btn" onclick="closeNavDrawer();openChangePasswordModal()">🔑 パスワード変更</button>
+      <button class="nav-drawer-btn nav-drawer-account-btn" onclick="closeNavDrawer();openPasskeyModal()">🔐 顔認証・指紋でログイン（パスキー）</button>
       <button class="nav-drawer-btn nav-drawer-account-btn nav-drawer-logout" onclick="logout()">🚪 ログアウト</button>
     </div>
     <div class="nav-drawer-footer" id="nav-drawer-user"></div>
@@ -12055,6 +12059,15 @@ async function applyDeepLinkOnLoad() {
         const navBtn = document.querySelector('.nav-btn[data-page="pricing-approvals"]');
         if (navBtn && navBtn.style.display !== 'none') showPage('pricing-approvals', navBtn);
       } catch (e) { console.warn('[deepLink pricing-approvals]', e); }
+      return;
+    }
+    // ?page=passkey（&reauth=ok / &reauth_error=…）: パスキー登録の前の Google 本人確認から戻る（ADR 062）。
+    // reauth 系のパラメータは振込管理（下）も使うので、こちらを先に判定する
+    if (pageParam === 'passkey') {
+      const ret = { reauth: params.get('reauth'), reauth_error: params.get('reauth_error') };
+      ['page', 'reauth', 'reauth_error'].forEach(stripQueryParam);
+      const open = () => { if (typeof window.openPasskeyModal === 'function') window.openPasskeyModal(ret); };
+      if (typeof window.openPasskeyModal === 'function') open(); else window.addEventListener('load', open, { once: true });
       return;
     }
     // ?page=payout（&bank=connected / &bank_error=<code>&bank_error_detail=… / &reauth=ok / &reauth_error=…）:

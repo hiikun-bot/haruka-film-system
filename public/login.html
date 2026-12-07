@@ -90,6 +90,11 @@ body{
 }
 .error-msg.show{display:block}
 
+/* パスキーボタン */
+.btn-passkey{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:16px;border:0;border-radius:12px;background:#1a1a1a;color:#fff;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.btn-passkey:hover{transform:translateY(-1px);box-shadow:0 6px 24px rgba(0,0,0,0.25)}
+.btn-passkey:disabled{opacity:.6;cursor:default;transform:none}
+.passkey-hint{margin-top:8px;font-size:12px;line-height:1.6;opacity:.75;text-align:center}
 /* Google ボタン */
 .btn-google{
   display:flex;align-items:center;justify-content:center;gap:10px;
@@ -220,6 +225,15 @@ body{
 
     <button class="btn-primary" onclick="login()" id="login-btn">ログイン</button>
 
+    <!-- 🔐 パスキー（顔認証・指紋）でログイン。対応している端末だけ表示（ADR 062） -->
+    <div id="passkey-login-wrap" style="display:none">
+      <div class="divider"><div class="divider-line"></div><span class="divider-text">または</span><div class="divider-line"></div></div>
+      <button type="button" class="btn-passkey" id="passkey-login-btn" onclick="passkeyLogin()">
+        <span aria-hidden="true">🔐</span> 顔認証・指紋でログイン（パスキー）
+      </button>
+      <div class="passkey-hint">はじめての方は、ログインしたあと 🔑 メニューの「パスキー」から登録すると使えます</div>
+    </div>
+
     <!-- Google でログイン（サーバー側で有効なときだけ表示。招待済みメールの Google アカウントのみ） -->
     <div id="google-login-wrap" style="display:none">
       <div class="divider"><div class="divider-line"></div><span class="divider-text">または</span><div class="divider-line"></div></div>
@@ -240,6 +254,7 @@ body{
   </div>
 </div>
 
+<script src="/js/passkey.js"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // ?error=<code> の表示文言（utils/google-login.js の ERROR_MESSAGES と同じ）
@@ -260,6 +275,24 @@ const LOGIN_ERROR_MESSAGES = {
 };
 if (params.get('error')) {
   showError(LOGIN_ERROR_MESSAGES[params.get('error')] || 'ログインエラーが発生しました');
+}
+
+// 🔐 パスキーでログイン（ADR 062）: 対応している端末だけボタンを出す
+(async () => {
+  if (!window.HfsPasskey || !HfsPasskey.supported()) return;
+  document.getElementById('passkey-login-wrap').style.display = '';
+})();
+async function passkeyLogin() {
+  const btn = document.getElementById('passkey-login-btn');
+  const label = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>確認中...';
+  try {
+    const r = await HfsPasskey.login(resolveNextUrl());
+    location.href = r.next || resolveNextUrl();
+  } catch (e) {
+    if (!e.cancelled) showError(e.message || 'パスキーでログインできませんでした');
+    btn.disabled = false; btn.innerHTML = label;
+  }
 }
 
 // Google ログインボタン: サーバーで有効なときだけ出す。通知リンク経由の ?next= も引き継ぐ
