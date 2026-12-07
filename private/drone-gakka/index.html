@@ -1010,17 +1010,22 @@
   function pointsMap(item) {
     const { q } = item; const t = TMAP[q.topic].t; const pts = t.points || [];
     if (!pts.length) return null;
-    const best = (txt, min) => { let bi = -1, bs = min; pts.forEach((p, i) => { const sc = nz(p.text).includes(nz(txt)) && nz(txt).length >= 2 ? 1 : overlap(txt, p.text); if (sc > bs) { bs = sc; bi = i; } }); return bi; };
+    // 印は「その文字がそのまま要点に書いてある」ときだけ付ける（似ているだけでは付けない。逆の内容に付くのを防ぐ）
+    const contains = (txt) => { const n = nz(txt); if (n.length < 2) return -1; const i = pts.findIndex((p) => nz(p.text).includes(n)); return i; };
     const tags = pts.map(() => []);
-    if (q.format === 'choice3') {
-      const right = q.choices.find((c) => c.correct); const picked = item.picked != null ? q.choices[item.picked] : null;
-      const asksNeg = q.ask === 'negative';
-      // 「あたらないもの」を選ぶ問題では、正解の選択肢は要点の外にあることが多い → 要点にあれば印、無ければ下に書く
-      const ri = right ? best(right.text, 0.6) : -1; if (ri >= 0) tags[ri].push(['ok', '正解']);
-      if (picked && !item.ok) { const pi = best(picked.text, 0.6); if (pi >= 0) tags[pi].push(['ng', 'あなたの答え']); }
-      if (asksNeg || ri < 0) { /* 下で補足 */ }
+    const neg = q.ask === 'negative';
+    if (q.format === 'choice3' && !neg) {
+      // ふつうの問題：正解の選択肢は正しい内容 → 要点にそのまま書いてあれば「正解」
+      const right = q.choices.find((c) => c.correct); const ri = right ? contains(right.text) : -1;
+      if (ri >= 0) tags[ri].push(['ok', '正解']);
     }
-    const ei = best(q.evidence || q.explanation, 0.35);
+    if (q.format === 'choice3' && neg && item.picked != null && !item.ok) {
+      // 「誤っているもの・あたらないもの」を選ぶ問題：あなたが選んだのは正しい内容 → 要点にそのまま書いてあれば、その行に印
+      const pi = contains(q.choices[item.picked].text);
+      if (pi >= 0) tags[pi].push(['ng', 'あなたが選んだもの（これは要点どおり）']);
+    }
+    // この問題の根拠（教則の一文）にいちばん近い要点。根拠は正しい内容なので、似ている度合いで探してよい
+    let ei = -1, es = 0.35; pts.forEach((p, i) => { const sc = overlap(q.evidence || q.explanation, p.text); if (sc > es) { es = sc; ei = i; } });
     if (ei >= 0 && !tags[ei].length) tags[ei].push(['here', 'この問題']);
     if (!tags.some((x) => x.length)) return null;          // どの要点とも結び付かないときは出さない（間違った印を付けない）
     const rows = pts.map((p, i) => {
@@ -1030,12 +1035,12 @@
         tags[i].map(([c, l]) => h('span', { class: 'ptag ptag--' + c }, '← ' + l)));
     });
     const right = q.format === 'choice3' ? q.choices.find((c) => c.correct) : null;
-    const outside = right && q.ask === 'negative' && !tags.some((x) => x.some(([c]) => c === 'ok'));
+    const outside = right && neg;   // 正解は要点と合わない内容なので、行には付けずに下で一言
     return h('div', { class: 'points-map' },
       h('div', { class: 'where-h' }, '🧩 この論点の要点'),
       h('p', { class: 'small muted', style: 'margin:0 0 4px' }, t.title),
       h('ul', null, rows),
-      outside ? h('p', { class: 'small pt-out' }, '正解の「' + right.text + '」は、この要点の中にはありません（だから「あたらないもの」）。') : null);
+      outside ? h('p', { class: 'small pt-out' }, '正解の「' + right.text + '」は、この要点の内容と合わないもの（誤っているもの・あたらないもの）です。') : null);
   }
   function viewPractice() {
     const s = session; const item = s.items[s.i]; const { q } = item; const answered = item.picked != null;
