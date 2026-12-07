@@ -11552,9 +11552,14 @@ function _showUpdateBar() {
         })
         : window.confirm('保存していない入力があります。保存せずに再読み込みしますか？');
       if (!ok) return;
-      window.__skipUnsavedGuard = true;   // 確認済みなので、ブラウザ標準の「離れますか？」は重ねて出さない
+      // 確認済みなので、作業時間のブラウザ標準の「離れますか？」は重ねて出さない（この 1 回の再読み込みだけ。
+      // 判定側が見たら消す。アップロード中の確認などで再読み込みが取り消されても、警告は元に戻る）
+      window.__skipUnsavedGuard = true;
     }
-    btn.disabled = true; btn.textContent = '読み込み中…'; location.reload();
+    btn.disabled = true; btn.textContent = '読み込み中…';
+    location.reload();
+    // 再読み込みが取り消された（このページに留まった）ときの後始末
+    setTimeout(() => { window.__skipUnsavedGuard = false; btn.disabled = false; btn.textContent = '↻ 再読み込み'; }, 0);
   });
   const close = document.createElement('button');
   close.type = 'button';
@@ -34647,7 +34652,7 @@ function whRenderTable(d) {
 
 // ブラウザを閉じる・リロード時: 未保存行があれば標準の確認ダイアログを出す
 window.addEventListener('beforeunload', (e) => {
-  if (window.__skipUnsavedGuard) return;
+  if (window.__skipUnsavedGuard) { window.__skipUnsavedGuard = false; return; }   // 1 回だけ省略（使ったら消す）
   if (typeof whHasUnsavedOnPage === 'function' && whHasUnsavedOnPage()) {
     e.preventDefault();
     e.returnValue = '';
