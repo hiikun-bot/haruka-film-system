@@ -41,6 +41,8 @@
   /* ホームの見出し：スライドの表紙のようなグリーンのグラデーション */
   .hero { margin: -20px -16px 0; padding: 28px 20px 24px; background: var(--brand-grad); color: #fff; border-radius: 0 0 20px 20px; display: flex; flex-direction: column; gap: 6px; }
   .hero .eyebrow { color: #e0f7f5; }
+  .hero .hfs-back { align-self: flex-start; margin: -10px 0 6px; padding: 4px 12px 4px 8px; border-radius: 999px; background: rgb(255 255 255 / .2); color: #fff; font-size: 13px; font-weight: 600; text-decoration: none; }
+  .hero .hfs-back:hover { background: rgb(255 255 255 / .3); }
   .hero p.small { color: rgb(255 255 255 / 0.92); }
   .hero .sync-who { align-self: flex-start; margin-top: 4px; padding: 3px 10px; border-radius: 999px; background: rgb(255 255 255 / .18); font-weight: 600; }
   @media (min-width: 680px) { .hero { margin-inline: 0; border-radius: 20px; } }
@@ -532,6 +534,7 @@
     const wrong = wrongIds(); const lm = store.get('lastmock', null);
     put(
       h('header', { class: 'hero' },
+        SYNC_URL ? h('a', { class: 'hfs-back', id: 'to-hfs', href: '/haruka.html' }, '‹ HARUKA FILM SYSTEM に戻る') : null,
         h('p', { class: 'eyebrow' }, '二等無人航空機操縦士　学科試験'),
         h('h1', null, 'ドローン二等 学科トレーニング'),
         h('p', { class: 'small' }, '国の教則（第5版）の全範囲から、本番と同じ形の問題を ' + qs.length + '問。'),
