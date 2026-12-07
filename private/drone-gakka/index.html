@@ -79,6 +79,28 @@
   .dock--practice .next-btn .arrow { font-size: 24px; line-height: 1; margin-top: -2px; }
   .dock--practice .next-btn:disabled { background: var(--bg, #f4f7f7); color: var(--muted); border-style: dashed; font-size: 14px; font-weight: 600; cursor: default; opacity: 1; }
   .keys { display: none; }
+  /* 答えたあとの「いまここ」地図と、論点の要点 */
+  .where, .points-map { background: rgba(255,255,255,.72); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 4px 0; }
+  .where-h { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
+  .where-path { margin: 0 0 6px; font-size: 13.5px; line-height: 1.6; color: var(--ink); }
+  .where-sub { margin: 4px 0 6px; }
+  .where-dots { display: flex; flex-wrap: wrap; gap: 6px; }
+  .wd { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px 3px 7px; border-radius: 999px; font-size: 12.5px; line-height: 1.5; background: var(--surface); border: 1px solid var(--line); color: var(--ink); }
+  .wd i { font-style: normal; font-weight: 700; width: 1.1em; text-align: center; }
+  .wd--ok i { color: var(--good); } .wd--ng i { color: var(--bad); } .wd--half i { color: #c98a00; } .wd--yet i { color: var(--muted); }
+  .wd.is-cur { border: 2px solid var(--brand); background: var(--accent-soft); font-weight: 700; }
+  .wd em { font-style: normal; font-size: 11px; font-weight: 700; color: #fff; background: var(--brand); border-radius: 999px; padding: 0 6px; margin-left: 2px; }
+  .where-legend { margin: 6px 0 0; }
+  .where-legend i { font-style: normal; font-weight: 700; }
+  .points-map ul { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: 4px; }
+  .points-map .pt { font-size: 13.5px; line-height: 1.6; color: var(--muted); }
+  .points-map .pt b { color: var(--ink); }
+  .points-map .pt--hit { color: var(--ink); }
+  .ptag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 6px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .ptag--ok { background: var(--good-soft); color: var(--good); border: 1px solid var(--good); }
+  .ptag--ng { background: var(--bad-soft); color: var(--bad); border: 1px solid var(--bad); }
+  .ptag--here { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--brand); }
+  .pt-out { margin: 6px 0 0; color: var(--good); font-weight: 600; }
   kbd { display: inline-block; min-width: 22px; padding: 1px 6px; margin: 0 2px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); font: 600 12px/1.5 var(--font-num); color: var(--ink); text-align: center; }
   @media (hover: hover) and (pointer: fine) {
     .keys { display: block; }
@@ -956,6 +978,65 @@
       h('span', null, big ? 'わからなければ動画で確認：' : '動画で確かめる：', h('b', null, u.label + ' ' + mmss(at)), ' の場面から'));
     return h('div', { class: 'links' }, a);
   };
+  // ---------- 答えたあとの「いまここ」地図と、論点の要点（どこを問われ、どこを取り違えたか） ----------
+  const nz = (x) => String(x || '').normalize('NFKC').replace(/[\s、。・「」『』（）()：:，,.]/g, '');
+  const bigrams = (x) => { const a = nz(x); const out = new Set(); for (let i = 0; i < a.length - 1; i++) out.add(a.slice(i, i + 2)); return out; };
+  const overlap = (a, b) => { const A = bigrams(a); if (!A.size) return 0; const B = bigrams(b); let n = 0; A.forEach((g) => { if (B.has(g)) n++; }); return n / A.size; };
+  /** 論点の自分の出来：○まだ ●できた ◐半分 ✕まちがえ（各問題の直近の正誤で数える） */
+  function topicMark(u, tid) {
+    const qs = u.questions.filter((q) => q.topic === tid);
+    const done = qs.filter((q) => progress[q.id] && progress[q.id].n); const ok = done.filter((q) => progress[q.id].last).length;
+    if (!done.length) return { m: '○', c: 'yet', tip: 'まだ' };
+    if (ok === done.length) return { m: '●', c: 'ok', tip: 'できた（' + ok + '/' + qs.length + '問）' };
+    if (ok === 0) return { m: '✕', c: 'ng', tip: 'まちがえた（' + done.length + '問中 正解0）' };
+    return { m: '◐', c: 'half', tip: '半分（' + done.length + '問中 正解' + ok + '）' };
+  }
+  function whereMap(q) {
+    const { t, u } = TMAP[q.topic];
+    const sec = (/^\s*(\d+\.\d+)/.exec(t.kyosoku || '') || [])[1];
+    const secT = sec && KYO && (KYO.toc || []).find((x) => x.no === sec);
+    const crumbs = ['第' + u.chapter + '章 ' + (u.chapter_title || '')].concat(secT ? [sec + ' ' + secT.title] : []);
+    return h('div', { class: 'where' },
+      h('div', { class: 'where-h' }, '📍 いまここ'),
+      h('p', { class: 'where-path' }, crumbs.join(' › '), ' › ', h('b', null, t.title)),
+      h('p', { class: 'where-sub small muted' }, u.label + 'の論点（あなたの出来）'),
+      h('div', { class: 'where-dots' }, u.topics.map((x) => {
+        const mk = topicMark(u, x.id); const cur = x.id === t.id;
+        return h('span', { class: 'wd wd--' + mk.c + (cur ? ' is-cur' : ''), title: x.title + '：' + mk.tip },
+          h('i', { 'aria-hidden': 'true' }, mk.m), x.title.length > 12 ? x.title.slice(0, 12) + '…' : x.title, cur ? h('em', null, 'いま') : null);
+      })),
+      h('p', { class: 'where-legend small muted' }, [['ok', '●', 'できた'], ['half', '◐', '半分'], ['ng', '✕', 'まちがえた'], ['yet', '○', 'まだ']].map(([c, m, l]) => h('span', { class: 'wd--' + c }, h('i', null, m), ' ' + l + '　'))));
+  }
+  function pointsMap(item) {
+    const { q } = item; const t = TMAP[q.topic].t; const pts = t.points || [];
+    if (!pts.length) return null;
+    const best = (txt, min) => { let bi = -1, bs = min; pts.forEach((p, i) => { const sc = nz(p.text).includes(nz(txt)) && nz(txt).length >= 2 ? 1 : overlap(txt, p.text); if (sc > bs) { bs = sc; bi = i; } }); return bi; };
+    const tags = pts.map(() => []);
+    if (q.format === 'choice3') {
+      const right = q.choices.find((c) => c.correct); const picked = item.picked != null ? q.choices[item.picked] : null;
+      const asksNeg = q.ask === 'negative';
+      // 「あたらないもの」を選ぶ問題では、正解の選択肢は要点の外にあることが多い → 要点にあれば印、無ければ下に書く
+      const ri = right ? best(right.text, 0.6) : -1; if (ri >= 0) tags[ri].push(['ok', '正解']);
+      if (picked && !item.ok) { const pi = best(picked.text, 0.6); if (pi >= 0) tags[pi].push(['ng', 'あなたの答え']); }
+      if (asksNeg || ri < 0) { /* 下で補足 */ }
+    }
+    const ei = best(q.evidence || q.explanation, 0.35);
+    if (ei >= 0 && !tags[ei].length) tags[ei].push(['here', 'この問題']);
+    if (!tags.some((x) => x.length)) return null;          // どの要点とも結び付かないときは出さない（間違った印を付けない）
+    const rows = pts.map((p, i) => {
+      const m = /^([^：:]{2,14})[：:](.*)$/.exec(p.text);
+      return h('li', { class: 'pt' + (tags[i].length ? ' pt--hit' : '') },
+        m ? [h('b', null, m[1]), ' … ', m[2]] : p.text,
+        tags[i].map(([c, l]) => h('span', { class: 'ptag ptag--' + c }, '← ' + l)));
+    });
+    const right = q.format === 'choice3' ? q.choices.find((c) => c.correct) : null;
+    const outside = right && q.ask === 'negative' && !tags.some((x) => x.some(([c]) => c === 'ok'));
+    return h('div', { class: 'points-map' },
+      h('div', { class: 'where-h' }, '🧩 この論点の要点'),
+      h('p', { class: 'small muted', style: 'margin:0 0 4px' }, t.title),
+      h('ul', null, rows),
+      outside ? h('p', { class: 'small pt-out' }, '正解の「' + right.text + '」は、この要点の中にはありません（だから「あたらないもの」）。') : null);
+  }
   function viewPractice() {
     const s = session; const item = s.items[s.i]; const { q } = item; const answered = item.picked != null;
     const choose = (v) => {
@@ -992,6 +1073,7 @@
           item.ok && s.streak >= 3 ? h('span', { class: 'streak' }, s.streak + '問連続正解 🔥') : null),
         q.format === 'choice3' && !item.ok ? h('p', null, h('b', null, '正しい答え：'), rightLabel(item)) : null,
         q.format === 'tf' && !item.ok ? h('p', null, h('b', null, '正しい答え：'), rightLabel(item)) : null,
+        whereMap(q), pointsMap(item),
         h('p', { class: 'explain' }, q.explanation),
         q.basis === 'lecture' ? h('p', { class: 'note' }, 'この問題は、講義の説明をもとにしています（教則には書かれていない内容）。') : null,
         q.basis === 'official' ? h('p', { class: 'note' }, 'この問題は、試験の公式の案内をもとにしています。') : null,
