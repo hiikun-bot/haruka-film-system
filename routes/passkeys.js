@@ -12,11 +12,16 @@
 //
 // 権限: ログインしている本人のパスキーだけ（req.user.id・VIEW AS の影響なし。管理者でも他人のものは触れない）。
 // 顔認証・指紋などの本人確認（userVerification）を必須にする。
+// 登録の前に HFS アカウントの再認証（Google かパスワード・10 分以内。ADR 054 と同じ reauth_at）を必須にする。
+//   端末の顔認証は「端末の持ち主」の確認で、HFS アカウント本人の確認ではない。IP 自動ログインや
+//   開きっぱなしのセッションから、別の場所でも使える鍵を作られないようにするため。
 // =============================================================
 const express = require('express');
 const supabase = require('../supabase');
 const { requireAuth } = require('../auth');
 const P = require('../utils/passkey');
+const { reauthStatus } = require('../utils/bank-transfer');
+const googleLogin = require('../utils/google-login');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -26,6 +31,16 @@ const lib = () => (swa = swa || require('@simplewebauthn/server'));
 const isMissingTable = (err) => !!err && (err.code === '42P01' || err.code === 'PGRST205');
 const host = (req) => String(req.get('host') || '').split(',')[0].trim();
 
+/** 再認証が 10 分以内でなければ 401 reauth_required（画面は本人確認の欄を出す） */
+function requireReauth(req, res, next) {
+  if (reauthStatus(req).ok) return next();
+  res.status(401).json({
+    error: 'パスキーを登録する前に、HFS アカウントの本人確認（Google かパスワード）をしてください',
+    code: 'reauth_required',
+    google_reauth_available: googleLogin.isEnabled() && !!googleLogin.resolveCallbackUrl(host(req)),
+  });
+}
+
 router.get('/', async (req, res) => {
   const { data, error } = await supabase.from('user_passkeys').select('id, device_name, backed_up, created_at, last_used_at')
     .eq('user_id', req.user.id).order('created_at', { ascending: true });
@@ -34,10 +49,10 @@ router.get('/', async (req, res) => {
     console.error('[passkeys] list', error.message);
     return res.status(500).json({ error: 'パスキーの一覧を読み込めませんでした' });
   }
-  res.json({ items: data || [], ready: true, rp_ok: !!P.resolveRp(host(req)) });
+  res.json({ items: data || [], ready: true, rp_ok: !!P.resolveRp(host(req)), reauth: reauthStatus(req) });
 });
 
-router.post('/register/options', async (req, res) => {
+router.post('/register/options', requireReauth, async (req, res) => {
   const rp = P.resolveRp(host(req));
   if (!rp) return res.status(400).json({ error: 'このアドレスからはパスキーを登録できません。いつもの HFS のアドレスで開き直してください' });
   const { data: mine, error } = await supabase.from('user_passkeys').select('credential_id, transports').eq('user_id', req.user.id);
@@ -61,7 +76,7 @@ router.post('/register/options', async (req, res) => {
   res.json(options);
 });
 
-router.post('/register/verify', async (req, res) => {
+router.post('/register/verify', requireReauth, async (req, res) => {
   const rp = P.resolveRp(host(req));
   const c = P.takeChallenge(req.session, 'passkey_reg');
   if (!rp || !c) return res.status(400).json({ error: '登録の有効期限が切れました。もう一度お試しください' });

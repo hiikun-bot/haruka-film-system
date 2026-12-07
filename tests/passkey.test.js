@@ -76,7 +76,7 @@ describe('routes/passkeys', () => {
     process.env.GOOGLE_LOGIN_ALLOWED_HOSTS = '127.0.0.1:' + server.address().port;   // fetch は Host を書き換えられないので、開いたポートを許可する
   });
   afterAll(() => { delete process.env.GOOGLE_LOGIN_ALLOWED_HOSTS; return new Promise((r) => server.close(r)); });
-  beforeEach(() => { session = {}; mockState.rows = [{ id: 'k1', user_id: 'u1', credential_id: 'old' }, { id: 'k2', user_id: 'u2', credential_id: 'other' }]; });
+  beforeEach(() => { session = { reauth_at: Date.now() }; mockState.rows = [{ id: 'k1', user_id: 'u1', credential_id: 'old' }, { id: 'k2', user_id: 'u2', credential_id: 'other' }]; });
 
   const call = (method, p, body) => fetch(base + p, {
     method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
@@ -101,6 +101,18 @@ describe('routes/passkeys', () => {
     const saved = mockState.rows.find((x) => x.credential_id === 'cred-A');
     expect(saved).toMatchObject({ user_id: 'u1', public_key: 'AQID', backed_up: true, transports: ['internal'] });
     expect(session.passkey_reg).toBeUndefined();
+  });
+
+  test('HFS アカウントの再認証が 10 分以内でなければ登録させない（IP 自動ログイン・開きっぱなし対策）', async () => {
+    session = {};
+    const r = await call('POST', '/p/register/options');
+    expect(r.status).toBe(401);
+    expect((await r.json()).code).toBe('reauth_required');
+    expect(session.passkey_reg).toBeUndefined();
+    session = { reauth_at: Date.now() - 11 * 60 * 1000, passkey_reg: { challenge: 'chal-1', at: Date.now() } };
+    const v = await call('POST', '/p/register/verify', { response: { id: 'cred-B' } });
+    expect(v.status).toBe(401);
+    expect(mockState.rows.find((x) => x.credential_id === 'cred-B')).toBeUndefined();
   });
 
   test('challenge なしの verify は断る', async () => {

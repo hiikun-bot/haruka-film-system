@@ -10,7 +10,7 @@
   async function post(url, body) {
     const res = await fetch(url, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { const e = new Error(data.error || 'うまくいきませんでした（' + res.status + '）'); e.status = res.status; throw e; }
+    if (!res.ok) { const e = new Error(data.error || 'うまくいきませんでした（' + res.status + '）'); e.status = res.status; e.code = data.code; e.data = data; throw e; }
     return data;
   }
   // 端末の画面を閉じた・時間切れなどは「キャンセル」として静かに扱う

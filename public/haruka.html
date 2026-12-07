@@ -12061,6 +12061,15 @@ async function applyDeepLinkOnLoad() {
       } catch (e) { console.warn('[deepLink pricing-approvals]', e); }
       return;
     }
+    // ?page=passkey（&reauth=ok / &reauth_error=…）: パスキー登録の前の Google 本人確認から戻る（ADR 062）。
+    // reauth 系のパラメータは振込管理（下）も使うので、こちらを先に判定する
+    if (pageParam === 'passkey') {
+      const ret = { reauth: params.get('reauth'), reauth_error: params.get('reauth_error') };
+      ['page', 'reauth', 'reauth_error'].forEach(stripQueryParam);
+      const open = () => { if (typeof window.openPasskeyModal === 'function') window.openPasskeyModal(ret); };
+      if (typeof window.openPasskeyModal === 'function') open(); else window.addEventListener('load', open, { once: true });
+      return;
+    }
     // ?page=payout（&bank=connected / &bank_error=<code>&bank_error_detail=… / &reauth=ok / &reauth_error=…）:
     // あおぞら銀行の認可画面／Google 再認証から振込管理へ戻る（ADR 054）。値は loadPayoutPage → poHandleBankReturn が
     // 読んで toast・確認モーダルの復元を行う。next に付く戻りパラメータだけで page が無いケースも振込管理として扱う
