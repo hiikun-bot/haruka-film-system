@@ -513,11 +513,22 @@
   });
   const go = (name) => { if (location.hash === '#' + name) render(); else location.hash = name; };
   window.addEventListener('hashchange', () => render());
+  // 教則を開いて「問題に戻る」で帰ってきたとき、元の画面の位置（押したボタンのあたり）に戻すための控え
+  const isKyo = (n) => /^k-\d+$|^kyosoku$/.test(n || '');
+  const savedY = {}; let curName = null;
   function render(keep) {
     const name = (location.hash || '#home').slice(1);
     stopClock(); stopKyoScroll(); keyHandler = null;
     const y = window.scrollY;
-    if (!keep) window.scrollTo(0, 0);
+    const prev = curName; curName = name;
+    if (isKyo(name) && prev && !isKyo(prev)) savedY[prev] = y;          // 問題などから教則へ：いまの位置を控える
+    const back = !isKyo(name) && isKyo(prev) && savedY[name] != null ? savedY[name] : null;
+    if (back != null) {                                                  // 教則から戻った：控えた位置へ（画像の読み込みで高さが変わるので、少し後にもう一度）
+      delete savedY[name];
+      window.scrollTo(0, 0);
+      requestAnimationFrame(() => window.scrollTo(0, back));
+      setTimeout(() => { if (curName === name) window.scrollTo(0, back); }, 350);
+    } else if (!keep) window.scrollTo(0, 0);
     else requestAnimationFrame(() => window.scrollTo(0, y));
     document.querySelectorAll('.dock, .sheet-back').forEach((n) => n.remove());
     $app.replaceChildren();
