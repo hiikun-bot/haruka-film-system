@@ -17,7 +17,11 @@
 //   2) ブラウザがセッションURLへチャンク PUT（haruka.html の driveUploadToSession）
 //   3) POST /albums/:albumId/upload-complete … 公開リンク権限を付けて一覧キャッシュを捨てる
 //
-// 権限: 閲覧・アップロードはログイン中の全員。アルバム作成は admin（実効ロール）。
+// 🎬 まとめ動画（ADR 052 追補 2026-12-08）: アルバムごとに YouTube の動画を 1 本、一番上に置ける。
+//   アルバムのフォルダの appProperties（hfs_movie_yt / hfs_movie_title / hfs_movie_by）に持つ。DB は足さない。
+//   PUT / DELETE /albums/:albumId/movie（admin）・GET /movie-credit-candidates（admin・「作った人」の候補）
+//
+// 権限: 閲覧・アップロードはログイン中の全員。アルバム作成・まとめ動画の設定は admin（実効ロール）。
 //       ゴミ箱送りは投稿した本人（req.user.id・VIEW AS の影響なし）か admin（実効ロール）。
 // =============================================================
 
@@ -28,6 +32,7 @@ const supabase = require('../supabase');
 const { requireAuth, requireRole, getEffectiveRoleCodes } = require('../auth');
 const { roleCodesMatchAny } = require('../utils/roles');
 const M = require('../utils/memories');
+const { extractYouTubeIdFromUrl } = require('../utils/portfolio-external');
 const SAFE_IMAGE = require('../utils/safe-image');
 
 const router = express.Router();
@@ -133,7 +138,7 @@ async function listAlbums(drive) {
   const rootId = await getMemoriesRootId(drive);
   const res = await drive.files.list({
     q: `'${rootId}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`,
-    fields: 'files(id, name, createdTime)',
+    fields: 'files(id, name, createdTime, appProperties)',
     orderBy: 'createdTime desc',
     pageSize: 100,
     ...DRIVE_LIST_OPTS,
@@ -144,7 +149,7 @@ async function listAlbums(drive) {
     albums = await withFolderLock('memories-default-album', async () => {
       const again = await drive.files.list({
         q: `'${rootId}' in parents and mimeType='${FOLDER_MIME}' and trashed=false`,
-        fields: 'files(id, name, createdTime)',
+        fields: 'files(id, name, createdTime, appProperties)',
         ...DRIVE_LIST_OPTS,
       });
       if (again.data.files?.length) return again.data.files;
@@ -172,6 +177,38 @@ async function assertAlbum(drive, albumId) {
   const info = { name: meta.name, at: Date.now() };
   _albumCheckCache.set(albumId, info);
   return info;
+}
+
+// ----- 🎬 まとめ動画 -----
+// 「作った人」の表示名をまとめて引く（アルバムの数だけ問い合わせない）
+async function loadPeople(userIds) {
+  const ids = [...new Set((userIds || []).filter(Boolean))];
+  const map = new Map();
+  if (!ids.length) return map;
+  const { data } = await supabase.from('users').select('id, nickname, full_name').in('id', ids);
+  for (const u of data || []) map.set(String(u.id), u);
+  return map;
+}
+function moviePayload(movie, people) {
+  if (!movie) return null;
+  const by = movie.by_user_id ? people.get(String(movie.by_user_id)) : null;
+  return {
+    youtube_id: movie.youtube_id,
+    title: movie.title,
+    by: by ? { id: by.id, nickname: by.nickname || null, full_name: by.full_name || null } : null,
+  };
+}
+// 題名が空のときは YouTube の題名を使う。行き先は YouTube 固定・ID は検証済み。取れなくても止めない
+async function fetchYouTubeTitle(youtubeId) {
+  try {
+    const watch = `https://www.youtube.com/watch?v=${youtubeId}`;
+    const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watch)}`, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return typeof json?.title === 'string' ? json.title : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 // ----- 投稿者フォルダ -----
@@ -319,8 +356,16 @@ router.get('/albums', async (req, res) => {
   try {
     const drive = getDrive();
     const albums = await listAlbums(drive);
+    const movies = new Map(albums.map((a) => [a.id, M.albumMovieOf(a.appProperties)]));
+    const people = await loadPeople([...movies.values()].map((m) => m && m.by_user_id));
     res.json({
-      albums: albums.map((a) => ({ id: a.id, name: a.name, created_at: a.createdTime, folder_url: `https://drive.google.com/drive/folders/${a.id}` })),
+      albums: albums.map((a) => ({
+        id: a.id,
+        name: a.name,
+        created_at: a.createdTime,
+        folder_url: `https://drive.google.com/drive/folders/${a.id}`,
+        movie: moviePayload(movies.get(a.id), people),
+      })),
       can_create: await isAdmin(req),
       max_file_bytes: M.MEMORIES_MAX_FILE_BYTES,
     });
@@ -337,6 +382,44 @@ router.post('/albums', requireRole('admin'), async (req, res) => {
     const album = await createAlbumFolder(drive, rootId, name);
     res.json({ album: { id: album.id, name: album.name, created_at: album.createdTime, folder_url: `https://drive.google.com/drive/folders/${album.id}` } });
   } catch (e) { sendError(res, e, 'POST albums'); }
+});
+
+// PUT /albums/:albumId/movie { url, title, by_user_id } — 🎬 まとめ動画を置く・差し替える（admin）
+router.put('/albums/:albumId/movie', requireRole('admin'), async (req, res) => {
+  try {
+    const youtubeId = extractYouTubeIdFromUrl(req.body?.url);
+    if (!youtubeId) return res.status(400).json({ error: 'YouTube の動画の URL を入れてください' });
+    const drive = getDrive();
+    await assertAlbum(drive, req.params.albumId);
+    const byUserId = String(req.body?.by_user_id || '').trim() || null;
+    const people = await loadPeople([byUserId]);
+    if (byUserId && !people.has(byUserId)) return res.status(400).json({ error: '作った人が見つかりません' });
+    const title = M.normalizeMovieTitle(req.body?.title)
+      || M.normalizeMovieTitle(await fetchYouTubeTitle(youtubeId))
+      || M.MOVIE_DEFAULT_TITLE;
+    const appProperties = M.movieAppProperties({ youtube_id: youtubeId, title, by_user_id: byUserId });
+    await drive.files.update({ fileId: req.params.albumId, supportsAllDrives: true, requestBody: { appProperties } });
+    res.json({ movie: moviePayload(M.albumMovieOf(appProperties), people) });
+  } catch (e) { sendError(res, e, 'PUT movie'); }
+});
+
+// DELETE /albums/:albumId/movie — 🎬 まとめ動画を外す（admin。YouTube 側の動画は消えない）
+router.delete('/albums/:albumId/movie', requireRole('admin'), async (req, res) => {
+  try {
+    const drive = getDrive();
+    await assertAlbum(drive, req.params.albumId);
+    await drive.files.update({ fileId: req.params.albumId, supportsAllDrives: true, requestBody: { appProperties: M.movieAppProperties(null) } });
+    res.json({ ok: true });
+  } catch (e) { sendError(res, e, 'DELETE movie'); }
+});
+
+// GET /movie-credit-candidates — まとめ動画の「作った人」の候補（admin。在籍中のメンバー）
+router.get('/movie-credit-candidates', requireRole('admin'), async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('users').select('id, nickname, full_name').eq('is_active', true).order('full_name');
+    if (error) throw new Error(error.message);
+    res.json({ members: (data || []).map((u) => ({ id: u.id, nickname: u.nickname || null, full_name: u.full_name || null })) });
+  } catch (e) { sendError(res, e, 'GET movie-credit-candidates'); }
 });
 
 // GET /albums/:albumId/items — 写真・動画の一覧（撮影日時の新しい順）
