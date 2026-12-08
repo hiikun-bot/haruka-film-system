@@ -293,11 +293,13 @@
     id: null, state: null, rows: [], updatedAt: null, withholding: true, notes: '',
     timer: null, saving: null, dirty: false, conflict: false, problems: new Map(), keySeq: 0, lastSavedAt: null,
     pickOpen: false, pickTimer: null, composing: false,
+    // 提出の通信中（サーバーの確かめ直しと Drive への PDF 保存で数秒かかる）。この間は閉じない・二重に提出しない
+    submitting: false,
   };
 
   // 保存できていない変更があるままタブを閉じる・再読み込みするときはブラウザの確認を出す（ADR 046 追補 2026-11-24（3））
   window.addEventListener('beforeunload', (e) => {
-    if (!ed.id || !(ed.dirty || ed.saving)) return;
+    if (!ed.id || !(ed.dirty || ed.saving || ed.submitting)) return;
     e.preventDefault();
     e.returnValue = '';
   });
@@ -1233,6 +1235,9 @@
   }
 
   async function close() {
+    // 提出の通信中は閉じない。ここで閉じると、提出は成立しているのに「提出しました」の知らせも一覧の更新も出ないまま
+    // 画面だけ消えて、提出できたのか分からなくなる（2026-11-29 のエラー通知: 通信中に閉じられて submit が落ちていた）
+    if (ed.submitting) { showToast('提出の確認中です。終わるまでそのままお待ちください', 'warn'); return; }
     if (ed.dirty && editable()) {
       // 閉じる前に保存をやり直す。だめなら「破棄して閉じる」か「編集に戻る」を選んでもらう（入力を黙って捨てない）
       const ok = await save();
@@ -1255,7 +1260,7 @@
 
   // ---------- 提出（サーバーで全部やり直して確かめる） ----------
   async function submit() {
-    if (!editable()) return;
+    if (!editable() || ed.submitting) return;
     const localNg = ed.rows.map((r, i) => ({ i, issues: rowIssues(r) })).filter(x => x.issues.length);
     if (!ed.rows.length) { showToast('明細がありません', 'warn'); return; }
     if (localNg.length) {
@@ -1276,13 +1281,17 @@
     const ok = typeof window.showConfirmDialog === 'function'
       ? await window.showConfirmDialog({ title: '請求書を提出', message: `ご請求金額（税込）${yen(t.grand_total)}円${t.expense ? `（うち立替経費 ${yen(t.expense)}円）` : ''} / 差引お振込額 ${yen(t.payout)}円 で提出します。提出後は管理者の承認が必要です。`, okLabel: '提出する' })
       : window.confirm(`ご請求金額（税込）${yen(t.grand_total)}円 / 差引お振込額 ${yen(t.payout)}円 で提出します。よろしいですか？`);
-    if (!ok) return;
+    if (!ok || ed.submitting || !ed.state) return;
+    // 通信が終わるまでに画面の状態が変わっても困らないよう、請求書の ID と番号は先に控えておく
+    const id = ed.id;
+    const invoiceNumber = ed.state.invoice.invoice_number;
+    ed.submitting = true;
     const btn = overlay().querySelector('#ie-submit');
     if (btn) { btn.disabled = true; btn.textContent = '確認中…'; }
     try {
       const saved = await save();
       if (saved === false || ed.conflict) return;
-      const res = await apiFetch(`${API}/invoice-editor/${encodeURIComponent(ed.id)}/submit`, {
+      const res = await apiFetch(`${API}/invoice-editor/${encodeURIComponent(id)}/submit`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         // 画面に出ている明細（id・単価・数量）も送る。サーバーは保存済みの明細と違えば 409 STALE_ITEMS で止める
         body: JSON.stringify({
@@ -1309,11 +1318,13 @@
         return;
       }
       (data.warnings || []).forEach(w => showToast(w, 'warn', 9000));
-      showToast(`請求書 ${ed.state.invoice.invoice_number} を提出しました`, 'success');
+      showToast(`請求書 ${invoiceNumber} を提出しました`, 'success');
       if (typeof notifyInvoiceDrivePdfResult === 'function') notifyInvoiceDrivePdfResult(data);
       ed.dirty = false;
+      ed.submitting = false; // ここからは閉じてよい（close は提出の通信中だけ止める）
       await close();
     } finally {
+      ed.submitting = false;
       const b = overlay().querySelector('#ie-submit');
       if (b) { b.disabled = false; b.textContent = '提出する'; }
     }
