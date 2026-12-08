@@ -4350,7 +4350,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <!-- 🎞 思い出アルバム: 全ロール（requireAuth のみ）。ADR 052 -->
     <button class="nav-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出</button>
     <!-- 🚁 ドローン学科: 全ロール。別ページ /drone-gakka/（学習記録は本人だけ）。ADR 061 -->
-    <button class="nav-btn" type="button" onclick="location.href='/drone-gakka/'" title="ドローン二等 学科トレーニング（記録はあなただけのもの）">🚁 ドローン学科</button>
+    <button class="nav-btn" type="button" data-nav-link="drone-gakka" onclick="location.href='/drone-gakka/'" title="ドローン二等 学科トレーニング（記録はあなただけのもの）">🚁 ドローン学科</button>
     <!-- 🤝 営業・名刺: 全ロール（requireAuth のみ）。ADR 056 -->
     <button class="nav-btn" data-page="sales" onclick="showPage('sales',this)">🤝 営業</button>
     <!-- 📝 契約・登録手続き: 本人の依頼・契約のみ（requireAuth・全ロール）。ADR 035 -->
@@ -21091,7 +21091,8 @@ function layoutHeaderNav() {
   // 開いている最中に再配置が走っても（バッジ更新・フォント読込など）勝手に閉じない
   const wasOpen = pop.classList.contains('open');
   // 1) 全タブを元の並び順でナビへ戻す（初回に並び順を data-nav-order として記録）
-  const all = Array.from(nav.querySelectorAll('.nav-btn[data-page]'));
+  //    別ページへのリンク（data-nav-link・例: 🚁 ドローン学科）も含める。含めないと並べ直しで先頭に取り残される
+  const all = Array.from(nav.querySelectorAll('.nav-btn[data-page], .nav-btn[data-nav-link]'));
   if (all.length && all[0].dataset.navOrder === undefined) all.forEach((b, i) => { b.dataset.navOrder = String(i); });
   all.sort((a, b) => Number(a.dataset.navOrder) - Number(b.dataset.navOrder)).forEach(b => nav.insertBefore(b, wrap));
   wrap.classList.remove('on');
