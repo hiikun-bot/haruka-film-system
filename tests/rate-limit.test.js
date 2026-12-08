@@ -190,3 +190,77 @@ describe('既定の上限（普通の使い方では届かない緩さ）', () =
     for (let i = 0; i < 20; i++) expect((await call('/api/haruka/creatives', { xff: '203.0.113.10' })).status).toBe(200);
   });
 });
+
+describe('失敗だけ数える制限（名刺アプリからの受け取り口・ADR 064）', () => {
+  const fakeRes = () => ({ headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } });
+  const reqOf = (ip) => ({ ip, method: 'POST', baseUrl: '/intake/meishi', path: '/v1' });
+  /** 入口を通れたか（通れたら true、429 なら false） */
+  const passes = (limiter, ip) => {
+    let passed = false;
+    const res = fakeRes();
+    limiter.guard(reqOf(ip), res, () => { passed = true; });
+    return passed ? true : res;
+  };
+
+  let warn;
+  beforeEach(() => { warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => warn.mockRestore());
+
+  test('失敗を数えなければ、何通通しても止めない（同時に届いても同じ）', () => {
+    const limiter = rl.createFailureLimiter({ name: 't', windowMs: 60000, limit: 3 });
+    for (let i = 0; i < 500; i++) expect(passes(limiter, '203.0.113.7')).toBe(true);
+    expect(limiter.size()).toBe(0);
+  });
+
+  test('失敗が上限に達した接続元だけ、窓が明けるまで 429。明けたらまた通る', () => {
+    let t = 1_000_000;
+    const limiter = rl.createFailureLimiter({ name: 't', windowMs: 60000, limit: 3, now: () => t });
+    for (let i = 0; i < 2; i++) limiter.fail(reqOf('203.0.113.7'));
+    expect(passes(limiter, '203.0.113.7')).toBe(true);
+    limiter.fail(reqOf('203.0.113.7'));
+    t += 20000;
+    const res = passes(limiter, '203.0.113.7');
+    expect(res.code).toBe(429);
+    expect(res.body).toMatchObject({ code: 'rate_limited', retry_after_sec: 40 });
+    expect(res.headers['Retry-After']).toBe('40');
+    // ほかの接続元は止めない
+    expect(passes(limiter, '203.0.113.8')).toBe(true);
+    t += 40000;
+    expect(passes(limiter, '203.0.113.7')).toBe(true);
+    expect(limiter.size()).toBe(0);
+  });
+
+  test('窓は、最初の失敗から数える（失敗が続いても延びない）', () => {
+    let t = 0;
+    const limiter = rl.createFailureLimiter({ name: 't', windowMs: 60000, limit: 2, now: () => t });
+    limiter.fail(reqOf('203.0.113.7'));
+    t = 59000;
+    limiter.fail(reqOf('203.0.113.7'));
+    expect(passes(limiter, '203.0.113.7').code).toBe(429);
+    t = 60000;
+    expect(passes(limiter, '203.0.113.7')).toBe(true);
+  });
+
+  test('接続元を判定できないときは、数えずに通す（全員を 1 つにまとめて止めない）', () => {
+    const limiter = rl.createFailureLimiter({ name: 't', windowMs: 60000, limit: 1 });
+    for (let i = 0; i < 5; i++) limiter.fail(reqOf(''));
+    expect(passes(limiter, '')).toBe(true);
+    expect(limiter.size()).toBe(0);
+  });
+
+  test('覚えておく接続元の数には上限がある（メモリを食いつぶさない）', () => {
+    let t = 0;
+    const limiter = rl.createFailureLimiter({ name: 't', windowMs: 60000, limit: 1, maxKeys: 3, now: () => t });
+    for (let i = 1; i <= 3; i++) limiter.fail(reqOf(`203.0.113.${i}`));
+    expect(limiter.size()).toBe(3);
+    // 窓が明けたものから忘れる
+    t = 61000;
+    limiter.fail(reqOf('203.0.113.4'));
+    expect(limiter.size()).toBe(1);
+    // 明けていなくても、上限を超えたら古い順に忘れる
+    for (let i = 5; i <= 9; i++) limiter.fail(reqOf(`203.0.113.${i}`));
+    expect(limiter.size()).toBe(3);
+    expect(passes(limiter, '203.0.113.9').code).toBe(429);
+    expect(passes(limiter, '203.0.113.4')).toBe(true);
+  });
+});

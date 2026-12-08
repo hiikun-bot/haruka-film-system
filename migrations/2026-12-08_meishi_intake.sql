@@ -13,6 +13,7 @@
 --                         名刺アプリで消された人は、行を残して中身を空にし deleted_at を入れる
 --                         （行ごと消すと、遅れて届いた古い知らせでその人がよみがえるため）。
 --   meishi_card_images  … 名刺の画像（data URL）。重いので人の表と分ける。一覧の取得には載せない。
+--                         source_image_id は名刺アプリの画像の番号。撮り直すと番号が変わるので、前の画像と見分けられる。
 --   meishi_intake_log   … 受け取った知らせの記録（1 通ごとの番号 delivery_id）。同じ知らせの二重受け取りを見分ける。
 --                         人の名前や連絡先は入れない（番号と結果だけ）。
 --
@@ -58,7 +59,7 @@ CREATE TABLE IF NOT EXISTS meishi_card_images (
   image_data      TEXT        NOT NULL,
   width           INTEGER,
   height          INTEGER,
-  source_image_id UUID,
+  source_image_id UUID        NOT NULL,
   received_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (card_id, seq)
 );

@@ -24,9 +24,13 @@
  *   - Google 再認証: 同じユーザーで 15 分に 30 回。振込依頼の直前に 1 回押すだけ。
  *   - 振込操作: 同じユーザーで 1 分に 60 回。使うのは最高管理者だけで、画面の操作（接続状態の取得・
  *     事前照会・依頼・履歴・状態取得）を全部続けても 1 分に 10 回前後。自動の定期取得は無い。
- *   - 名刺アプリからの受け取り口: 同じ IP から 1 分に 60 回（失敗した呼び出しだけ数える）。相手は人ではなく
- *     名刺アプリで、正しい署名つきの知らせは何通続いても数えない。数えるのは署名が合わない・形が違うなどの
- *     失敗だけなので、合言葉の当て推量や関係のない呼び出しだけが止まる（ADR 064）。
+ *   - 名刺アプリからの受け取り口: 同じ IP から 1 分に 60 回（署名を通る前の失敗だけ数える）。相手は人ではなく
+ *     名刺アプリで、正しい署名つきの知らせは、何通続いても・同時に何通届いても・中身の不備で断っても数えない。
+ *     数えるのは「署名が合わない・署名のヘッダーが無い・時刻が古い・本文が読めない・住所が違う」だけなので、
+ *     合言葉の当て推量や関係のない呼び出しだけが止まる（ADR 064）。
+ *     ここだけ express-rate-limit を使わず、自前の createFailureLimiter を使う。express-rate-limit の
+ *     skipSuccessfulRequests は「受け付けたときに +1、うまくいったら −1」なので、正しい知らせが同時に
+ *     たくさん届くと、返事を返すまでの間だけ上限を超えて、正しい知らせまで止めてしまうため。
  *
  * IP の取り方: req.ip。本番（app.harukafilm.com）は CNAME で Railway に直結しており（間に CDN・
  *   プロキシ無し）、server.js の app.set('trust proxy', 1) により Railway のエッジが X-Forwarded-For の
@@ -206,9 +210,65 @@ function createBankRateLimit({ onLimit, ...opts } = {}) {
   return createRateLimiter({ name: 'bank-transfer', ...LIMITS.bank, keyBy: 'user', skip: isBankCallback, onLimit, ...opts });
 }
 
-/** routes/meishi-intake.js 用（名刺アプリからの受け取り口。IP ごと・うまくいった受け取りは数えない） */
+/**
+ * 「失敗したと分かったときにだけ数える」制限（IP ごと・プロセス内メモリ）。
+ *   guard … 入口に置く。その IP の失敗が上限に達していたら 429（窓が明けるまで）
+ *   fail  … 失敗したと分かった所で呼ぶ（+1）。呼ばなければ、何通受け付けても数えない
+ * @param {object} o
+ * @param {string} o.name      ログに出す名前
+ * @param {number} o.windowMs
+ * @param {number} o.limit
+ * @param {number} [o.maxKeys=5000]  覚えておく IP の数の上限（超えたら古い順に忘れる。メモリを食いつぶさない）
+ * @param {() => number} [o.now]     テスト用の時計
+ */
+function createFailureLimiter({ name, windowMs, limit, maxKeys = 5000, now = Date.now }) {
+  const hits = new Map(); // 鍵 → { count, resetAt }
+
+  const liveEntry = (key, t) => {
+    const e = hits.get(key);
+    if (e && e.resetAt > t) return e;
+    if (e) hits.delete(key);
+    return null;
+  };
+
+  function guard(req, res, next) {
+    const key = ipKey(req);
+    if (!key) {
+      // 全員を 1 つの鍵にまとめると無関係な相手まで止まるので、数えずに通す
+      console.warn(`[rate-limit] ${name}: 接続元を判定できないため制限をスキップ: ${req.method} ${req.baseUrl || ''}${req.path}`);
+      return next();
+    }
+    const t = now();
+    const e = liveEntry(key, t);
+    if (!e || e.count < limit) return next();
+    const sec = Math.max(1, Math.ceil((e.resetAt - t) / 1000));
+    res.setHeader('Retry-After', String(sec));
+    return res.status(429).json({ error: RATE_LIMIT_MESSAGE, code: RATE_LIMIT_CODE, retry_after_sec: sec });
+  }
+
+  function fail(req) {
+    const key = ipKey(req);
+    if (!key) return;
+    const t = now();
+    let e = liveEntry(key, t);
+    if (!e) {
+      if (hits.size >= maxKeys) {
+        for (const [k, v] of hits) if (v.resetAt <= t) hits.delete(k);
+        while (hits.size >= maxKeys) hits.delete(hits.keys().next().value);
+      }
+      e = { count: 0, resetAt: t + windowMs };
+      hits.set(key, e);
+    }
+    e.count += 1;
+    if (e.count === limit) console.warn(`[rate-limit] ${name} exceeded: ${req.method} ${req.baseUrl || ''}${req.path}`);
+  }
+
+  return { guard, fail, reset: () => hits.clear(), size: () => hits.size };
+}
+
+/** routes/meishi-intake.js 用（名刺アプリからの受け取り口。IP ごと・署名を通る前の失敗だけ数える） */
 function createMeishiIntakeRateLimit(opts = {}) {
-  return createRateLimiter({ name: 'meishi-intake', ...LIMITS.meishiIntake, skipSuccessfulRequests: true, ...opts });
+  return createFailureLimiter({ name: 'meishi-intake', ...LIMITS.meishiIntake, ...opts });
 }
 
 module.exports = {
@@ -219,6 +279,7 @@ module.exports = {
   userKey,
   jsonLimitHandler,
   createRateLimiter,
+  createFailureLimiter,
   createLoginRateLimit,
   createRegisterRateLimit,
   createReauthPasswordRateLimit,

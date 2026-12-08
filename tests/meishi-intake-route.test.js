@@ -4,7 +4,7 @@
 
 const mockDb = { meishi_people: [], meishi_card_images: [], meishi_intake_log: [] };
 const mockKeys = { meishi_people: ['id'], meishi_card_images: ['card_id', 'seq'], meishi_intake_log: ['delivery_id'] };
-const mockState = { missing: false, failOn: null };
+const mockState = { missing: false, failOn: null, hook: null };
 
 // supabase-js の問い合わせのうち、このルートが使う分だけをまねる（主キーの重なりは 23505 で返す）
 function mockQuery(table) {
@@ -19,11 +19,20 @@ function mockQuery(table) {
     neq(c, v) { st.filters.push((r) => r[c] !== v); return q; },
     in(c, vs) { st.filters.push((r) => vs.includes(r[c])); return q; },
     lte(c, v) { st.filters.push((r) => new Date(r[c]).getTime() <= new Date(v).getTime()); return q; },
+    lt(c, v) { st.filters.push((r) => new Date(r[c]).getTime() < new Date(v).getTime()); return q; },
+    is(c, v) { st.filters.push((r) => (r[c] ?? null) === v); return q; },
+    not(c, op, v) {
+      if (op !== 'is') throw new Error(`偽 DB は not(${op}) を知りません`);
+      st.filters.push((r) => (r[c] ?? null) !== v);
+      return q;
+    },
     limit(n) { st.limit = n; return q; },
     maybeSingle() { st.single = true; return q; },
     then(resolve, reject) { return Promise.resolve().then(run).then(resolve, reject); },
   };
   function run() {
+    // 「ちょうどこの瞬間に、別の知らせが届いた」をまねるための差し込み口
+    if (mockState.hook) mockState.hook(table, st.op);
     if (mockState.missing) return { data: null, error: { code: 'PGRST205', message: `Could not find the table 'public.${table}' in the schema cache` } };
     if (mockState.failOn === table) return { data: null, error: { code: 'XX000', message: 'boom' } };
     const rows = mockDb[table];
@@ -46,7 +55,7 @@ function mockQuery(table) {
       out = [st.payload];
     } else {
       out = hit();
-      mockDb[table] = rows.filter((r) => !out.includes(r));
+      mockDb[table] = mockDb[table].filter((r) => !out.includes(r));
     }
     if (st.limit) out = out.slice(0, st.limit);
     out = out.map((r) => ({ ...r }));
@@ -77,7 +86,7 @@ const person = (over = {}) => ({
   name: '見本 太郎',
   kana: 'みほん たろう',
   contacts: [{ kind: 'email', value: 'taro@example.co.jp' }],
-  cards: [{ id: id(21), company: '見本株式会社', title: '部長', captured_at: minutesAgo(60), images: [{ seq: 1 }, { seq: 2 }] }],
+  cards: [{ id: id(21), company: '見本株式会社', title: '部長', captured_at: minutesAgo(60), images: [{ id: id(41), seq: 1 }, { id: id(42), seq: 2 }] }],
   encounters: [{ met_on: '2026-12-01', event: { name: '見本の交流会' } }],
   ...over,
 });
@@ -91,12 +100,13 @@ const startApp = async (router) => {
   return { server, base: `http://127.0.0.1:${server.address().port}` };
 };
 
-let server; let base;
+let server; let base; let mainRouter;
 
 beforeAll(async () => {
   process.env.MEISHI_INTAKE_SECRET = SECRET;
   delete process.env.MEISHI_INTAKE_OWNER_IDS;
-  ({ server, base } = await startApp(require('../routes/meishi-intake')));
+  mainRouter = require('../routes/meishi-intake');
+  ({ server, base } = await startApp(mainRouter));
 });
 afterAll(() => server && server.close());
 beforeEach(() => {
@@ -105,6 +115,8 @@ beforeEach(() => {
   mockDb.meishi_intake_log = [];
   mockState.missing = false;
   mockState.failOn = null;
+  mockState.hook = null;
+  mainRouter.resetFailureCount();
 });
 
 /** 署名つきで送る。opts で「わざと壊した送り方」もできる */
@@ -126,6 +138,16 @@ async function post(body, { secret = SECRET, timestamp = String(Math.floor(Date.
 const send = (kind, extra = {}, opts) => post({ delivery_id: nextDelivery(), kind, sent_at: new Date().toISOString(), ...extra }, opts);
 const personRow = (pid = id(1)) => mockDb.meishi_people.find((r) => r.id === pid);
 const imageKeys = () => mockDb.meishi_card_images.map((r) => `${r.person_id}/${r.card_id}:${r.seq}`).sort();
+const imageIds = () => mockDb.meishi_card_images.map((r) => r.source_image_id).sort();
+/** 偽 DB の決まった操作の直前に、1 回だけ割り込む */
+const interruptOnce = (table, op, fn) => {
+  let done = false;
+  mockState.hook = (t, o) => {
+    if (done || t !== table || o !== op) return;
+    done = true;
+    fn();
+  };
+};
 
 describe('本物の名刺アプリからの知らせだけ受け取る', () => {
   test('合言葉が置かれていないあいだは休眠（404）', async () => {
@@ -168,12 +190,30 @@ describe('本物の名刺アプリからの知らせだけ受け取る', () => {
     expect(r).toMatchObject({ status: 413, body: { ok: false, code: 'too_large' } });
   });
 
+  test('圧縮された本文は受け取らない（署名は、届いたそのままのバイト列で確かめる）', async () => {
+    const raw = JSON.stringify({ delivery_id: nextDelivery(), kind: 'ping' });
+    const gz = require('zlib').gzipSync(raw);
+    // 圧縮したバイト列に署名しても、開いた中身に署名しても、受け取らない
+    for (const signed of [gz, raw]) {
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const res = await fetch(`${base}/intake/meishi/v1`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-encoding': 'gzip', 'x-meishi-timestamp': timestamp, 'x-meishi-signature': M.sign({ secret: SECRET, timestamp, rawBody: signed }) },
+        body: gz,
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ ok: false, code: 'bad_request' });
+    }
+  });
+
   test('形がおかしい知らせは 400（何も入らない）', async () => {
     expect(await post('not json')).toMatchObject({ status: 400, body: { code: 'invalid_json' } });
     expect(await post({ kind: 'ping' })).toMatchObject({ status: 400, body: { code: 'invalid_delivery_id' } });
     expect(await send('person.rename')).toMatchObject({ status: 400, body: { code: 'unknown_kind' } });
     expect(await send('person.upsert', { person: person({ id: 'x' }) })).toMatchObject({ status: 400, body: { code: 'invalid_person' } });
     expect(await send('person.upsert', { person: person({ updated_at: new Date(Date.now() + 3600 * 1000).toISOString() }) })).toMatchObject({ status: 400, body: { code: 'updated_at_in_future' } });
+    expect(await send('person.upsert', { person: person({ updated_at: minutesAgo(30).replace('Z', '') }) })).toMatchObject({ status: 400, body: { code: 'invalid_updated_at' } });
+    expect(await send('person.upsert', { person: person({ cards: [{ id: id(21), images: [{ seq: 1 }] }] }) })).toMatchObject({ status: 400, body: { code: 'invalid_card_image' } });
     expect(mockDb.meishi_people).toHaveLength(0);
     expect(mockDb.meishi_intake_log).toHaveLength(0);
   });
@@ -184,7 +224,7 @@ describe('人を受け取る', () => {
     const r = await send('person.upsert', { person: person() });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ ok: true, result: 'applied' });
-    expect(r.body.missing_images).toEqual([{ card_id: id(21), seq: 1 }, { card_id: id(21), seq: 2 }]);
+    expect(r.body.missing_images).toEqual([{ card_id: id(21), seq: 1, image_id: id(41) }, { card_id: id(21), seq: 2, image_id: id(42) }]);
     expect(personRow()).toMatchObject({
       id: id(1), source_owner_id: OWNER, name: '見本 太郎', name_kana: 'みほん たろう', company: '見本株式会社', job_title: '部長',
       primary_email: 'taro@example.co.jp', last_met_on: '2026-12-01', last_event_name: '見本の交流会', card_count: 1, deleted_at: null,
@@ -216,6 +256,18 @@ describe('人を受け取る', () => {
     expect(mockDb.meishi_intake_log.map((l) => l.result)).toEqual(['applied', 'applied', 'stale']);
   });
 
+  test('DB が受け付けない文字（文字の片割れ・NUL）が混ざっていても、取り除いて受け取る', async () => {
+    const raw = JSON.stringify({ delivery_id: nextDelivery(), kind: 'person.upsert', person: person({ name: 'NAME_HERE', extra: { note: 'EXTRA_HERE' } }) })
+      .replace('NAME_HERE', '見本\\ud83d 太郎').replace('EXTRA_HERE', 'a\\u0000b\\udc00');
+    const r = await post(raw);
+    expect(r).toMatchObject({ status: 200, body: { ok: true, result: 'applied' } });
+    const stored = JSON.stringify(personRow());
+    expect(stored).not.toContain('\\u0000');
+    expect(personRow().name.isWellFormed()).toBe(true);
+    expect(personRow().payload.extra.note.isWellFormed()).toBe(true);
+    expect(personRow().payload.extra.note).toBe('ab\uFFFD');
+  });
+
   test('受け取ってよい利用者を絞っているとき、ほかの利用者の分は 403', async () => {
     process.env.MEISHI_INTAKE_OWNER_IDS = id(8);
     try {
@@ -230,7 +282,8 @@ describe('人を受け取る', () => {
 });
 
 describe('名刺の画像を受け取る', () => {
-  const image = (over = {}) => ({ person_id: id(1), card_id: id(21), seq: 1, width: 1000, height: 600, data_url: PNG_URL, ...over });
+  const image = (over = {}) => ({ person_id: id(1), card_id: id(21), seq: 1, image_id: id(41), width: 1000, height: 600, data_url: PNG_URL, ...over });
+  const image2 = (over = {}) => image({ seq: 2, image_id: id(42), ...over });
 
   test('その人が先に届いていなければ 409', async () => {
     expect(await send('card_image.upsert', { image: image() })).toMatchObject({ status: 409, body: { code: 'person_not_found' } });
@@ -249,10 +302,71 @@ describe('名刺の画像を受け取る', () => {
     expect(mockDb.meishi_card_images).toHaveLength(1);
     expect(mockDb.meishi_card_images[0].image_data.startsWith('data:image/png;base64,')).toBe(true);
     const again = await send('person.upsert', { person: person({ updated_at: minutesAgo(5) }) });
-    expect(again.body.missing_images).toEqual([{ card_id: id(21), seq: 2 }]);
+    expect(again.body.missing_images).toEqual([{ card_id: id(21), seq: 2, image_id: id(42) }]);
     await send('card_image.upsert', { image: image({ width: 2000 }) });
     expect(mockDb.meishi_card_images).toHaveLength(1);
     expect(mockDb.meishi_card_images[0].width).toBe(2000);
+  });
+
+  test('画像の番号が無い・内容と違う番号の画像は入らない', async () => {
+    await send('person.upsert', { person: person() });
+    expect(await send('card_image.upsert', { image: image({ image_id: undefined }) })).toMatchObject({ status: 400, body: { code: 'invalid_image' } });
+    expect(await send('card_image.upsert', { image: image({ image_id: id(49) }) })).toMatchObject({ status: 409, body: { code: 'image_not_listed' } });
+    expect(mockDb.meishi_card_images).toHaveLength(0);
+  });
+
+  test('撮り直し（同じ何枚目で、画像の番号が変わった）: 前の画像は消え、新しい画像が「届いていない」に出る。前の画像が遅れて届いても入らない', async () => {
+    await send('person.upsert', { person: person() });
+    await send('card_image.upsert', { image: image() });
+    await send('card_image.upsert', { image: image2() });
+    const retake = person({ updated_at: minutesAgo(5), cards: [{ id: id(21), images: [{ id: id(45), seq: 1 }, { id: id(42), seq: 2 }] }] });
+    const r = await send('person.upsert', { person: retake });
+    expect(r.body.missing_images).toEqual([{ card_id: id(21), seq: 1, image_id: id(45) }]);
+    expect(imageIds()).toEqual([id(42)]);
+    // 撮り直す前の画像が、遅れて届いた
+    expect(await send('card_image.upsert', { image: image() })).toMatchObject({ status: 409, body: { code: 'image_not_listed' } });
+    expect(imageIds()).toEqual([id(42)]);
+    // 新しい画像は入る
+    expect((await send('card_image.upsert', { image: image({ image_id: id(45), width: 3000 }) })).status).toBe(200);
+    expect(imageIds()).toEqual([id(42), id(45)]);
+    expect((await send('person.upsert', { person: { ...retake, updated_at: minutesAgo(4) } })).body.missing_images).toEqual([]);
+  });
+
+  test('画像を書いている間にその人が消されたら、書いた画像を取り消す', async () => {
+    await send('person.upsert', { person: person() });
+    // 画像を書く直前に、「消した」の知らせが先に終わった、というつもり
+    interruptOnce('meishi_card_images', 'upsert', () => {
+      const row = personRow();
+      Object.assign(row, { deleted_at: new Date().toISOString(), payload: {}, name: null, source_updated_at: minutesAgo(1) });
+    });
+    expect(await send('card_image.upsert', { image: image() })).toMatchObject({ status: 409, body: { code: 'person_not_found' } });
+    expect(mockDb.meishi_card_images).toHaveLength(0);
+  });
+
+  test('画像を書いている間に撮り直しの内容が届いたら、書いた（前の）画像を取り消す', async () => {
+    await send('person.upsert', { person: person() });
+    interruptOnce('meishi_card_images', 'upsert', () => {
+      const row = personRow();
+      row.payload = { ...row.payload, cards: [{ id: id(21), images: [{ id: id(45), seq: 1 }] }] };
+      row.source_updated_at = minutesAgo(1);
+    });
+    expect(await send('card_image.upsert', { image: image() })).toMatchObject({ status: 409, body: { code: 'image_not_listed' } });
+    expect(mockDb.meishi_card_images).toHaveLength(0);
+  });
+
+  test('同じ人の知らせが重なって届いても、古いほうの後始末が、新しい内容の画像を消さない', async () => {
+    await send('person.upsert', { person: person({ updated_at: minutesAgo(30), cards: [{ id: id(21), images: [{ id: id(41), seq: 1 }] }] }) });
+    await send('card_image.upsert', { image: image() });
+    // 古い知らせ（1 枚だけ）の後始末が画像の一覧を読む直前に、新しい内容（2 枚）と、その 2 枚目の画像が入った、というつもり
+    interruptOnce('meishi_card_images', 'select', () => {
+      const row = personRow();
+      row.payload = { ...row.payload, cards: [{ id: id(21), images: [{ id: id(41), seq: 1 }, { id: id(42), seq: 2 }] }] };
+      row.source_updated_at = minutesAgo(1);
+      mockDb.meishi_card_images.push({ card_id: id(21), seq: 2, person_id: id(1), source_image_id: id(42), image_data: PNG_URL });
+    });
+    const r = await send('person.upsert', { person: person({ updated_at: minutesAgo(30), cards: [{ id: id(21), images: [{ id: id(41), seq: 1 }] }] }) });
+    expect(r.body).toMatchObject({ ok: true, result: 'applied', missing_images: [] });
+    expect(imageIds()).toEqual([id(41), id(42)]);
   });
 
   test('画像でないものは 400', async () => {
@@ -263,21 +377,52 @@ describe('名刺の画像を受け取る', () => {
 
   test('内容から外れた画像は消える（名刺を消した・撮り直して枚数が減った）', async () => {
     await send('person.upsert', { person: person() });
-    await send('card_image.upsert', { image: image({ seq: 1 }) });
-    await send('card_image.upsert', { image: image({ seq: 2 }) });
+    await send('card_image.upsert', { image: image() });
+    await send('card_image.upsert', { image: image2() });
     expect(imageKeys()).toEqual([`${id(1)}/${id(21)}:1`, `${id(1)}/${id(21)}:2`]);
-    const r = await send('person.upsert', { person: person({ updated_at: minutesAgo(5), cards: [{ id: id(21), company: '見本株式会社', images: [{ seq: 1 }] }] }) });
+    const r = await send('person.upsert', { person: person({ updated_at: minutesAgo(5), cards: [{ id: id(21), company: '見本株式会社', images: [{ id: id(41), seq: 1 }] }] }) });
     expect(r.body.missing_images).toEqual([]);
     expect(imageKeys()).toEqual([`${id(1)}/${id(21)}:1`]);
   });
 
   test('名刺を別の人へ移したら、画像も付いていく。元の人の知らせが後から届いても消えない', async () => {
     await send('person.upsert', { person: person() });
-    await send('card_image.upsert', { image: image({ seq: 1 }) });
-    const moved = await send('person.upsert', { person: person({ id: id(2), name: '見本 花子', updated_at: minutesAgo(5), cards: [{ id: id(21), images: [{ seq: 1 }] }] }) });
+    await send('card_image.upsert', { image: image() });
+    const moved = await send('person.upsert', { person: person({ id: id(2), name: '見本 花子', updated_at: minutesAgo(5), cards: [{ id: id(21), images: [{ id: id(41), seq: 1 }] }] }) });
     expect(moved.body.missing_images).toEqual([]);
     expect(imageKeys()).toEqual([`${id(2)}/${id(21)}:1`]);
     await send('person.upsert', { person: person({ updated_at: minutesAgo(4), cards: [] }) });
+    expect(imageKeys()).toEqual([`${id(2)}/${id(21)}:1`]);
+  });
+
+  test('名刺を移したあと、元の人の古い知らせが送り直されても、画像を取り戻さない', async () => {
+    const old = { delivery_id: nextDelivery(), kind: 'person.upsert', person: person({ updated_at: minutesAgo(30) }) };
+    await post(old);
+    await send('card_image.upsert', { image: image() });
+    await send('card_image.upsert', { image: image2() });
+    const hanako = person({ id: id(2), name: '見本 花子', updated_at: minutesAgo(5) });
+    expect((await send('person.upsert', { person: hanako })).body.missing_images).toEqual([]);
+    expect(imageKeys()).toEqual([`${id(2)}/${id(21)}:1`, `${id(2)}/${id(21)}:2`]);
+    // 元の人の、名刺を移す前の知らせが、もう一度届いた（元の人の新しい知らせは、まだ届いていない）
+    const again = await post(old);
+    expect(again.body).toMatchObject({ ok: true, result: 'applied', missing_images: [] });
+    expect(imageKeys()).toEqual([`${id(2)}/${id(21)}:1`, `${id(2)}/${id(21)}:2`]);
+    // 元の人の名前で画像を送っても、いまの持ち主から取り上げない
+    expect(await send('card_image.upsert', { image: image() })).toMatchObject({ status: 409, body: { code: 'image_owned_by_other' } });
+    expect(imageKeys()).toEqual([`${id(2)}/${id(21)}:1`, `${id(2)}/${id(21)}:2`]);
+    // 元の人の新しい知らせ（名刺が無くなった）が届いても、移した先の画像はそのまま
+    await send('person.upsert', { person: person({ updated_at: minutesAgo(4), cards: [] }) });
+    expect(imageKeys()).toEqual([`${id(2)}/${id(21)}:1`, `${id(2)}/${id(21)}:2`]);
+  });
+
+  test('元の持ち主が消されていれば、名刺を受け取った人へ画像を送れる', async () => {
+    await send('person.upsert', { person: person({ updated_at: minutesAgo(30) }) });
+    await send('person.upsert', { person: person({ id: id(2), name: '見本 花子', updated_at: minutesAgo(20) }) });
+    // 花子さんの内容が古い時刻でも、元の持ち主が消されていれば、その名刺は花子さんのもの
+    await send('card_image.upsert', { image: image() });
+    await send('person.delete', { person: { id: id(1), owner_id: OWNER, updated_at: minutesAgo(10) } });
+    expect(mockDb.meishi_card_images).toHaveLength(0);
+    expect((await send('card_image.upsert', { image: image({ person_id: id(2) }) })).status).toBe(200);
     expect(imageKeys()).toEqual([`${id(2)}/${id(21)}:1`]);
   });
 });
@@ -287,7 +432,7 @@ describe('名刺アプリで人が消された', () => {
 
   test('中身と画像を消して、番号だけ残す', async () => {
     await send('person.upsert', { person: person() });
-    await send('card_image.upsert', { image: { person_id: id(1), card_id: id(21), seq: 1, data_url: PNG_URL } });
+    await send('card_image.upsert', { image: { person_id: id(1), card_id: id(21), seq: 1, image_id: id(41), data_url: PNG_URL } });
     const r = await send('person.delete', { person: del() });
     expect(r).toMatchObject({ status: 200, body: { ok: true, result: 'applied' } });
     const row = personRow();
@@ -303,7 +448,28 @@ describe('名刺アプリで人が消された', () => {
     expect((await send('person.upsert', { person: person({ updated_at: minutesAgo(20) }) })).body.result).toBe('stale');
     expect(personRow().deleted_at).toBeTruthy();
     expect(personRow().name).toBeNull();
-    expect(await send('card_image.upsert', { image: { person_id: id(1), card_id: id(21), seq: 1, data_url: PNG_URL } })).toMatchObject({ status: 409, body: { code: 'person_not_found' } });
+    expect(await send('card_image.upsert', { image: { person_id: id(1), card_id: id(21), seq: 1, image_id: id(41), data_url: PNG_URL } })).toMatchObject({ status: 409, body: { code: 'person_not_found' } });
+  });
+
+  test('「消した」と同じ時刻の内容の知らせ（送り直し）では、よみがえらない', async () => {
+    const same = minutesAgo(5);
+    const upsert = { delivery_id: nextDelivery(), kind: 'person.upsert', person: person({ updated_at: same }) };
+    expect((await post(upsert)).body.result).toBe('applied');
+    expect((await send('person.delete', { person: del({ updated_at: same }) })).body.result).toBe('applied');
+    expect((await post(upsert)).body.result).toBe('stale');
+    expect(personRow()).toMatchObject({ name: null, payload: {} });
+    expect(personRow().deleted_at).toBeTruthy();
+  });
+
+  test('「消した」が 2 回届いても、結果は同じ（消えたまま・画像も残らない）', async () => {
+    await send('person.upsert', { person: person({ updated_at: minutesAgo(30) }) });
+    const body = { delivery_id: nextDelivery(), kind: 'person.delete', person: del() };
+    expect((await post(body)).body.result).toBe('applied');
+    // 1 回目のあとに、画像だけが残ってしまった、というつもり（途中で失敗して送り直したとき）
+    mockDb.meishi_card_images.push({ card_id: id(21), seq: 1, person_id: id(1), source_image_id: id(41), image_data: PNG_URL });
+    expect((await post(body)).body.result).toBe('applied');
+    expect(mockDb.meishi_card_images).toHaveLength(0);
+    expect(personRow().deleted_at).toBeTruthy();
   });
 
   test('まだ届いていない人の「消した」も覚えておく（あとから古い知らせが来ても入れない）', async () => {
@@ -359,23 +525,64 @@ describe('うまく受け取れないとき', () => {
   });
 });
 
-describe('回数制限', () => {
-  let s2; let base2;
+describe('回数制限（署名を通る前の失敗だけ数える）', () => {
+  let s2; let base2; let router2;
   beforeAll(async () => {
-    let router;
-    jest.isolateModules(() => { router = require('../routes/meishi-intake'); });
-    ({ server: s2, base: base2 } = await startApp(router));
+    jest.isolateModules(() => { router2 = require('../routes/meishi-intake'); });
+    ({ server: s2, base: base2 } = await startApp(router2));
   });
   afterAll(() => s2 && s2.close());
+  beforeEach(() => router2.resetFailureCount());
 
-  test('うまくいった受け取りは何通続いても止めない。失敗が 60 回続いたら 429', async () => {
+  const bad = () => send('ping', {}, { to: base2, secret: `${SECRET}x` });
+  const quiet = async (fn) => {
     const spy = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      for (let i = 0; i < 70; i++) expect((await send('ping', {}, { to: base2 })).status).toBe(200);
-      for (let i = 0; i < 60; i++) expect((await send('ping', {}, { to: base2, secret: `${SECRET}x` })).status).toBe(401);
-      expect(await send('ping', {}, { to: base2, secret: `${SECRET}x` })).toMatchObject({ status: 429, body: { code: 'rate_limited' } });
-    } finally {
-      spy.mockRestore();
+    try { await fn(); } finally { spy.mockRestore(); }
+  };
+
+  test('正しい知らせは、上限（60）より多く同時に届いても全部通る', async () => {
+    // 同時 90 通を 2 回（テスト用の手元のサーバーが一度に受けられる接続の数に収める）
+    for (let wave = 0; wave < 2; wave++) {
+      const results = await Promise.all(Array.from({ length: 90 }, () => send('ping', {}, { to: base2 })));
+      expect(results.filter((r) => r.status === 200)).toHaveLength(90);
     }
+  });
+
+  test('正しい署名つきの知らせは、中身の不備で断っても数えない', async () => {
+    process.env.MEISHI_INTAKE_OWNER_IDS = id(8);
+    try {
+      for (let i = 0; i < 25; i++) {
+        expect((await send('person.upsert', { person: person({ id: 'x' }) }, { to: base2 })).status).toBe(400);
+        expect((await send('person.upsert', { person: person() }, { to: base2 })).status).toBe(403);
+        expect((await send('card_image.upsert', { image: { person_id: id(1), card_id: id(21), seq: 1, image_id: id(41), data_url: PNG_URL } }, { to: base2 })).status).toBe(409);
+      }
+    } finally {
+      delete process.env.MEISHI_INTAKE_OWNER_IDS;
+    }
+    expect((await send('ping', {}, { to: base2 })).status).toBe(200);
+  });
+
+  test('署名が合わない呼び出しが 60 回続いたら 429。窓が明けるまで、その接続元は止まる', async () => {
+    await quiet(async () => {
+      for (let i = 0; i < 60; i++) expect((await bad()).status).toBe(401);
+      const blocked = await bad();
+      expect(blocked).toMatchObject({ status: 429, body: { code: 'rate_limited' } });
+      expect(blocked.body.retry_after_sec).toBeGreaterThanOrEqual(1);
+      expect(blocked.body.retry_after_sec).toBeLessThanOrEqual(60);
+      expect((await send('ping', {}, { to: base2 })).status).toBe(429);
+    });
+  });
+
+  test('署名のヘッダーが無い・住所が違う・本文が大きすぎる呼び出しも数える', async () => {
+    await quiet(async () => {
+      const big = { delivery_id: nextDelivery(), kind: 'ping', pad: 'x'.repeat(3.2 * 1024 * 1024) };
+      for (let i = 0; i < 15; i++) {
+        expect((await post({}, { to: base2, signature: '' })).status).toBe(401);
+        expect((await post({}, { to: base2, path: '/intake/meishi/v2' })).status).toBe(404);
+        expect((await post({}, { to: base2, method: 'GET' })).status).toBe(404);
+        expect((await post(big, { to: base2 })).status).toBe(413);
+      }
+      expect((await send('ping', {}, { to: base2 })).status).toBe(429);
+    });
   });
 });

@@ -114,14 +114,33 @@ function isOwnerAllowed(allowlist, ownerId) {
 
 const fail = (code, error) => ({ ok: false, code, error });
 
-/** 文字をそろえる。制御文字を取り、前後の空白を取り、長すぎれば切る。空なら null */
+// 片割れの文字（絵文字や「𠮷」の半分だけ）。DB（PostgreSQL）が受け付けないので、置き換える
+const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const wellFormed = (s) => (typeof s.toWellFormed === 'function' ? s.toWellFormed() : s.replace(LONE_SURROGATE_RE, '�'));
+// リンクにしたとき危ない書き出し（表示の段でも確かめるが、ここでも入れない）
+const UNSAFE_SCHEME_RE = /^\s*(javascript|data|vbscript|file|blob)\s*:/i;
+
+/** 文字をそろえる。制御文字と片割れの文字を取り、前後の空白を取り、長すぎれば文字の境目で切る。空なら null */
 function text(v, max) {
   if (v === null || v === undefined) return null;
   if (typeof v !== 'string' && typeof v !== 'number') return null;
   // eslint-disable-next-line no-control-regex
-  const s = String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+  const s = wellFormed(String(v)).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
   if (!s) return null;
-  return s.length > max ? s.slice(0, max) : s;
+  if (s.length <= max) return s;
+  // 文字の境目で切る（絵文字などを真ん中で割らない）
+  let out = '';
+  for (const ch of s) {
+    if (out.length + ch.length > max) break;
+    out += ch;
+  }
+  return out.trim() || null;
+}
+
+/** 住所（URL）や ID として使う文字。危ない書き出し（javascript: など）は入れない */
+function linkText(v, max) {
+  const s = text(v, max);
+  return s && !UNSAFE_SCHEME_RE.test(s) ? s : null;
 }
 
 const uuid = (v) => (typeof v === 'string' && UUID_RE.test(v) ? v.toLowerCase() : null);
@@ -132,8 +151,11 @@ function isoDate(v) {
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? null : v;
 }
 
+// 時刻は、必ず時差つき（Z か +09:00 など）。時差の無い時刻は、サーバーの置き場所で読み方が変わるので受け取らない
+const ISO_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
+
 function isoTime(v) {
-  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) return null;
+  if (typeof v !== 'string' || !ISO_TIME_RE.test(v)) return null;
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
@@ -142,11 +164,29 @@ const intOrNull = (v, min, max) => (Number.isInteger(v) && v >= min && v <= max 
 
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** 決まっていない追加の項目（extra）。小さな JSON だけ、中身は見ずにそのまま持つ */
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const EXTRA_MAX_DEPTH = 8;
+
+/** JSON の値を、DB に入れられる形にそろえる（片割れの文字・NUL・危ない名前の項目を取る） */
+function cleanJson(v, depth = 0) {
+  if (v === null || typeof v === 'boolean') return v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string') return wellFormed(v).replace(/\u0000/g, '');
+  if (typeof v !== 'object' || depth >= EXTRA_MAX_DEPTH) return null;
+  if (Array.isArray(v)) return v.map((x) => cleanJson(x, depth + 1));
+  const out = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (UNSAFE_KEYS.has(k) || k.includes('\u0000') || wellFormed(k) !== k) continue;
+    out[k] = cleanJson(val, depth + 1);
+  }
+  return out;
+}
+
+/** 決まっていない追加の項目（extra）。小さな JSON だけ、中身の意味は見ずに持つ */
 function extraOf(v) {
   if (!isPlainObject(v)) return null;
   let json;
-  try { json = JSON.stringify(v); } catch (e) { return null; }
+  try { json = JSON.stringify(cleanJson(v)); } catch (e) { return null; }
   return Buffer.byteLength(json, 'utf8') <= LIMITS.extraBytes ? JSON.parse(json) : null;
 }
 
@@ -189,7 +229,7 @@ function parseEnvelope(rawBody) {
 
 function sanitizeContact(c) {
   if (!isPlainObject(c)) return null;
-  const value = text(c.value, 500);
+  const value = linkText(c.value, 500);
   if (!value) return null;
   return {
     id: uuid(c.id),
@@ -213,9 +253,12 @@ function sanitizeCard(c) {
     const seq = isPlainObject(im) ? intOrNull(im.seq, 1, LIMITS.imageSeqMax) : null;
     if (!seq) return fail('invalid_card_image', 'cards[].images[].seq は 1〜20 の整数です');
     if (imgs.some((x) => x.seq === seq)) return fail('invalid_card_image', 'cards[].images[].seq が重なっています');
-    imgs.push({ id: uuid(im.id), seq, width: intOrNull(im.width, 1, 20000), height: intOrNull(im.height, 1, 20000) });
+    // 画像の番号は必須。撮り直し・差し替えを、この番号が変わったことで見分ける
+    const imageId = uuid(im.id);
+    if (!imageId) return fail('invalid_card_image', 'cards[].images[].id が UUID ではありません');
+    imgs.push({ id: imageId, seq, width: intOrNull(im.width, 1, 20000), height: intOrNull(im.height, 1, 20000) });
   }
-  const web = isPlainObject(c.website) ? { url: text(c.website.url, 500), fact: text(c.website.fact, 1000) } : null;
+  const web = isPlainObject(c.website) ? { url: linkText(c.website.url, 500), fact: text(c.website.fact, 1000) } : null;
   return {
     ok: true,
     card: {
@@ -281,6 +324,9 @@ function sanitizePerson(input, { nowMs = Date.now() } = {}) {
     if (cardDocs.some((x) => x.id === r.card.id)) return fail('invalid_card', 'cards[].id が重なっています');
     cardDocs.push(r.card);
   }
+  // 画像の番号は、その人の中で 1 つずつ（同じ番号が 2 か所にあると、どちらの画像か決められない）
+  const imageIds = cardDocs.flatMap((c) => c.images.map((im) => im.id));
+  if (new Set(imageIds).size !== imageIds.length) return fail('invalid_card_image', 'cards[].images[].id が重なっています');
   const encounterDocs = [];
   for (const e of encounters.list) {
     const r = sanitizeEncounter(e);
@@ -339,17 +385,23 @@ function buildPersonRow(doc, { nowIso = new Date().toISOString() } = {}) {
   };
 }
 
-/** この人について、doc に載っている画像の鍵（card_id:seq）。載っていない画像は消す */
-function imageKeysOf(doc) {
-  const keys = new Set();
-  for (const c of doc.cards) for (const im of c.images) keys.add(`${c.id}:${im.seq}`);
-  return keys;
+/**
+ * 保存してある内容（payload）に載っている画像の一覧。鍵は「名刺の番号:何枚目」、値は画像の番号。
+ * 同じ「何枚目」でも、画像の番号が違えば別の画像（撮り直し・差し替え）として扱う。
+ */
+function imageMapOf(payload) {
+  const map = new Map();
+  const cards = payload && Array.isArray(payload.cards) ? payload.cards : [];
+  for (const c of cards) {
+    if (!c || !Array.isArray(c.images)) continue;
+    for (const im of c.images) if (im && im.id) map.set(`${c.id}:${im.seq}`, im.id);
+  }
+  return map;
 }
 
-/** 保存してある内容（payload）に、その名刺のその画像が載っているか */
-function listsImage(payload, cardId, seq) {
-  const cards = payload && Array.isArray(payload.cards) ? payload.cards : [];
-  return cards.some((c) => c && c.id === cardId && Array.isArray(c.images) && c.images.some((im) => im && im.seq === seq));
+/** 保存してある内容（payload）に、その名刺の・その何枚目に・その番号の画像が載っているか */
+function listsImage(payload, cardId, seq, imageId) {
+  return !!imageId && imageMapOf(payload).get(`${cardId}:${seq}`) === imageId;
 }
 
 // ----- 人を消す（person.delete） -----
@@ -400,6 +452,8 @@ function sanitizeCardImage(input) {
   if (!personId || !cardId) return fail('invalid_image', 'image.person_id / image.card_id が UUID ではありません');
   const seq = intOrNull(input.seq, 1, LIMITS.imageSeqMax);
   if (!seq) return fail('invalid_image', 'image.seq は 1〜20 の整数です');
+  const imageId = uuid(input.image_id);
+  if (!imageId) return fail('invalid_image', 'image.image_id が UUID ではありません');
   // 種類は申告ではなく中身の先頭で決める。GIF は名刺の画像には使わないので断る
   const parsed = SAFE_IMAGE.parseImageDataUrl(input.data_url, { maxBytes: LIMITS.imageBytes });
   if (!parsed || parsed.mime === 'image/gif') return fail('invalid_image', '画像が読めないか、大きすぎます（JPEG・PNG・WebP、2MB まで）');
@@ -409,7 +463,7 @@ function sanitizeCardImage(input) {
       person_id: personId,
       card_id: cardId,
       seq,
-      source_image_id: uuid(input.image_id),
+      source_image_id: imageId,
       width: intOrNull(input.width, 1, 20000),
       height: intOrNull(input.height, 1, 20000),
       image_data: parsed.dataUrl,
@@ -437,7 +491,7 @@ module.exports = {
   sanitizePerson,
   deriveColumns,
   buildPersonRow,
-  imageKeysOf,
+  imageMapOf,
   listsImage,
   sanitizeDelete,
   buildTombstoneRow,

@@ -160,9 +160,18 @@ describe('人の内容をそろえる', () => {
     expect(M.sanitizePerson(person({ owner_id: undefined }), { nowMs: NOW }).code).toBe('invalid_person');
     expect(M.sanitizePerson(person({ cards: [{ id: 'x' }] }), { nowMs: NOW }).code).toBe('invalid_card');
     expect(M.sanitizePerson(person({ cards: [{ id: id(21) }, { id: id(21) }] }), { nowMs: NOW }).code).toBe('invalid_card');
-    expect(M.sanitizePerson(person({ cards: [{ id: id(21), images: [{ seq: 0 }] }] }), { nowMs: NOW }).code).toBe('invalid_card_image');
-    expect(M.sanitizePerson(person({ cards: [{ id: id(21), images: [{ seq: 1 }, { seq: 1 }] }] }), { nowMs: NOW }).code).toBe('invalid_card_image');
+    expect(M.sanitizePerson(person({ cards: [{ id: id(21), images: [{ id: id(41), seq: 0 }] }] }), { nowMs: NOW }).code).toBe('invalid_card_image');
+    expect(M.sanitizePerson(person({ cards: [{ id: id(21), images: [{ id: id(41), seq: 1 }, { id: id(42), seq: 1 }] }] }), { nowMs: NOW }).code).toBe('invalid_card_image');
     expect(M.sanitizePerson(person({ encounters: [{ met_on: '2026-02-30' }] }), { nowMs: NOW }).code).toBe('invalid_encounter');
+  });
+
+  test('画像には、画像ごとの番号が要る（撮り直しを、番号が変わったことで見分けるため）。同じ番号を 2 か所に書けない', () => {
+    const cards = (images, more = []) => [{ id: id(21), images }, ...more];
+    expect(M.sanitizePerson(person({ cards: cards([{ seq: 1 }]) }), { nowMs: NOW }).code).toBe('invalid_card_image');
+    expect(M.sanitizePerson(person({ cards: cards([{ id: 'x', seq: 1 }]) }), { nowMs: NOW }).code).toBe('invalid_card_image');
+    expect(M.sanitizePerson(person({ cards: cards([{ id: id(41), seq: 1 }, { id: id(41), seq: 2 }]) }), { nowMs: NOW }).code).toBe('invalid_card_image');
+    expect(M.sanitizePerson(person({ cards: cards([{ id: id(41), seq: 1 }], [{ id: id(22), images: [{ id: id(41), seq: 1 }] }]) }), { nowMs: NOW }).code).toBe('invalid_card_image');
+    expect(M.sanitizePerson(person({ cards: cards([{ id: id(41), seq: 1 }], [{ id: id(22), images: [{ id: id(43), seq: 1 }] }]) }), { nowMs: NOW }).ok).toBe(true);
   });
 
   test('更新時刻が読めない・未来すぎるものは断る（未来の時刻で保存すると、以後の正しい知らせが古い扱いになる）', () => {
@@ -175,6 +184,16 @@ describe('人の内容をそろえる', () => {
   test('日本時間つきの時刻も、同じ瞬間として読む', () => {
     const r = M.sanitizePerson(person({ updated_at: '2026-12-08T11:00:00+09:00' }), { nowMs: NOW });
     expect(r.doc.updated_at).toBe('2026-12-08T02:00:00.000Z');
+    expect(M.sanitizePerson(person({ updated_at: '2026-12-08T02:00:00.123456+00:00' }), { nowMs: NOW }).doc.updated_at).toBe('2026-12-08T02:00:00.123Z');
+  });
+
+  test('時差の書いていない時刻は受け取らない（サーバーの置き場所で読み方が変わるため）', () => {
+    for (const v of ['2026-12-08T02:00:00', '2026-12-08 02:00:00', '2026-12-08', 'Tue, 08 Dec 2026 02:00:00 GMT', 1796695200000]) {
+      expect(M.sanitizePerson(person({ updated_at: v }), { nowMs: NOW }).code).toBe('invalid_updated_at');
+    }
+    // 必須でない時刻（名刺を撮った時刻）は、読めなければ空にする
+    const r = M.sanitizePerson(person({ cards: [{ id: id(21), captured_at: '2026-12-08T01:00:00' }] }), { nowMs: NOW });
+    expect(r.doc.cards[0].captured_at).toBeNull();
   });
 
   test('多すぎるものは断り、長すぎる文字は切る', () => {
@@ -188,6 +207,27 @@ describe('人の内容をそろえる', () => {
     expect(r.doc.memo).toBe('メモです');
   });
 
+  test('文字の片割れ（絵文字の半分など）は DB が受け付けないので、取り除く。切るときも文字の途中で割らない', () => {
+    const r = M.sanitizePerson(person({ name: '見本\uD83D 太郎', memo: `${'あ'.repeat(4999)}😀😀` }), { nowMs: NOW });
+    expect(r.ok).toBe(true);
+    expect(r.doc.name.isWellFormed()).toBe(true);
+    expect(r.doc.name).toBe('見本\uFFFD 太郎');
+    expect(r.doc.memo.isWellFormed()).toBe(true);
+    expect(r.doc.memo.length).toBeLessThanOrEqual(5000);
+    expect(() => JSON.stringify(r.doc)).not.toThrow();
+    expect(JSON.stringify(r.doc)).not.toMatch(/\\ud[89ab][0-9a-f]{2}(?!\\ud[c-f])/i);
+  });
+
+  test('リンクにすると危ない書き出し（javascript: など）の住所は入れない', () => {
+    const r = M.sanitizePerson(person({
+      contacts: [{ kind: 'url', value: ' JavaScript:alert(1)' }, { kind: 'url', value: 'data:text/html,x' }, { kind: 'url', value: 'https://example.co.jp' }, { kind: 'tel', value: '03-0000-0000' }],
+      cards: [{ id: id(21), website: { url: 'javascript:alert(1)', fact: '創業 30 年' } }, { id: id(22), website: { url: 'vbscript:x' } }],
+    }), { nowMs: NOW });
+    expect(r.doc.contacts.map((c) => c.value)).toEqual(['https://example.co.jp', '03-0000-0000']);
+    expect(r.doc.cards[0].website).toEqual({ url: null, fact: '創業 30 年' });
+    expect(r.doc.cards[1].website).toBeNull();
+  });
+
   test('連絡先: 値が空のものは捨て、知らない種類は other にする', () => {
     const r = M.sanitizePerson(person({ contacts: [{ kind: 'fax', value: '03-1111-1111' }, { kind: 'tel', value: '  ' }, 'x', { kind: 'line', value: 'mihon' }] }), { nowMs: NOW });
     expect(r.doc.contacts.map((c) => [c.kind, c.value])).toEqual([['other', '03-1111-1111'], ['line', 'mihon']]);
@@ -197,6 +237,18 @@ describe('人の内容をそろえる', () => {
     expect(M.sanitizePerson(person({ extra: { tag: 'bni' } }), { nowMs: NOW }).doc.extra).toEqual({ tag: 'bni' });
     expect(M.sanitizePerson(person({ extra: { big: 'x'.repeat(9000) } }), { nowMs: NOW }).doc.extra).toBeNull();
     expect(M.sanitizePerson(person({ extra: 'text' }), { nowMs: NOW }).doc.extra).toBeNull();
+  });
+
+  test('extra の中の、DB が受け付けない文字と危ない名前の項目は取り除く', () => {
+    const extra = JSON.parse('{"tag":"a\\u0000b","half":"x\\ud83d","__proto__":{"admin":true},"constructor":1,"nest":{"prototype":1,"ok":["y\\u0000",2,null,true]},"bad\\u0000key":1}');
+    const out = M.sanitizePerson(person({ extra }), { nowMs: NOW }).doc.extra;
+    expect(out).toEqual({ tag: 'ab', half: 'x\uFFFD', nest: { ok: ['y', 2, null, true] } });
+    expect(Object.keys(out)).toEqual(['tag', 'half', 'nest']);
+    expect(JSON.stringify(out)).not.toContain('\\u0000');
+    // 深すぎる入れ子は、途中から空にする（読み込みで固まらない）
+    let deep = { v: 1 };
+    for (let i = 0; i < 30; i++) deep = { d: deep };
+    expect(JSON.stringify(M.sanitizePerson(person({ extra: deep }), { nowMs: NOW }).doc.extra)).not.toContain('"v"');
   });
 });
 
@@ -229,12 +281,16 @@ describe('表に入れる行', () => {
 
   test('画像の鍵と、内容に載っているかの照合', () => {
     const { doc } = M.sanitizePerson(person(), { nowMs: NOW });
-    expect([...M.imageKeysOf(doc)].sort()).toEqual([`${id(21)}:1`, `${id(21)}:2`]);
-    expect(M.listsImage(doc, id(21), 1)).toBe(true);
-    expect(M.listsImage(doc, id(21), 3)).toBe(false);
-    expect(M.listsImage(doc, id(22), 1)).toBe(false);
-    expect(M.listsImage({}, id(21), 1)).toBe(false);
-    expect(M.listsImage(null, id(21), 1)).toBe(false);
+    expect([...M.imageMapOf(doc)]).toEqual([[`${id(21)}:1`, id(41)], [`${id(21)}:2`, id(42)]]);
+    expect(M.listsImage(doc, id(21), 1, id(41))).toBe(true);
+    // 同じ「何枚目」でも、画像の番号が違えば別の画像（撮り直す前のもの）
+    expect(M.listsImage(doc, id(21), 1, id(42))).toBe(false);
+    expect(M.listsImage(doc, id(21), 1, undefined)).toBe(false);
+    expect(M.listsImage(doc, id(21), 3, id(41))).toBe(false);
+    expect(M.listsImage(doc, id(22), 1, id(41))).toBe(false);
+    expect(M.listsImage({}, id(21), 1, id(41))).toBe(false);
+    expect(M.listsImage(null, id(21), 1, id(41))).toBe(false);
+    expect(M.imageMapOf({ cards: [null, { id: id(21) }, { id: id(21), images: [null, { seq: 1 }] }] }).size).toBe(0);
   });
 
   test('消された人の行は、番号と時刻だけ残して中身を空にする', () => {
@@ -265,6 +321,8 @@ describe('名刺の画像', () => {
     expect(M.sanitizeCardImage(image({ seq: 21 })).code).toBe('invalid_image');
     expect(M.sanitizeCardImage(image({ seq: '1' })).code).toBe('invalid_image');
     expect(M.sanitizeCardImage(image({ card_id: 'x' })).code).toBe('invalid_image');
+    expect(M.sanitizeCardImage(image({ image_id: undefined })).code).toBe('invalid_image');
+    expect(M.sanitizeCardImage(image({ image_id: 'x' })).code).toBe('invalid_image');
     expect(M.sanitizeCardImage(null).code).toBe('invalid_image');
   });
 });
