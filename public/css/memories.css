@@ -27,6 +27,9 @@
 .mem-movie-by { font-size: 12px; color: var(--text-muted); }
 .mem-movie-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .mem-movie-link { font-size: 12px; color: var(--em-dark); }
+/* 主ボタン（.btn-sm.is-set は「設定済み ✓」の印が付くので使わない） */
+.btn-sm.mem-btn-main { background: var(--em); border-color: var(--em); color: #fff; font-weight: 600; }
+.btn-sm.mem-btn-main:hover { filter: brightness(1.06); }
 
 .mem-movie-edit {
   margin-bottom: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--white);

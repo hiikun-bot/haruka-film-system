@@ -115,7 +115,7 @@
           <div class="mem-movie-edit-actions">
             <button type="button" class="btn-sm" id="mem-mv-remove">外す</button>
             <button type="button" class="btn-sm" id="mem-mv-cancel">やめる</button>
-            <button type="submit" class="btn-sm is-set" id="mem-mv-save">保存する</button>
+            <button type="submit" class="btn-sm mem-btn-main" id="mem-mv-save">保存する</button>
           </div>
         </form>
         <label class="mem-drop" id="mem-drop">
@@ -137,6 +137,9 @@
         </div>
         <div class="mem-lb-stage" id="mem-lb-stage"></div>
       </div>`;
+    // 全画面の枠は body の直下へ移す。#page-memories は z-index:1 の重なりの中にあるので、
+    // 中に置いたままだとヘッダー（z-index:100）の下に上段（名前・保存・削除・✕）が隠れてしまう
+    document.body.appendChild($('mem-lb'));
 
     $('mem-album').addEventListener('change', (e) => {
       state.albumId = e.target.value;
@@ -278,7 +281,7 @@
         <div class="mem-movie-title">${esc(mv.title)}</div>
         ${by ? `<div class="mem-movie-by">${esc(by)} さんが作ってくれました</div>` : ''}
         <div class="mem-movie-actions">
-          <button type="button" class="btn-sm is-set" data-movie="play">▶ いま見る</button>
+          <button type="button" class="btn-sm mem-btn-main" data-movie="play">▶ いま見る</button>
           <a class="mem-movie-link" href="https://youtu.be/${id}" target="_blank" rel="noopener">YouTubeで開く</a>
         </div>
       </div>`;
