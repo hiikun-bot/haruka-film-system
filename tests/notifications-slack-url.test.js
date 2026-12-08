@@ -125,6 +125,14 @@ describe('_formatSlackFailureMessage', () => {
     expect(msg).toContain('file=260801_SW_TT_bn_ap032_1920_1080_0000320');
   });
 
+  test('channel_not_found は「非公開チャンネルに bot が未参加」の直し方も案内する', () => {
+    // 非公開チャンネルに bot が入っていないと、Slack は not_in_channel ではなく channel_not_found を返す
+    const msg = _formatSlackFailureMessage({ ...base, primary: { ok: false, reason: 'channel_not_found' } });
+    expect(msg).toContain('channel_not_found');
+    expect(msg).toContain('非公開チャンネル');
+    expect(msg).toContain('/invite @haruka_film_notifier');
+  });
+
   test('代替送信に成功した場合はその旨を書く', () => {
     const msg = _formatSlackFailureMessage({
       ...base,

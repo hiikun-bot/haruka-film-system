@@ -520,8 +520,10 @@ function _formatSlackFailureMessage({ channelUrl, primary, fallbackChannelUrl, f
     no_workspace_token: 'このワークスペースの bot_token が slack_workspaces に登録されていません。設定画面から登録してください。',
     workspace_not_registered: 'URL のワークスペースが slack_workspaces に登録されていません（他社ワークスペースの URL の可能性）。',
     workspace_lookup_failed: 'slack_workspaces の参照に失敗しました（DB接続を確認してください）。',
-    not_in_channel: 'bot がチャンネルに参加していません。該当チャンネルで /invite してください。',
-    channel_not_found: 'チャンネルが見つかりません（URL が別ワークスペースのもの／チャンネル削除済みの可能性）。',
+    not_in_channel: 'bot がチャンネルに参加していません。該当チャンネルで「/invite @haruka_film_notifier」を実行してください。',
+    // 非公開チャンネルに bot が入っていないとき、Slack は not_in_channel ではなく channel_not_found を返す
+    // （bot からはチャンネルの存在自体が見えないため）。2026-12 に続いた通知失敗 4 件はこれで、案内文から原因が読み取れなかった。
+    channel_not_found: 'チャンネルが見つかりません。非公開チャンネルに bot が入っていないときもこの表示になります → そのチャンネルで「/invite @haruka_film_notifier」を実行してください。bot が入っているのに出る場合は、URL が別ワークスペースのもの／チャンネル削除済みの可能性があります。',
   };
   const parts = [
     `Slack通知の投稿に失敗しました（${channelUrl || 'URL未設定'} / ${primary?.reason || 'unknown'}）。`,
@@ -1822,6 +1824,22 @@ function _isStaleClientBuild(clientBuild, serverBuild) {
 // fetch-5xx は現行サーバーの挙動を映すため build が古くても通知価値がある＝抑制しない。
 const _STALE_SUPPRESSIBLE_KINDS = new Set(['resource.error', 'window.onerror', 'unhandledrejection']);
 
+// 「Script error.」だけが届き、そのページに別オリジンの <script> が 1 つも載っていない通知は Slack に流さない。
+// 当方が <script> で読むものはすべて同一オリジン（#1166 / #1169 で外部 CDN はゼロ）なので、この形で届くのは
+// ブラウザの拡張機能・翻訳・パスワード管理などが外から差し込んだスクリプトの例外で、ファイル名も行番号も来ず直しようがない
+// （#1169 以降の 2026-10-26 / 11-13 / 11-28 の 3 件はどれも Safari・別オリジン script なし・build 一致）。
+// 別オリジンの <script> が 1 つでも載っていれば、当方の読み込み方が原因の可能性があるので従来どおり通知する。
+// 判定材料（trace）が無いときも通知する側に倒す。
+function _isUnactionableScriptError(payload) {
+  const p = payload || {};
+  if (p.source === 'server' || String(p.kind || '') !== 'window.onerror') return false;
+  if (p.filename || p.stack) return false;
+  if (!/^script error\.?$/i.test(String(p.message || '').trim())) return false;
+  const trace = p.trace;
+  if (!trace || typeof trace !== 'object' || trace.opaqueCrossOriginError !== true) return false;
+  return !(Array.isArray(trace.crossOriginScripts) && trace.crossOriginScripts.length);
+}
+
 function _truncate(s, max) {
   if (s == null) return '';
   s = String(s);
@@ -1990,6 +2008,7 @@ function _formatAutoErrorText(payload) {
 //   { ok: true, skipped: 'no-channel' }   ENV 未設定（no-op）
 //   { ok: true, skipped: 'rate-limited' } 同一シグネチャ抑制
 //   { ok: true, skipped: 'stale-client' } 古いクライアント由来のコードエラー抑制
+//   { ok: true, skipped: 'opaque-script-error' } 外から差し込まれたスクリプトの「Script error.」抑制
 //   { ok: false, reason: '...' }          Slack 失敗
 async function notifyAutoError(payload) {
   try {
@@ -2006,6 +2025,14 @@ async function notifyAutoError(payload) {
         console.warn(`[notif/auto-error] suppressed stale-client error: kind=${p.kind} client=${p.clientBuild} server=${String(p.serverBuild || '').slice(0, 12)}`);
       } catch (_) {}
       return { ok: true, skipped: 'stale-client' };
+    }
+
+    // 拡張機能などが差し込んだスクリプトの「Script error.」は直しようがないので流さない（ログには残す）
+    if (_isUnactionableScriptError(p)) {
+      try {
+        console.warn(`[notif/auto-error] suppressed opaque script error (no cross-origin <script> on page): url=${p.url || '-'} ua=${String(p.userAgent || '-').slice(0, 120)}`);
+      } catch (_) {}
+      return { ok: true, skipped: 'opaque-script-error' };
     }
 
     const sig = _autoErrorSignature(payload || {});
@@ -2067,6 +2094,7 @@ module.exports = {
   _formatAutoErrorText,         // テスト用
   _autoErrorSignature,          // テスト用
   _isStaleClientBuild,          // テスト用
+  _isUnactionableScriptError,   // テスト用
   _formatChatworkFailureMessage, // テスト用
   _formatSlackFailureMessage,    // テスト用
 };
