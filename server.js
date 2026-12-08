@@ -137,6 +137,10 @@ app.use('/terms.html',   express.static(path.join(__dirname, 'public/terms.html'
 // 🎬 プロモ動画の紹介ページ（ADR 056）。営業メールの相手（メンバーではない人）が開くので
 // セッション・認証より前に置く。URL は推測できない token（/pv/<token>）・noindex
 app.use('/pv', require('./routes/promo-public'));
+// 📇 名刺アプリからの受け皿（ADR 064）。相手は人ではなく別システムの名刺アプリなので、
+// セッション・認証・JSON 読み取りより前に置く（署名の確かめに、届いた本文そのままのバイト列が要る）。
+// 合言葉 MEISHI_INTAKE_SECRET が無いあいだは休眠（404）
+app.use('/intake/meishi', require('./routes/meishi-intake'));
 
 // サーキットブレーカーが open のとき:
 //  - /healthz, /maintenance.html, 静的アセット (画像/CSS/フォント) は素通し

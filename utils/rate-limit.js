@@ -1,5 +1,5 @@
 /**
- * アクセス回数制限（ログイン・銀行振込操作だけに掛ける）
+ * アクセス回数制限（ログイン・銀行振込操作・外からの受け取り口だけに掛ける）
  *
  * 掛ける場所（これ以外の API には掛けない。一覧・素材広場・アップロード・作品・通知・ポーリング等は対象外）:
  *   loginRateLimit         … POST /auth/login（IP ごと・成功したログインは数えない）
@@ -8,6 +8,7 @@
  *   googleLoginRateLimit   … GET /auth/google（Google ログインの開始だけ・IP ごと）
  *   googleReauthRateLimit  … GET /auth/google/reauth（requireAuth の後ろ・ユーザーごと）
  *   bankRateLimit          … routes/bank-transfer.js の /bank/*・/payouts/transfer/*（requireAuth の後ろ・ユーザーごと）
+ *   meishiIntakeRateLimit  … routes/meishi-intake.js の /intake/meishi/*（名刺アプリからの受け取り口・IP ごと・失敗だけ数える）
  * 掛けない（意図して外している）:
  *   GET /auth/google/callback … Google 側で認証を終えて戻ってきた人を捨てないため（開始側で数えている）
  *   GET /bank/callback        … 銀行の認可画面からの一回きりの戻り（connect 側で数えている）
@@ -23,6 +24,9 @@
  *   - Google 再認証: 同じユーザーで 15 分に 30 回。振込依頼の直前に 1 回押すだけ。
  *   - 振込操作: 同じユーザーで 1 分に 60 回。使うのは最高管理者だけで、画面の操作（接続状態の取得・
  *     事前照会・依頼・履歴・状態取得）を全部続けても 1 分に 10 回前後。自動の定期取得は無い。
+ *   - 名刺アプリからの受け取り口: 同じ IP から 1 分に 60 回（失敗した呼び出しだけ数える）。相手は人ではなく
+ *     名刺アプリで、正しい署名つきの知らせは何通続いても数えない。数えるのは署名が合わない・形が違うなどの
+ *     失敗だけなので、合言葉の当て推量や関係のない呼び出しだけが止まる（ADR 064）。
  *
  * IP の取り方: req.ip。本番（app.harukafilm.com）は CNAME で Railway に直結しており（間に CDN・
  *   プロキシ無し）、server.js の app.set('trust proxy', 1) により Railway のエッジが X-Forwarded-For の
@@ -54,6 +58,7 @@ const LIMITS = {
   googleLogin:  { windowMs: 15 * 60 * 1000, limit: 200 },
   googleReauth: { windowMs: 15 * 60 * 1000, limit: 30 },
   bank:         { windowMs: 60 * 1000,      limit: 60 },
+  meishiIntake: { windowMs: 60 * 1000,      limit: 60 },
 };
 
 /** req.ip（無ければ接続元）を正規化して返す。判定できなければ '' */
@@ -201,6 +206,11 @@ function createBankRateLimit({ onLimit, ...opts } = {}) {
   return createRateLimiter({ name: 'bank-transfer', ...LIMITS.bank, keyBy: 'user', skip: isBankCallback, onLimit, ...opts });
 }
 
+/** routes/meishi-intake.js 用（名刺アプリからの受け取り口。IP ごと・うまくいった受け取りは数えない） */
+function createMeishiIntakeRateLimit(opts = {}) {
+  return createRateLimiter({ name: 'meishi-intake', ...LIMITS.meishiIntake, skipSuccessfulRequests: true, ...opts });
+}
+
 module.exports = {
   RATE_LIMIT_MESSAGE,
   RATE_LIMIT_CODE,
@@ -217,4 +227,5 @@ module.exports = {
   createGoogleReauthRateLimit,
   buildBankOnLimit,
   createBankRateLimit,
+  createMeishiIntakeRateLimit,
 };

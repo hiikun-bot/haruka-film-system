@@ -166,6 +166,7 @@ describe('既定の上限（普通の使い方では届かない緩さ）', () =
     expect(rl.LIMITS.googleLogin).toEqual({ windowMs: 15 * 60 * 1000, limit: 200 });
     expect(rl.LIMITS.googleReauth).toEqual({ windowMs: 15 * 60 * 1000, limit: 30 });
     expect(rl.LIMITS.bank).toEqual({ windowMs: 60 * 1000, limit: 60 });
+    expect(rl.LIMITS.meishiIntake).toEqual({ windowMs: 60 * 1000, limit: 60 });
   });
 
   test('IP の鍵: IPv4 射影を外し、IPv6 は /64 でまとめる', () => {
