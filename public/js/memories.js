@@ -33,6 +33,7 @@
     running: 0,
     cancelled: false,
     lbIndex: -1,
+    people: null,          // まとめ動画の「作った人」の候補（管理者が設定を開いたときに取る）
     inited: false,
   };
 
@@ -54,6 +55,13 @@
   }
   function postJson(path, body) {
     return api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  }
+  function currentAlbum() { return state.albums.find((a) => a.id === state.albumId) || null; }
+  // YouTube の動画 ID（URL に埋め込む前に必ず形を確かめる）
+  function ytId(id) { return /^[A-Za-z0-9_-]{11}$/.test(String(id || '')) ? String(id) : ''; }
+  function personName(u) {
+    if (!u) return '';
+    return window.NameDisplay ? window.NameDisplay.full(u) : (u.nickname || u.full_name || '');
   }
 
   function fmtBytes(n) {
@@ -94,9 +102,22 @@
           <div class="mem-head-actions">
             <select id="mem-album" class="mem-album-select" aria-label="アルバムを選ぶ"></select>
             <a id="mem-open-drive" class="btn-sm" target="_blank" rel="noopener" title="Google ドライブでフォルダごと開く（まとめてダウンロードもここから）">📂 Driveで開く</a>
+            <button type="button" id="mem-set-movie" class="btn-sm" style="display:none"></button>
             <button type="button" id="mem-new-album" class="btn-sm" style="display:none">＋ アルバム</button>
           </div>
         </div>
+        <div class="mem-movie" id="mem-movie" style="display:none"></div>
+        <form class="mem-movie-edit" id="mem-movie-edit" style="display:none">
+          <div class="mem-movie-edit-title">🎬 まとめ動画（このアルバムの一番上に出ます）</div>
+          <label class="mem-movie-edit-row"><span>YouTube の URL</span><input type="url" id="mem-mv-url" placeholder="https://youtu.be/…" required></label>
+          <label class="mem-movie-edit-row"><span>タイトル</span><input type="text" id="mem-mv-title" maxlength="100" placeholder="空なら YouTube の題名を使います"></label>
+          <label class="mem-movie-edit-row"><span>作った人</span><select id="mem-mv-by"><option value="">（指定しない）</option></select></label>
+          <div class="mem-movie-edit-actions">
+            <button type="button" class="btn-sm" id="mem-mv-remove">外す</button>
+            <button type="button" class="btn-sm" id="mem-mv-cancel">やめる</button>
+            <button type="submit" class="btn-sm is-set" id="mem-mv-save">保存する</button>
+          </div>
+        </form>
         <label class="mem-drop" id="mem-drop">
           <input type="file" id="mem-file" multiple accept="image/*,video/*">
           <span class="mem-drop-main">📷 写真・動画を追加する</span>
@@ -122,9 +143,16 @@
       try { localStorage.setItem(ALBUM_LS_KEY, state.albumId); } catch (_) {}
       state.filterFolder = '';
       syncDriveLink();
+      closeMovieEditor();
+      renderMovie();
       loadItems();
     });
     $('mem-new-album').addEventListener('click', createAlbum);
+    $('mem-set-movie').addEventListener('click', openMovieEditor);
+    $('mem-movie').addEventListener('click', (e) => { if (e.target.closest('[data-movie="play"]')) openMovie(); });
+    $('mem-movie-edit').addEventListener('submit', (e) => { e.preventDefault(); saveMovie(); });
+    $('mem-mv-cancel').addEventListener('click', closeMovieEditor);
+    $('mem-mv-remove').addEventListener('click', removeMovie);
     $('mem-file').addEventListener('change', (e) => {
       addFiles(e.target.files);
       e.target.value = '';
@@ -203,6 +231,7 @@
     $('mem-album').innerHTML = state.albums.map((a) => `<option value="${esc(a.id)}"${a.id === state.albumId ? ' selected' : ''}>${esc(a.name)}</option>`).join('');
     $('mem-new-album').style.display = state.canCreate ? '' : 'none';
     syncDriveLink();
+    renderMovie();
   }
   function syncDriveLink() {
     const a = state.albums.find((x) => x.id === state.albumId);
@@ -219,6 +248,113 @@
       await loadAlbums();
       await loadItems();
       toast(`アルバム「${album.name}」を作りました`, 'success');
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  // ───────────────── 🎬 まとめ動画（ADR 052 追補 2026-12-08） ─────────────────
+  function movieOf(album) {
+    const mv = album && album.movie;
+    return mv && ytId(mv.youtube_id) ? mv : null;
+  }
+  function renderMovie() {
+    const box = $('mem-movie');
+    const btn = $('mem-set-movie');
+    if (!box || !btn) return;
+    const album = currentAlbum();
+    const mv = movieOf(album);
+    btn.style.display = state.canCreate && album ? '' : 'none';
+    btn.textContent = mv ? '🎬 まとめ動画を変える' : '🎬 まとめ動画を置く';
+    if (!mv) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    const id = ytId(mv.youtube_id);
+    const by = personName(mv.by);
+    box.style.display = '';
+    box.innerHTML = `
+      <button type="button" class="mem-movie-thumb" data-movie="play" aria-label="まとめ動画を再生する">
+        <img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy">
+        <span class="mem-movie-play" aria-hidden="true">▶</span>
+      </button>
+      <div class="mem-movie-body">
+        <div class="mem-movie-label">🎬 まとめ動画</div>
+        <div class="mem-movie-title">${esc(mv.title)}</div>
+        ${by ? `<div class="mem-movie-by">${esc(by)} さんが作ってくれました</div>` : ''}
+        <div class="mem-movie-actions">
+          <button type="button" class="btn-sm is-set" data-movie="play">▶ いま見る</button>
+          <a class="mem-movie-link" href="https://youtu.be/${id}" target="_blank" rel="noopener">YouTubeで開く</a>
+        </div>
+      </div>`;
+  }
+  // その場で再生（写真と同じ全画面の枠を使う）
+  function openMovie() {
+    const mv = movieOf(currentAlbum());
+    if (!mv) return;
+    const id = ytId(mv.youtube_id);
+    state.lbIndex = -1;
+    $('mem-lb-name').textContent = mv.title;
+    $('mem-lb-sub').textContent = ['🎬 まとめ動画', personName(mv.by)].filter(Boolean).join(' ・ ');
+    $('mem-lb-dl').style.display = 'none';
+    $('mem-lb-del').style.display = 'none';
+    $('mem-lb-drive').textContent = 'YouTubeで開く';
+    $('mem-lb-drive').href = `https://youtu.be/${id}`;
+    $('mem-lb-stage').innerHTML = `<iframe src="https://www.youtube.com/embed/${id}?autoplay=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    $('mem-lb').classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+  }
+  async function openMovieEditor() {
+    const album = currentAlbum();
+    if (!album || !state.canCreate) return;
+    const form = $('mem-movie-edit');
+    if (form.style.display !== 'none') { closeMovieEditor(); return; }
+    const mv = movieOf(album);
+    $('mem-mv-url').value = mv ? `https://youtu.be/${ytId(mv.youtube_id)}` : '';
+    $('mem-mv-title').value = mv ? mv.title : '';
+    $('mem-mv-remove').style.display = mv ? '' : 'none';
+    form.style.display = '';
+    $('mem-mv-url').focus();
+    try {
+      if (!state.people) state.people = (await api('/movie-credit-candidates')).members || [];
+    } catch (e) {
+      state.people = state.people || [];
+      toast(`メンバーの一覧を読み込めませんでした：${e.message}`, 'error');
+    }
+    const cur = mv && mv.by ? String(mv.by.id) : '';
+    const list = state.people.slice();
+    if (cur && !list.some((u) => String(u.id) === cur)) list.unshift(mv.by);   // 退会した人が作った動画でも選択を保つ
+    $('mem-mv-by').innerHTML = '<option value="">（指定しない）</option>'
+      + list.map((u) => `<option value="${esc(u.id)}"${String(u.id) === cur ? ' selected' : ''}>${esc(personName(u))}</option>`).join('');
+  }
+  function closeMovieEditor() {
+    const form = $('mem-movie-edit');
+    if (form) form.style.display = 'none';
+  }
+  async function saveMovie() {
+    const album = currentAlbum();
+    if (!album) return;
+    const btn = $('mem-mv-save');
+    btn.disabled = true;
+    try {
+      const { movie } = await api(`/albums/${encodeURIComponent(album.id)}/movie`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: $('mem-mv-url').value.trim(), title: $('mem-mv-title').value.trim(), by_user_id: $('mem-mv-by').value || null }),
+      });
+      album.movie = movie;
+      closeMovieEditor();
+      renderMovie();
+      toast('まとめ動画を置きました', 'success');
+    } catch (e) { toast(e.message, 'error'); } finally { btn.disabled = false; }
+  }
+  async function removeMovie() {
+    const album = currentAlbum();
+    if (!album || !movieOf(album)) return;
+    const msg = 'まとめ動画をこのアルバムから外しますか？（YouTube の動画は消えません）';
+    const ok = typeof window.showConfirmDialog === 'function' ? await window.showConfirmDialog(msg) : confirm(msg);
+    if (!ok) return;
+    try {
+      await api(`/albums/${encodeURIComponent(album.id)}/movie`, { method: 'DELETE' });
+      album.movie = null;
+      closeMovieEditor();
+      renderMovie();
+      toast('まとめ動画を外しました', 'success');
     } catch (e) { toast(e.message, 'error'); }
   }
 
@@ -302,7 +438,9 @@
     const it = items[idx];
     $('mem-lb-name').textContent = it.name;
     $('mem-lb-sub').textContent = [it.uploader_name, fmtDateTime(it.taken_at), fmtBytes(it.size)].filter(Boolean).join(' ・ ');
+    $('mem-lb-dl').style.display = '';
     $('mem-lb-dl').href = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(it.id)}&confirm=t`;
+    $('mem-lb-drive').textContent = 'Driveで開く';
     $('mem-lb-drive').href = `https://drive.google.com/file/d/${encodeURIComponent(it.id)}/view`;
     $('mem-lb-del').style.display = (it.uploader_id === state.me || state.canDeleteAny) ? '' : 'none';
     const stage = $('mem-lb-stage');
@@ -317,6 +455,7 @@
     document.body.style.overflow = 'hidden';
   }
   function stepLightbox(d) {
+    if (state.lbIndex < 0) return;   // まとめ動画の再生中は前後なし
     const next = state.lbIndex + d;
     if (next >= 0 && next < filteredItems().length) openLightbox(next);
   }
