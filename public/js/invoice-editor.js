@@ -1359,7 +1359,12 @@
       showToast(`請求書 ${invoiceNumber} を提出しました`, 'success');
       if (typeof notifyInvoiceDrivePdfResult === 'function') notifyInvoiceDrivePdfResult(data);
       // もうこの画面の提出ではないときは、いま開いているものを閉じたりせず、一覧だけ最新にする
-      if (!current()) { if (typeof loadMyInvoices === 'function') loadMyInvoices(); return; }
+      if (!current()) {
+        // 閉じたあとで同じ請求書を開き直していたら、提出済みの表示に読み直す（下書きのまま直せる・もう一度出せる状態を残さない）
+        if (ed.id === id) { clearTimeout(ed.timer); ed.dirty = false; await open(id); }
+        if (typeof loadMyInvoices === 'function') loadMyInvoices();
+        return;
+      }
       ed.dirty = false;
       ed.submitting = false; // ここからは閉じてよい（close は提出の通信中だけ止める）
       await close();
