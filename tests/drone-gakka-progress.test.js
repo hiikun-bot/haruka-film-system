@@ -139,3 +139,48 @@ test('問題データには、DB にある動画の ID だけを足す（無け�
   expect(none[0].videos).toBeUndefined();
   expect(none[1].video).toBeNull();
 });
+
+// ---- 学習記録のリセット（2026-12-08：忘れたころに解き直す用） ----
+const reset = (body) => fetch(base + '/reset', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+test('全部リセット：記録・結果・模擬試験が消え、ほかの端末に残っていたリセット前の回答は足さない', async () => {
+  user = { id: 'r1' };
+  const t0 = Date.now() - 60000;
+  await put({ deltas: { q1: { n: 2, ok: 1, last: true, at: t0 } }, results: { 'u1の問題': { ok: 3, total: 5, at: t0 } }, lastmock: { ok: 40, total: 50, at: t0 } });
+  const r = await reset({ all: true });
+  expect(r.status).toBe(200);
+  const j = await r.json();
+  expect(j.state.progress).toEqual({});
+  expect(j.state.results).toEqual({});
+  expect(j.state.lastmock).toBeNull();
+  // ほかの端末が、リセット前に解いた分をあとから送ってきた → 足さない
+  const late = await (await put({ deltas: { q1: { n: 1, ok: 1, last: true, at: t0 + 1 } }, results: { 'u1の問題': { ok: 3, total: 5, at: t0 } }, lastmock: { ok: 40, total: 50, at: t0 } })).json();
+  expect(late.state.progress).toEqual({});
+  expect(late.state.results).toEqual({});
+  expect(late.state.lastmock).toBeNull();
+  // リセットのあとに解いた分は足す
+  const after = await (await put({ deltas: { q1: { n: 1, ok: 0, last: false, at: Date.now() + 1000 } } })).json();
+  expect(after.state.progress.q1).toMatchObject({ n: 1, ok: 0, last: false });
+});
+
+test('分野だけリセット：指定した問題と結果だけ消え、ほかの分野は残る', async () => {
+  user = { id: 'r2' };
+  const t0 = Date.now() - 60000;
+  await put({ deltas: { a1: { n: 1, ok: 1, last: true, at: t0 }, a2: { n: 1, ok: 0, last: false, at: t0 }, b1: { n: 1, ok: 1, last: true, at: t0 } },
+    results: { 'Aの問題': { ok: 1, total: 2, at: t0 }, 'Bの問題': { ok: 1, total: 1, at: t0 } }, lastmock: { ok: 45, total: 50, at: t0 } });
+  const j = await (await reset({ ids: ['a1', 'a2'], keys: ['Aの問題'] })).json();
+  expect(Object.keys(j.state.progress)).toEqual(['b1']);
+  expect(Object.keys(j.state.results)).toEqual(['Bの問題']);
+  expect(j.state.lastmock).toMatchObject({ ok: 45 });
+  const late = await (await put({ deltas: { a1: { n: 1, ok: 1, last: true, at: t0 + 1 }, b1: { n: 1, ok: 0, last: false, at: t0 + 2 } } })).json();
+  expect(late.state.progress.a1).toBeUndefined();
+  expect(late.state.progress.b1).toMatchObject({ n: 2 });
+});
+
+test('リセットの範囲がおかしいときははじく', async () => {
+  user = { id: 'r3' };
+  expect((await reset({})).status).toBe(400);
+  expect((await reset({ ids: [] })).status).toBe(400);
+  expect((await reset({ ids: [1, 2] })).status).toBe(400);
+  expect((await reset({ all: 'yes' })).status).toBe(400);
+});

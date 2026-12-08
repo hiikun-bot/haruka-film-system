@@ -121,6 +121,13 @@
   .btn[disabled] { opacity: 0.45; cursor: default; }
   .btn-row { display: flex; gap: 12px; flex-wrap: wrap; }
   .btn-row > .btn { flex: 1 1 160px; }
+  .btn--danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .reset-line { margin: 28px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .linkbtn { background: none; border: 0; padding: 10px 6px; color: var(--muted); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .linkbtn:hover { color: var(--ink); }
+  .reset-done { width: 100%; padding: 10px 12px; border-radius: 8px; background: var(--brand-soft, #e0f7f5); font-size: 14px; }
+  .reset-err:empty { display: none; }
+  .reset-err { color: var(--bad); }
 
   /* 面（まとまりを分けたい所だけ） */
   .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
@@ -413,6 +420,9 @@
       try { if (PFX) localStorage.setItem(PFX + k, JSON.stringify(v)); else mem[k] = JSON.stringify(v); } catch (e) { /* 保存できなくても動かす */ }
       if (/^(lastmock|last:)/.test(k)) queueSync();
     },
+    del(k) {
+      try { if (PFX) localStorage.removeItem(PFX + k); else delete mem[k]; } catch (e) { /* noop */ }
+    },
     keys(prefix) {
       const out = [];
       if (!PFX) { for (const k of Object.keys(mem)) if (k.indexOf(prefix) === 0) out.push(k); return out; }
@@ -561,6 +571,7 @@
   function render(keep) {
     const name = (location.hash || '#home').slice(1);
     stopClock(); stopKyoScroll(); keyHandler = null;
+    shownReset = justReset; justReset = null;
     const y = window.scrollY;
     const prev = curName; curName = name;
     if (isKyo(name) && prev && !isKyo(prev)) savedY[prev] = y;          // 問題などから教則へ：いまの位置を控える
@@ -605,6 +616,7 @@
         h('h1', null, 'ドローン二等 学科トレーニング'),
         h('p', { class: 'small' }, '国の教則（第5版）の全範囲から、本番と同じ形の問題を ' + qs.length + '問。'),
         syncOn ? h('p', { class: 'small sync-who', id: 'sync-who' }, '👤 ' + (syncMe && syncMe.name ? syncMe.name + ' さん' : 'あなた') + 'の記録。スマホでもパソコンでも同じ記録が続きます') : null),
+      shownReset ? h('p', { class: 'reset-done', id: 'reset-done', role: 'status' }, '✓ ' + shownReset) : null,
       h('div', { class: 'stats' },
         h('div', null, h('div', { class: 'v' }, String(done), h('small', null, '/ ' + qs.length)), h('div', { class: 'k' }, '解いた問題')),
         h('div', null, h('div', { class: 'v' }, done ? String(pct(ok, done)) : '–', h('small', null, '％')), h('div', { class: 'k' }, '正答率（直近）')),
@@ -639,7 +651,60 @@
       META && META.official ? h('section', { class: 'sources' },
         h('h3', null, '試験のもとになる公式の資料'),
         META.official.map((o) => h('a', { href: o.url, target: '_blank', rel: 'noopener' }, o.title + '（' + o.by + '）'))) : null,
+      h('div', { class: 'reset-line' },
+        h('button', { class: 'linkbtn', type: 'button', id: 'open-reset', onclick: () => openResetSheet(null) }, '🔄 学習記録をリセットして、まっさらから解き直す')),
       h('p', { class: 'note' }, '問題はすべて、国土交通省「無人航空機の飛行の安全に関する教則（第5版）」をもとにした自作です。本番の問題そのものではありません。' + (syncOn ? '記録は HARUKA FILM SYSTEM のあなたのアカウントに保存されます（ほかの人には見えません）。' : '記録はこの端末の中だけに保存されます。')));
+  }
+
+  // ---------- 学習記録のリセット（時間をおいて解き直す用。2026-12-08 ドローン部の要望） ----------
+  // 全部：解いた記録・練習と模擬試験の結果・「前回ここ」を消す（教則の読んだ位置は残す）
+  // 分野：その分野の問題の記録と、その分野の練習の結果だけを消す
+  let justReset = null; var shownReset = null;   // 次の画面に一度だけ出す「リセットしました」
+  const unitResultKeys = (u) => store.keys('last:').map((k) => k.slice(5)).filter((k) => k.indexOf(u.label + 'の') === 0);
+  function localReset(ids, rkeys) {
+    const keep = (m) => { const o = {}; if (ids) for (const [k, v] of Object.entries(m || {})) if (!ids.includes(k)) o[k] = v; return o; };
+    progress = keep(progress); store.set('progress', progress);
+    store.set('pending', keep(store.get('pending', {})));
+    const ob = store.get('outbox', null); if (ob) store.set('outbox', Object.assign({}, ob, { deltas: keep(ob.deltas) }));
+    if (ids) { for (const k of rkeys || []) store.del('last:' + k); return; }
+    for (const k of store.keys('last:')) store.del(k);
+    store.del('lastmock'); store.del('lastunit'); lastResult = null;
+  }
+  async function doReset(u) {
+    const ids = u ? u.questions.map((q) => q.id) : null; const rkeys = u ? unitResultKeys(u) : null;
+    if (syncOn) {                       // サーバーの記録も消す（スマホとパソコンの両方がまっさらになる）
+      const r = await fetch(SYNC_URL + '/reset', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(u ? { ids, keys: rkeys } : { all: true }) });
+      if (!r.ok || r.redirected) throw new Error('reset ' + r.status);
+      const j = await r.json();
+      localReset(ids, rkeys); applyServer(j.state);
+    } else localReset(ids, rkeys);
+  }
+  function openResetSheet(u) {
+    const qs = u ? u.questions : allQ();
+    const done = qs.filter((q) => progress[q.id] && progress[q.id].n).length;
+    const lm = !u && store.get('lastmock', null);
+    const back = h('div', { class: 'sheet-back', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sheet-t', onclick: (e) => { if (e.target === back) back.remove(); } });
+    const msg = h('p', { class: 'small reset-err', role: 'alert' });
+    const ok = h('button', { class: 'btn btn--danger', id: 'reset-ok', disabled: !done && !lm, onclick: async () => {
+      ok.disabled = true; ok.textContent = 'リセットしています…';
+      try {
+        await doReset(u); back.remove();
+        justReset = (u ? u.label + '「' + u.title + '」' : 'すべて') + 'の記録をリセットしました。まっさらな状態から解き直せます。';
+        if (u) { render(); } else go('home');
+      } catch (e) { ok.disabled = false; ok.textContent = 'もう一度リセットする'; msg.textContent = 'リセットできませんでした。通信の状態を確かめて、もう一度お試しください。'; }
+    } }, u ? 'この分野の記録を消す' : 'すべての記録を消す');
+    back.append(h('div', { class: 'sheet' },
+      h('h2', { id: 'sheet-t' }, u ? 'この分野の記録をリセットしますか' : '学習記録をリセットしますか'),
+      h('p', null, u ? u.label + '「' + u.title + '」の ' + qs.length + '問のうち、解いた ' + done + '問の記録と、この分野の練習の結果を消します。ほかの分野の記録は残ります。'
+        : '解いた ' + done + '問の記録、練習と模擬試験の結果（' + (lm ? '前回 ' + lm.ok + '/' + lm.total : 'なし') + '）、苦手分析、「前回ここ」の印を消します。教則の読んだ位置は残ります。'),
+      h('p', { class: 'small muted' }, '1週間後・1か月後など、少し忘れたころに解き直すと記憶に定着しやすくなります。' + (syncOn ? 'スマホとパソコンの両方の記録が消え、元に戻せません。' : '消した記録は元に戻せません。')),
+      !u ? h('p', { class: 'small muted' }, '分野ごとに消すときは、各分野のページのいちばん下から消せます。') : null,
+      msg,
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn', id: 'reset-cancel', onclick: () => back.remove() }, 'やめる'),
+        ok)));
+    document.body.append(back); back.querySelector('#reset-cancel').focus();
   }
 
   // ---------- 苦手分野の分析（まちがえた傾向から、見直す所をすすめる） ----------
@@ -723,6 +788,7 @@
         h('p', { class: 'eyebrow' }, u.label + '　第' + u.chapter + '章 ' + u.chapter_title),
         h('h1', null, u.title),
         h('p', { class: 'muted', style: 'margin-top:8px' }, u.summary)),
+      shownReset ? h('p', { class: 'reset-done', id: 'reset-done', role: 'status' }, '✓ ' + shownReset) : null,
       u.video ? h('div', { class: 'links' }, h('a', { class: 'chip', href: yt(u, 0), target: '_blank', rel: 'noopener' }, '動画を最初から見る（' + mmss(u.video.duration_sec) + '）')) : null,
       h('section', null,
         h('h2', { style: 'margin-bottom:6px' }, '要点'),
@@ -735,7 +801,12 @@
             u.video ? h('div', { class: 'links' }, (t.video_segments || []).filter((s) => s.kind !== 'practice').slice(0, 2).map((s) =>
               h('a', { class: 'chip', href: yt(u, s.start), target: '_blank', rel: 'noopener' }, (s.kind === 'lecture' ? '解説を動画で見る' : '教則の確認を動画で見る') + '（' + mmss(s.start) + '〜）'))) : null,
             !u.video && t.vr && META && META.videos ? h('div', { class: 'links' }, t.vr.slice(0, 2).map((v) => pinChip(v.ep, v.start, v.end, '講習動画で見る：'))) : null,
-            h('p', { class: 'note' }, '教則：' + t.kyosoku), topicCrop(t)))))));
+            h('p', { class: 'note' }, '教則：' + t.kyosoku), topicCrop(t)))))),
+      (() => {
+        const s = unitStat(u);
+        return h('div', { class: 'reset-line' },
+          s.done ? h('button', { class: 'linkbtn', type: 'button', id: 'unit-reset', onclick: () => openResetSheet(u) }, '🔄 この分野の記録をリセット（解いた ' + s.done + '問）') : null);
+      })());
     const rest = unanswered(u).length; const partial = rest > 0 && rest < u.questions.length;
     dock(
       partial ? h('button', { class: 'btn btn--primary', id: 'unit-rest', onclick: () => startUnitRest(u) }, '続きから（残り' + rest + '問）') : null,
@@ -1293,6 +1364,15 @@
   /** サーバーの記録＋まだ届いていない回答 → 画面と端末の記録 */
   function applyServer(st) {
     st = st || {};
+    if (st.cut) {                       // ほかの端末でリセットされていたら、この端末に残っているリセット前の分も捨てる
+      const c = st.cut; const cq = (id) => Math.max(c.all || 0, (c.q && c.q[id]) || 0); const cr = (k) => Math.max(c.all || 0, (c.r && c.r[k]) || 0);
+      const fresh = (m) => { const o = {}; for (const [id, d] of Object.entries(m || {})) if ((d.at || 0) > cq(id)) o[id] = d; return o; };
+      store.set('pending', fresh(store.get('pending', {})));
+      const ob0 = store.get('outbox', null); if (ob0) store.set('outbox', Object.assign({}, ob0, { deltas: fresh(ob0.deltas) }));
+      for (const k of store.keys('last:')) { const r = store.get(k, null); if (!r || (r.at || 0) <= cr(k.slice(5))) store.del(k); }
+      const m0 = store.get('lastmock', null); if (m0 && (m0.at || 0) <= (c.all || 0)) store.del('lastmock');
+      if (c.all && (store.get('resetseen', 0) || 0) < c.all) { store.del('lastunit'); store.set('resetseen', c.all); }
+    }
     const ob = store.get('outbox', null);
     progress = addDeltas(addDeltas(st.progress || {}, ob && ob.deltas), store.get('pending', {}));
     store.set('progress', progress);
