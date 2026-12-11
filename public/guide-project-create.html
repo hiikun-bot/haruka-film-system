@@ -180,7 +180,7 @@ body{background:linear-gradient(180deg,#F5FCFC 0%,#fff 100%);color:var(--text);l
     <div class="step-card-title">🔑 だれが作れる？</div>
     <p>案件の作成・編集がフルにできるのは <b>管理者・秘書・プロデューサー（P兼D含む）</b> です。<b>ディレクター</b> にも、次の3つが開放されています。</p>
     <ul>
-      <li><b>案件・クライアントの新規追加</b>：案件タブの「＋ クライアント追加」／クライアント行の「＋ 案件追加」が押せます（新規追加のみ。案件名や担当など<b>既存案件の編集</b>はP層に依頼します）。</li>
+      <li><b>案件・クライアントの新規追加</b>：案件タブの「＋ クライアント追加」／クライアント行の「＋ 案件追加」が押せます（<b>自分が追加した案件</b>は、あとから「編集」で案件名・担当（P・D）などを直せます。クリエイティブがまだ1件も無いうちは「🗑️ 削除」で消すこともできます。<b>ほかの人が追加した案件</b>の編集はP層に依頼します）。</li>
       <li><b>成果物グループ・単価の設定</b>：案件行の「💴 単価」ボタンから。入れた単価は <b>管理者の承認待ち</b> になりますが、承認前でも集計にはそのまま反映されます（STEP 4）。</li>
       <li><b>通知連携先（Slack／Chatwork）の設定</b>：案件行・クライアント見出しの「🔔 通知」ボタンから（STEP 3）。</li>
     </ul>
@@ -359,7 +359,7 @@ body{background:linear-gradient(180deg,#F5FCFC 0%,#fff 100%);color:var(--text);l
       <input class="mock-input" type="text" value="https://ワークスペース名.slack.com/archives/C..." readonly>
     </div>
     <p style="margin-top:6px">Slack チャンネルURL は、Slack でチャンネル名をクリック →「<b>リンクをコピー</b>」で取得した URL（<code>.../archives/C…</code>）をそのまま貼れます。デスクトップアプリのアドレス（<code>app.slack.com/client/T…/C…</code>）でも構いません。この 2 つ以外の形式は保存時にエラーになります。Chatwork ルームID は数字のみです。</p>
-    <p style="margin-top:6px"><b>🎥 ディレクターの場合</b>：案件編集モーダルは開けませんが、案件一覧の各案件行とクライアント見出しに出る <b>「🔔 通知」</b> ボタンから、同じ2項目だけを設定する「🔔 通知連携先の設定」モーダルが開きます。通知の飛び先を自分で直せるので、「通知が来ない」ときはまずここを確認しましょう。</p>
+    <p style="margin-top:6px"><b>🎥 ディレクターの場合</b>：ほかの人が追加した案件の編集モーダルは開けませんが、案件一覧の各案件行とクライアント見出しに出る <b>「🔔 通知」</b> ボタンから、同じ2項目だけを設定する「🔔 通知連携先の設定」モーダルが開きます。通知の飛び先を自分で直せるので、「通知が来ない」ときはまずここを確認しましょう。</p>
   </div>
 
   <div class="wanpoint">
@@ -471,7 +471,7 @@ body{background:linear-gradient(180deg,#F5FCFC 0%,#fff 100%);color:var(--text);l
   <div class="trouble-list">
     <div class="trouble-item">
       <span class="trouble-icon">🚫</span>
-      <div><div class="trouble-q">「＋ 案件追加」ボタンが出ない</div><div class="trouble-a">案件・クライアントの追加は 管理者・秘書・プロデューサー・ディレクター（ディレクターは新規追加のみ。編集者・デザイナー・外部ディレクターは不可）。権限は <a href="/guide-roles-permissions.html" style="color:var(--em-dark);font-weight:700">ロールと権限ガイド</a> を確認</div></div>
+      <div><div class="trouble-q">「＋ 案件追加」ボタンが出ない</div><div class="trouble-a">案件・クライアントの追加は 管理者・秘書・プロデューサー・ディレクター（ディレクターは新規追加と、自分が追加した案件の編集のみ。編集者・デザイナー・外部ディレクターは不可）。権限は <a href="/guide-roles-permissions.html" style="color:var(--em-dark);font-weight:700">ロールと権限ガイド</a> を確認</div></div>
     </div>
     <div class="trouble-item">
       <span class="trouble-icon">🙋</span>

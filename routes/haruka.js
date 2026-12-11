@@ -1345,6 +1345,34 @@ router.post('/projects/serial-sheet-probe', requireAuth, requireAnyPermission('p
   }
 });
 
+// ===== 案件の作成者本人による編集・削除（ADR 066・バグ報告 3e48fcea） =====
+// project.create（新規作成だけの権限・director 既定）で案件を作った人は、
+// project.create_edit / project.delete が無くても「自分が作った案件」だけは直せる・消せる。
+// - 権限は実効ロール（VIEW AS 反映）で判定し、作成者かどうかは実ユーザー（req.user.id）で判定する（ADR 015）
+// - created_by 列が未適用の環境・作成者不明（列追加前の案件）は従来どおり 403
+// - 作成者として通したときは req.projectCreatorOnly = true（削除はクリエイティブ 0 件のときだけに絞るため）
+function requireProjectPermissionOrCreator(key) {
+  return async (req, res, next) => {
+    if (!req.isAuthenticated || !req.isAuthenticated()) return res.status(401).json({ error: 'ログインが必要です' });
+    try {
+      const codes = await getEffectiveRoleCodes(req);
+      const has = async (k) => (codes.length > 0
+        ? roleCodesHavePermission(codes, k)
+        : userHasPermission(getEffectiveRole(req), k));
+      if (await has(key)) return next();
+      if (await has('project.create')) {
+        const { data, error } = await supabase
+          .from('projects').select('created_by').eq('id', req.params.id).maybeSingle();
+        if (!error && data && data.created_by && req.user && data.created_by === req.user.id) {
+          req.projectCreatorOnly = true;
+          return next();
+        }
+      }
+      return res.status(403).json({ error: 'この操作の権限がありません' });
+    } catch (e) { return res.status(500).json({ error: e.message }); }
+  };
+}
+
 router.post('/projects', requireAuth, requireAnyPermission('project.create_edit', 'project.create'), async (req, res) => {
   const {
     client_id, name, status, producer_id, director_id,
@@ -1403,6 +1431,7 @@ router.post('/projects', requireAuth, requireAnyPermission('project.create_edit'
     sub_director_ids: subIds,
     sub_producer_ids: subPIds,
     liaison_user_id: liaison_user_id || null, // ADR 017: 外部D案件の窓口担当
+    created_by: req.user?.id || null, // ADR 066: 作成者本人は自分の案件を編集・削除できる
   };
   // ADR 024: Wチェック要否（案件単位）。boolean のときのみ反映、未指定は NULL=カテゴリ既定継承。
   if (typeof wcheck_required === 'boolean') insertPayload.wcheck_required = wcheck_required;
@@ -1440,6 +1469,12 @@ router.post('/projects', requireAuth, requireAnyPermission('project.create_edit'
     .insert(insertPayload)
     .select()
     .single();
+  // ADR 066 migration 未適用ガード（projects.created_by 列が無い）。後続のフォールバックにも残さない
+  if (error && /created_by/i.test(error.message || '')) {
+    delete insertPayload.created_by;
+    const retryCb = await supabase.from('projects').insert(insertPayload).select().single();
+    data = retryCb.data; error = retryCb.error;
+  }
   // ADR 038 追補 migration 未適用ガード（serial_sheet_used_column 列が無い）
   if (error && /serial_sheet_used_column/i.test(error.message || '') && insertPayload.serial_sheet_used_column !== undefined) {
     const { serial_sheet_used_column: _o8u, ...fallback8u } = insertPayload;
@@ -1521,7 +1556,7 @@ router.post('/projects', requireAuth, requireAnyPermission('project.create_edit'
 });
 
 // 案件更新
-router.put('/projects/:id', requireAuth, requirePermission('project.create_edit'), async (req, res) => {
+router.put('/projects/:id', requireAuth, requireProjectPermissionOrCreator('project.create_edit'), async (req, res) => {
   const {
     name, status, producer_id, director_id,
     sheet_url, regulation_url, admin_note, start_date, end_date,
@@ -1866,7 +1901,7 @@ router.post('/projects/:id/sync-sheet', requireAuth, requirePermission('project.
 // FK ON DELETE CASCADE により自動で削除される。
 // 監査ログ (project_deletion_logs) に必ず INSERT してから projects を削除する。
 // 削除理由は必須（5文字以上推奨／空欄は400）。
-router.delete('/projects/:id', requireAuth, requirePermission('project.delete'), async (req, res) => {
+router.delete('/projects/:id', requireAuth, requireProjectPermissionOrCreator('project.delete'), async (req, res) => {
   const projectId = req.params.id;
   const reason = (req.body?.reason ?? '').toString().trim();
   if (!reason) {
@@ -1900,6 +1935,14 @@ router.delete('/projects/:id', requireAuth, requirePermission('project.delete'),
     .select('id', { count: 'exact', head: true })
     .eq('project_id', projectId);
   if (cntErr) return res.status(500).json({ error: cntErr.message });
+
+  // ADR 066: 作成者本人（project.delete 無し）が消せるのは、まだクリエイティブが無い案件だけ。
+  // 作り直し・入れ間違いの取り消しのための削除で、制作が動き出した案件は管理者に任せる
+  if (req.projectCreatorOnly && (relCount || 0) > 0) {
+    return res.status(400).json({
+      error: `この案件にはクリエイティブが ${relCount} 件あるため、作成者の方は削除できません。管理者に削除を依頼してください。`,
+    });
+  }
 
   // 監査ログ INSERT （削除前に記録）
   const { error: logErr } = await supabase
