@@ -74,6 +74,7 @@
 | 📇 名刺アプリからの受け皿 / 別システムの名刺アプリ（正本）から届く人の情報 / `/intake/meishi/v1` / 署名（HMAC）/ meishi_people / MEISHI_INTAKE_SECRET | [decisions/064](docs/design/decisions/064-meishi-app-intake.md) |
 | 🏦 あおぞら銀行 API / 総合振込 / bulk-transfer / 振込依頼の承認 / payout.transfer / 再認証 / 口座変更ガード / 源泉徴収台帳 / 支払調書 / withholding | [decisions/054](docs/design/decisions/054-aozora-bank-api-transfer.md) |
 | 🌐 みんなのポートフォリオ / 外部作品 / portfolio_external_works / URL 貼り付け（YouTube・Drive 共有・リンク）/ 直送アップロード / AI 提案（ENABLE_PORTFOLIO_AI_SUGGEST）/ inspect | [decisions/045](docs/design/decisions/045-portfolio-external-works.md) |
+| ✏️ 案件の作成者本人による編集・削除 / projects.created_by / requireProjectPermissionOrCreator / canEditThisProject / canDeleteThisProject | [decisions/066](docs/design/decisions/066-project-creator-can-edit.md) |
 | 共通の設計原則・新ADR を書くときの指針 | [philosophy.md](docs/design/philosophy.md) |
 | ball_holder / user.role / feed統合 / マスタ統廃合 | [open-questions.md](docs/design/open-questions.md) |
 | 用語の正準形を確認したい | [glossary.md](docs/design/glossary.md) |

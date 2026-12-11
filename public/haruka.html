@@ -13251,9 +13251,9 @@ function renderProjectsView() {
             ${p.regulation_url ? `<a href="${p.regulation_url}" target="_blank" class="btn-sm" style="text-decoration:none;white-space:nowrap">レギュレーション ↗</a>` : ''}
             ${joinRequestRowButtonsHtml(p)}
             <span class="status-chip ${statusClass(p.status)}">${p.status}</span>
-            ${canEditProject() ? `<button class="btn-sm" onclick="event.stopPropagation();openEditProjectById('${p.id}')">編集</button>` : ''}
-            ${!canEditProject() && canEditProjectPricing() ? `<button class="btn-sm" onclick="event.stopPropagation();openProjectPricing('${p.id}')" title="成果物グループ・単価の設定（承認権限が無ければ管理者の承認待ちになります）">💴 単価</button>` : ''}
-            ${!canEditProject() && canEditNotification() ? `<button class="btn-sm" onclick="event.stopPropagation();openNotificationModal('project','${p.id}')" title="通知連携先（Slack/Chatwork）の設定">🔔 通知</button>` : ''}
+            ${canEditThisProject(p) ? `<button class="btn-sm" onclick="event.stopPropagation();openEditProjectById('${p.id}')">編集</button>` : ''}
+            ${!canEditThisProject(p) && canEditProjectPricing() ? `<button class="btn-sm" onclick="event.stopPropagation();openProjectPricing('${p.id}')" title="成果物グループ・単価の設定（承認権限が無ければ管理者の承認待ちになります）">💴 単価</button>` : ''}
+            ${!canEditThisProject(p) && canEditNotification() ? `<button class="btn-sm" onclick="event.stopPropagation();openNotificationModal('project','${p.id}')" title="通知連携先（Slack/Chatwork）の設定">🔔 通知</button>` : ''}
             ${canEditProject() ? `<button class="btn-sm" style="color:${p.is_hidden?'var(--em-dark)':'#999'}" onclick="event.stopPropagation();toggleHideProject('${p.id}',${!!p.is_hidden})" title="${p.is_hidden?'表示に戻す':'非表示にする'}">${p.is_hidden?'再表示':'非表示'}</button>` : ''}
           </div>`;
         }).join('')
@@ -21387,6 +21387,19 @@ function canEditProject() {
   return hasPermission('project.create_edit');
 }
 
+// ADR 066（バグ報告 3e48fcea）: project.create（新規作成だけ）で案件を作った人は、自分の作った案件に限り編集・削除できる。
+// 権限は実効ロール（hasPermission・VIEW AS 反映）、作成者かどうかは実ユーザー（currentUser.id）で判定する（ADR 015）。
+// created_by が無い案件（列追加前に作られたもの）は対象外。サーバーも requireProjectPermissionOrCreator で同じ判定をする。
+function isOwnCreatedProject(p) {
+  return !!(p && p.created_by && currentUser && p.created_by === currentUser.id && hasPermission('project.create'));
+}
+function canEditThisProject(p) {
+  return canEditProject() || isOwnCreatedProject(p);
+}
+function canDeleteThisProject(p) {
+  return hasPermission('project.delete') || isOwnCreatedProject(p);
+}
+
 // 案件・クライアントの「新規作成」可否。project.create は新規作成のみの限定権限
 // （director に開放）。create_edit 保持者は従来どおり作成も編集も可（ADR 015・hasPermission 判定）。
 function canCreateProject() {
@@ -22280,7 +22293,8 @@ async function openProjectPricing(projectId, closeModalId) {
   openEditProject(p);          // 内部で switchProjectTab('main') される
   switchProjectTab('estimate'); // ので、その後に見積・費用タブへ切り替える
   // ADR 037: create_edit 無し（pricing_edit のみ）の保持者は単価専用モード（他タブ・保存ボタンを隠す）
-  applyProjectModalPricingOnlyMode(!canEditProject());
+  // ADR 066: 自分が作った案件なら全タブを開いたままにする（基本情報も直せる）
+  applyProjectModalPricingOnlyMode(!canEditThisProject(p));
   // 成果物グループの見出しを画面内に入れる（描画完了を待つ）
   requestAnimationFrame(() => {
     const sec = document.getElementById('p-lines-section');
@@ -22443,9 +22457,9 @@ function openEditProject(p) {
   // switchProjectTab('main') 済みなので両親パネルは非表示・基本情報タブが選択された状態。
   // 「💰 収支」タブは廃止。案件カードの「報酬」ボタンから直接 modal-project-finance を開く
 
-  // 削除ボタン: 編集モードかつ project.delete 権限保有時のみ表示
+  // 削除ボタン: 編集モードかつ project.delete 権限保有時、または自分が作った案件（ADR 066）のとき表示
   const pDelBtn = document.getElementById('p-delete-btn');
-  if (pDelBtn) pDelBtn.style.display = hasPermission('project.delete') ? '' : 'none';
+  if (pDelBtn) pDelBtn.style.display = canDeleteThisProject(p) ? '' : 'none';
 
   // 成果物グループ（lines）セクション表示 + ロード（Stage 4a）
   const linesSec = document.getElementById('p-lines-section');

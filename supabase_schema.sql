@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS projects (
   status TEXT DEFAULT '提案中',
   producer_id UUID REFERENCES users(id),
   director_id UUID REFERENCES users(id),
+  created_by UUID REFERENCES users(id) ON DELETE SET NULL, -- ADR 066: 作成者（本人は自分の案件を編集・削除できる）
   sheet_url TEXT,
   admin_note TEXT,
   start_date DATE,
