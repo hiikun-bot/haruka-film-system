@@ -6,6 +6,7 @@
 //   Google で確認 → /auth/google/reauth → /haruka.html?page=passkey&reauth=ok に戻り、この画面を開き直す
 (function () {
   const NUDGE_KEY = 'hfs_passkey_nudge_until';     // 「あとで」を押したら 30 日出さない
+  const HERE_KEY = 'hfs_passkey_registered_here';  // この端末で登録した（名前を変えてもおすすめを出さない）
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (iso) => { if (!iso) return '—'; try { return new Date(iso).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (_) { return '—'; } };
   const toast = (m, t) => { if (typeof showToast === 'function') showToast(m, t); else alert(m); };
@@ -98,6 +99,7 @@
       hideNudge();
       toast('この端末を登録しました。次から顔認証・指紋でログインできます', 'success');
       localStorage.removeItem(NUDGE_KEY);
+      localStorage.setItem(HERE_KEY, '1');
       await loadList();
     } catch (e) {
       if (e.code === 'reauth_required') showReauth(e.data && e.data.google_reauth_available);
@@ -128,11 +130,18 @@
     loadList();
   };
 
-  // ---- スマホで、まだ登録していない人に 1 回だけおすすめを出す ----
+  // ---- まだこの端末を登録していない人に 1 回だけおすすめを出す ----
+  //   スマホ: パスキーが 1 つも無い人だけ（従来どおり）
+  //   パソコン（Touch ID・Windows Hello などがあるもの）: スマホだけ登録していても、このパソコンの OS 名の鍵が無ければ出す。
+  //   鍵は端末ごとに別なので、スマホで登録済みでもパソコンでは指紋が使えないため。
   async function nudge() {
     try {
       if (!window.HfsPasskey || !(await HfsPasskey.platformAvailable())) return;
-      if (!window.matchMedia('(max-width: 768px)').matches && !/iPhone|iPad|Android/.test(navigator.userAgent)) return;
+      const ua = navigator.userAgent;
+      const isMobile = window.matchMedia('(max-width: 768px)').matches || /iPhone|iPad|Android/.test(ua);
+      const pcOs = isMobile ? '' : /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : '';
+      if (!isMobile && !pcOs) return;
+      if (!isMobile && localStorage.getItem(HERE_KEY)) return;                    // このパソコンで登録した
       if (Number(localStorage.getItem(NUDGE_KEY) || 0) > Date.now()) return;
       if (/[?&]page=passkey\b/.test(location.search)) return;                    // 登録画面を開いて戻ってきたところ
       const modal = document.getElementById('modal-passkeys');
@@ -140,15 +149,17 @@
       const res = await fetch('/api/haruka/passkeys', { credentials: 'include' });
       if (!res.ok) return;
       const data = await res.json();
-      if (data.ready === false || data.rp_ok === false || (data.items || []).length) return;
+      if (data.ready === false || data.rp_ok === false) return;
+      const items = data.items || [];
+      if (isMobile ? items.length : items.some((p) => String(p.device_name || '').startsWith(pcOs))) return;
       const m2 = document.getElementById('modal-passkeys');
       if (m2 && m2.classList.contains('open')) return;
       if (document.getElementById('pk-nudge')) return;
       const bar = document.createElement('div');
       bar.id = 'pk-nudge';
       bar.setAttribute('role', 'status');
-      bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9000;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:#1a1a1a;color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.3);font-size:13px;line-height:1.5';
-      bar.innerHTML = '<span style="font-size:20px" aria-hidden="true">🔐</span><span style="flex:1">次から<b>顔認証・指紋だけ</b>でログインできます</span>'
+      bar.style.cssText = 'position:fixed;left:12px;right:12px;max-width:560px;margin:0 auto;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9000;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:#1a1a1a;color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.3);font-size:13px;line-height:1.5';
+      bar.innerHTML = '<span style="font-size:20px" aria-hidden="true">🔐</span><span style="flex:1">' + (isMobile ? '次から<b>顔認証・指紋だけ</b>でログインできます' : '次から<b>このパソコンの指紋</b>（' + (pcOs === 'Mac' ? 'Touch ID' : 'Windows Hello') + '）でログインできます') + '</span>'
         + '<button type="button" id="pk-nudge-yes" style="border:0;border-radius:999px;padding:8px 14px;background:#4ECDC4;color:#0f3d3a;font-weight:700;font-size:13px">登録する</button>'
         + '<button type="button" id="pk-nudge-no" aria-label="あとで" style="border:0;background:none;color:#fff;opacity:.7;font-size:13px;padding:8px 4px">あとで</button>';
       document.body.appendChild(bar);
