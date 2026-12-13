@@ -171,6 +171,8 @@
   .tips p { font-size: 15px; }
   .fig { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .fig svg { display: block; width: 100%; height: auto; }
+  .aim { padding: 12px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--brand); }
+  .aim p { margin: 0; font-size: 16px; line-height: 1.75; }
   .figs-box { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 4px; }
   .links { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--accent); font-size: 14px; font-weight: 500; text-decoration: none; }
@@ -1233,6 +1235,7 @@
           item.ok && s.streak >= 3 ? h('span', { class: 'streak' }, s.streak + '問連続正解 🔥') : null),
         q.format === 'choice3' && !item.ok ? h('p', null, h('b', null, '正しい答え：'), rightLabel(item)) : null,
         q.format === 'tf' && !item.ok ? h('p', null, h('b', null, '正しい答え：'), rightLabel(item)) : null,
+        q.aim ? h('div', { class: 'aim' }, h('div', { class: 'where-h' }, '🎯 この問題のねらい'), h('p', null, q.aim)) : null,
         whereMap(q), pointsMap(item), topicFigs(q),
         h('p', { class: 'explain' }, q.explanation),
         q.basis === 'lecture' ? h('p', { class: 'note' }, 'この問題は、講義の説明をもとにしています（教則には書かれていない内容）。') : null,
@@ -1377,6 +1380,7 @@
           h('summary', null, h('span', { class: 'mark ' + (it.ok ? 'mark--ok' : 'mark--ng'), 'aria-label': it.ok ? '正解' : '不正解' }, it.ok ? '○' : '×'), h('span', null, h('span', { class: 'small muted' }, '問' + (k + 1) + '　' + u.subject), h('br'), it.q.stem)),
           h('div', { class: 'inner' },
             h('dl', { class: 'ans', style: 'margin:0' }, h('dt', null, 'あなたの答え'), h('dd', null, pickedLabel(it)), h('dt', null, '正しい答え'), h('dd', null, rightLabel(it))),
+            it.q.aim ? h('div', { class: 'aim' }, h('div', { class: 'where-h' }, '🎯 この問題のねらい'), h('p', null, it.q.aim)) : null,
             h('p', null, it.q.explanation),
             h('p', { class: 'note' }, '教則：' + TMAP[it.q.topic].t.kyosoku),
             qCrop(it.q) || h('div', { class: 'links' }, kyoChip(TMAP[it.q.topic].t, it.q)),
