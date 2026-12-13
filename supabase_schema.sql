@@ -1116,6 +1116,8 @@ INSERT INTO role_permissions (role, permission_key, allowed) VALUES
   ('admin','project.create_edit',true),('secretary','project.create_edit',true),('producer','project.create_edit',true),('producer_director','project.create_edit',true),
   -- 案件・クライアントの新規作成のみ（単価・既存編集は含まない）。director にも開放（migration 2026-08-26_project_create_permission.sql）
   ('admin','project.create',true),('secretary','project.create',true),('producer','project.create',true),('producer_director','project.create',true),('director','project.create',true),
+  -- 既存案件の基本情報の修正＋クリエイティブ 0 件の案件の削除（お金の項目は含まない）。director にも開放（migration 2026-12-13_project_edit_basic_permission.sql）
+  ('admin','project.edit_basic',true),('secretary','project.edit_basic',true),('producer','project.edit_basic',true),('producer_director','project.edit_basic',true),('director','project.edit_basic',true),
   -- ADR 037: 成果物グループ・単価の編集を director にも開放。承認（確定）は admin のみ（migration 2026-09-03_line_pricing_approval.sql）
   ('admin','project.pricing_edit',true),('secretary','project.pricing_edit',true),('producer','project.pricing_edit',true),('producer_director','project.pricing_edit',true),('director','project.pricing_edit',true),
   ('admin','project.pricing_approve',true),

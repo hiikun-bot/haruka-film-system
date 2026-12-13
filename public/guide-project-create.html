@@ -178,9 +178,10 @@ body{background:linear-gradient(180deg,#F5FCFC 0%,#fff 100%);color:var(--text);l
 
   <div class="step-card">
     <div class="step-card-title">🔑 だれが作れる？</div>
-    <p>案件の作成・編集がフルにできるのは <b>管理者・秘書・プロデューサー（P兼D含む）</b> です。<b>ディレクター</b> にも、次の3つが開放されています。</p>
+    <p>案件の作成・編集がフルにできるのは <b>管理者・秘書・プロデューサー（P兼D含む）</b> です。<b>ディレクター</b> にも、次の4つが開放されています。</p>
     <ul>
-      <li><b>案件・クライアントの新規追加</b>：案件タブの「＋ クライアント追加」／クライアント行の「＋ 案件追加」が押せます（新規追加のみ。案件名や担当など<b>既存案件の編集</b>はP層に依頼します）。</li>
+      <li><b>案件・クライアントの新規追加</b>：案件タブの「＋ クライアント追加」／クライアント行の「＋ 案件追加」が押せます（クライアントの編集はP層に依頼します）。</li>
+      <li><b>案件の基本情報の修正</b>：案件行の「編集」ボタンから、案件名・期間・プロデューサー／ディレクター・ステータス・シートURLなどを直せます。<b>請求タイミング</b>と<b>非表示</b>の切り替えはP層に依頼します。クリエイティブが <b>1件もない案件</b>（登録ミス・二重登録）なら、編集画面の「🗑️ 削除」で消せます。</li>
       <li><b>成果物グループ・単価の設定</b>：案件行の「💴 単価」ボタンから。入れた単価は <b>管理者の承認待ち</b> になりますが、承認前でも集計にはそのまま反映されます（STEP 4）。</li>
       <li><b>通知連携先（Slack／Chatwork）の設定</b>：案件行・クライアント見出しの「🔔 通知」ボタンから（STEP 3）。</li>
     </ul>
@@ -471,7 +472,11 @@ body{background:linear-gradient(180deg,#F5FCFC 0%,#fff 100%);color:var(--text);l
   <div class="trouble-list">
     <div class="trouble-item">
       <span class="trouble-icon">🚫</span>
-      <div><div class="trouble-q">「＋ 案件追加」ボタンが出ない</div><div class="trouble-a">案件・クライアントの追加は 管理者・秘書・プロデューサー・ディレクター（ディレクターは新規追加のみ。編集者・デザイナー・外部ディレクターは不可）。権限は <a href="/guide-roles-permissions.html" style="color:var(--em-dark);font-weight:700">ロールと権限ガイド</a> を確認</div></div>
+      <div><div class="trouble-q">「＋ 案件追加」ボタンが出ない</div><div class="trouble-a">案件・クライアントの追加は 管理者・秘書・プロデューサー・ディレクター（編集者・デザイナー・外部ディレクターは不可）。権限は <a href="/guide-roles-permissions.html" style="color:var(--em-dark);font-weight:700">ロールと権限ガイド</a> を確認</div></div>
+    </div>
+    <div class="trouble-item">
+      <span class="trouble-icon">🗑️</span>
+      <div><div class="trouble-q">ディレクターで「🗑️ 削除」ボタンが出ない／「削除できません」と出る</div><div class="trouble-a">ディレクターが消せるのは、クリエイティブが1件もない案件だけです。クリエイティブが入っている案件の削除は、管理者・プロデューサーに依頼してください</div></div>
     </div>
     <div class="trouble-item">
       <span class="trouble-icon">🙋</span>

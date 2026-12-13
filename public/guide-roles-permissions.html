@@ -185,7 +185,7 @@ body{background:linear-gradient(180deg,#F5FCFC 0%,#fff 100%);color:var(--text);l
     </div>
     <div class="role-row">
       <span class="role-chip" style="background:#1E8449">🎥 ディレクター（director）</span>
-      <span class="role-desc">制作進行の中心。既定で案件・クライアントの新規追加、成果物グループ・単価の設定（管理者の承認待ちになる）、ランク・単価列の表示、メンバー一覧閲覧などが可能。案件本体の編集は除く。</span>
+      <span class="role-desc">制作進行の中心。既定で案件・クライアントの新規追加、成果物グループ・単価の設定（管理者の承認待ちになる）、ランク・単価列の表示、メンバー一覧閲覧などが可能。案件は基本情報（案件名・期間・P/D・ステータスなど）の修正と、クリエイティブ0件の案件の削除まで。請求タイミング・非表示の切り替えは除く。</span>
     </div>
     <div class="role-row">
       <span class="role-chip" style="background:#7E5109">✂️ 編集者（editor）</span>
@@ -305,6 +305,7 @@ body{background:linear-gradient(180deg,#F5FCFC 0%,#fff 100%);color:var(--text);l
         <tr><th style="text-align:left">権限</th><th>管理者</th><th>秘書</th><th>プロデューサー</th><th>ディレクター</th><th>編集者</th></tr>
         <tr><td class="perm-sec" colspan="6">案件管理</td></tr>
         <tr><td>案件・クライアントの新規追加</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td></tr>
+        <tr><td>案件の基本情報の修正＋クリエイティブ0件の案件の削除</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td></tr>
         <tr><td>案件作成・編集</td><td>✅</td><td>✅</td><td>✅</td><td>—</td><td>—</td></tr>
         <tr><td>成果物グループ・単価の編集（承認権限が無ければ承認待ち）</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>—</td></tr>
         <tr><td>単価の承認・差し戻し（保持者の変更は即確定）</td><td>✅</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>

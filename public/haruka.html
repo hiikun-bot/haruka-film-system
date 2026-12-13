@@ -13257,9 +13257,9 @@ function renderProjectsView() {
             ${p.regulation_url ? `<a href="${p.regulation_url}" target="_blank" class="btn-sm" style="text-decoration:none;white-space:nowrap">レギュレーション ↗</a>` : ''}
             ${joinRequestRowButtonsHtml(p)}
             <span class="status-chip ${statusClass(p.status)}">${p.status}</span>
-            ${canEditProject() ? `<button class="btn-sm" onclick="event.stopPropagation();openEditProjectById('${p.id}')">編集</button>` : ''}
+            ${canEditProjectBasic() ? `<button class="btn-sm" onclick="event.stopPropagation();openEditProjectById('${p.id}')"${canEditProject() ? '' : ` title="案件名・期間・P/D・ステータスなどを直せます（請求タイミング・単価以外）"`}>編集</button>` : ''}
             ${!canEditProject() && canEditProjectPricing() ? `<button class="btn-sm" onclick="event.stopPropagation();openProjectPricing('${p.id}')" title="成果物グループ・単価の設定（承認権限が無ければ管理者の承認待ちになります）">💴 単価</button>` : ''}
-            ${!canEditProject() && canEditNotification() ? `<button class="btn-sm" onclick="event.stopPropagation();openNotificationModal('project','${p.id}')" title="通知連携先（Slack/Chatwork）の設定">🔔 通知</button>` : ''}
+            ${!canEditProjectBasic() && canEditNotification() ? `<button class="btn-sm" onclick="event.stopPropagation();openNotificationModal('project','${p.id}')" title="通知連携先（Slack/Chatwork）の設定">🔔 通知</button>` : ''}
             ${canEditProject() ? `<button class="btn-sm" style="color:${p.is_hidden?'var(--em-dark)':'#999'}" onclick="event.stopPropagation();toggleHideProject('${p.id}',${!!p.is_hidden})" title="${p.is_hidden?'表示に戻す':'非表示にする'}">${p.is_hidden?'再表示':'非表示'}</button>` : ''}
           </div>`;
         }).join('')
@@ -20967,6 +20967,8 @@ const _ROLE_PERMS_FALLBACK = {
   'secretary|project.create_edit': true, 'producer|project.create_edit': true, 'producer_director|project.create_edit': true,
   // 案件・クライアントの新規作成のみ（単価・既存編集は含まない）。director に開放（migration 2026-08-26_project_create_permission.sql）
   'secretary|project.create': true, 'producer|project.create': true, 'producer_director|project.create': true, 'director|project.create': true,
+  // 既存案件の基本情報の修正＋クリエイティブ 0 件の案件の削除（お金の項目は含まない）。director に開放（migration 2026-12-13_project_edit_basic_permission.sql）
+  'secretary|project.edit_basic': true, 'producer|project.edit_basic': true, 'producer_director|project.edit_basic': true, 'director|project.edit_basic': true,
   // ADR 037: 成果物グループ・単価の編集。director にも開放（承認権限 project.pricing_approve は admin のみ = 'admin|*'）
   'secretary|project.pricing_edit': true, 'producer|project.pricing_edit': true, 'producer_director|project.pricing_edit': true, 'director|project.pricing_edit': true,
   // 通知連携先（Slack/Chatwork）の設定。director 以上に開放（migration 2026-08-19_project_notification_edit_permission.sql）
@@ -21397,6 +21399,22 @@ function canEditProject() {
 // （director に開放）。create_edit 保持者は従来どおり作成も編集も可（ADR 015・hasPermission 判定）。
 function canCreateProject() {
   return hasPermission('project.create') || canEditProject();
+}
+
+// 既存案件の「基本情報（案件名・期間・P/D・ステータス・URL 等）」の修正可否。
+// project.edit_basic は director に開放（お金の項目＝請求タイミング・単価・D費や非表示は含まない）。
+// create_edit 保持者は従来どおり全部直せる（ADR 015・hasPermission 判定）。
+function canEditProjectBasic() {
+  return hasPermission('project.edit_basic') || canEditProject();
+}
+
+// 案件の削除ボタンを出すか。project.delete 保持者は従来どおり。
+// project.edit_basic 保持者は、クリエイティブが 0 件の案件（登録ミス・二重登録）だけ。最終判定はサーバー。
+function canDeleteProjectRow(p) {
+  if (hasPermission('project.delete')) return true;
+  if (!hasPermission('project.edit_basic') || !p) return false;
+  const n = Array.isArray(allCreatives) ? allCreatives.filter(c => c?.project_id === p.id).length : 0;
+  return n === 0;
 }
 
 // ADR 037: 成果物グループ・単価の編集可否。create_edit 保持者は従来どおり、pricing_edit（director 既定）にも開放。
@@ -22097,6 +22115,9 @@ function openProjectModal(preClientId) {
   document.getElementById('p-modal-title').textContent = '新規案件';
   document.getElementById('p-id').value = '';
   document.getElementById('p-submit-btn').textContent = '追加する';
+  // 直前に「基本情報だけモード」で編集を開いていても、新規追加では請求タイミングを選べる状態に戻す
+  applyProjectModalPricingOnlyMode(false);
+  applyProjectModalBasicOnlyMode(false);
 
   const cSel = document.getElementById('p-client-id');
   // 取引終了（非表示）のクライアントは新規案件の選択肢に出さない。
@@ -22262,6 +22283,31 @@ function applyProjectModalPricingOnlyMode(on) {
     const pDelBtn = document.getElementById('p-delete-btn');
     if (pDelBtn) pDelBtn.style.display = 'none';
   }
+}
+
+// 案件編集モーダルの「基本情報だけモード」切替（project.edit_basic のみ・create_edit 無し）。
+// PUT /projects/:id は通るが、請求タイミング・非表示はサーバーが無視する。商材・訴求軸・チェックリスト・工程表は
+// create_edit ガードの API を使うのでタブごと隠す。💰 見積・費用は単価編集権限（pricing_edit）があるときだけ残す。
+function applyProjectModalBasicOnlyMode(on) {
+  const modal = document.getElementById('modal-project');
+  if (!modal) return;
+  modal.dataset.basicOnly = on ? '1' : '';
+  if (on) {
+    ['products', 'appeal-axes', 'checklist', 'process'].forEach(t => {
+      const btn = document.getElementById(`p-tab-btn-${t}`);
+      if (btn) btn.style.display = 'none';
+    });
+    const estBtn = document.getElementById('p-tab-btn-estimate');
+    if (estBtn) estBtn.style.display = canEditProjectPricing() ? '' : 'none';
+  }
+  const bt = document.getElementById('p-billing-timing');
+  if (bt) {
+    bt.disabled = !!on;
+    bt.title = on ? '請求タイミングの変更は管理者・プロデューサーに依頼してください' : '';
+  }
+  const hiddenChk = document.getElementById('p-is-hidden');
+  const hiddenLabel = hiddenChk ? hiddenChk.closest('label') : null;
+  if (hiddenLabel && on) hiddenLabel.style.visibility = 'hidden';
 }
 
 async function openProjectPricing(projectId, closeModalId) {
@@ -22449,9 +22495,12 @@ function openEditProject(p) {
   // switchProjectTab('main') 済みなので両親パネルは非表示・基本情報タブが選択された状態。
   // 「💰 収支」タブは廃止。案件カードの「報酬」ボタンから直接 modal-project-finance を開く
 
-  // 削除ボタン: 編集モードかつ project.delete 権限保有時のみ表示
+  // 削除ボタン: 編集モードかつ project.delete 権限保有時に表示。
+  // project.edit_basic（director 既定）は「クリエイティブ 0 件の案件」だけ削除できる（サーバーでも同じ条件で再判定）
   const pDelBtn = document.getElementById('p-delete-btn');
-  if (pDelBtn) pDelBtn.style.display = hasPermission('project.delete') ? '' : 'none';
+  if (pDelBtn) pDelBtn.style.display = canDeleteProjectRow(p) ? '' : 'none';
+  // 基本情報の修正だけの権限（create_edit 無し）: 単価以外の P層向けタブ・請求タイミング・非表示を触らせない
+  applyProjectModalBasicOnlyMode(!canEditProject());
 
   // 成果物グループ（lines）セクション表示 + ロード（Stage 4a）
   const linesSec = document.getElementById('p-lines-section');
@@ -42697,6 +42746,7 @@ const ROLE_PERM_LIST = [
   { section:'ダッシュボード', key:'dashboard.sales_summary',     label:'売上サマリー閲覧' },
   { section:'ダッシュボード', key:'dashboard.monthly_forecast',  label:'月次予測閲覧' },
   { section:'案件管理',       key:'project.create',              label:'案件・クライアントの新規追加（既存の編集・単価は含まない）' },
+  { section:'案件管理',       key:'project.edit_basic',          label:'案件の基本情報の修正＋クリエイティブ0件の案件の削除（請求タイミング・単価・非表示は含まない）' },
   { section:'案件管理',       key:'project.create_edit',         label:'案件作成・編集' },
   // ADR 037: ディレクターにも単価設定を開放。承認権限が無い人の単価変更は「有効なまま admin 承認待ち」
   { section:'案件管理',       key:'project.pricing_edit',        label:'成果物グループ・単価の編集（承認権限が無ければ承認待ち）' },
