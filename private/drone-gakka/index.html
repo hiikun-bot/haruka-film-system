@@ -109,6 +109,16 @@
   .ptag--ng { background: var(--bad-soft); color: var(--bad); border: 1px solid var(--bad); }
   .ptag--here { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--brand); }
   .pt-out { margin: 6px 0 0; color: var(--good); font-weight: 600; }
+  /* この問題の要点（先頭に大きく）と、その他の要点（たたむ） */
+  .points-map--key { border: 2px solid var(--brand); background: #fff; }
+  .pt-keys { list-style: none; padding-left: 0 !important; gap: 10px !important; }
+  .points-map .pt--key { position: relative; padding: 10px 12px 10px 40px; border-radius: 8px; background: var(--accent-soft); font-size: 18px; font-weight: 600; }
+  .points-map .pt--key::before { content: "✓"; position: absolute; left: 12px; top: 10px; width: 20px; height: 20px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 13px; line-height: 20px; text-align: center; font-weight: 700; margin-top: 4px; }
+  .pt-more { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 8px; }
+  .pt-more > summary { cursor: pointer; font-size: 15px; font-weight: 700; color: var(--accent); padding: 4px 0; }
+  .pt-more > summary .muted { font-weight: 500; font-size: 13px; }
+  .pt-more ul { margin-top: 8px !important; }
+  .pt-more .pt { font-size: 16px !important; color: var(--muted) !important; }
   kbd { display: inline-block; min-width: 22px; padding: 1px 6px; margin: 0 2px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); font: 600 12px/1.5 var(--font-num); color: var(--ink); text-align: center; }
   @media (hover: hover) and (pointer: fine) {
     .keys { display: block; }
@@ -1184,20 +1194,31 @@
     // この問題の根拠（教則の一文）にいちばん近い要点。根拠は正しい内容なので、似ている度合いで探してよい
     let ei = -1, es = 0.35; pts.forEach((p, i) => { const sc = overlap(q.evidence || q.explanation, p.text); if (sc > es) { es = sc; ei = i; } });
     if (ei >= 0 && !tags[ei].length) tags[ei].push(['here', 'この問題']);
-    if (!tags.some((x) => x.length)) return null;          // どの要点とも結び付かないときは出さない（間違った印を付けない）
-    const rows = pts.map((p, i) => {
-      const m = /^([^：:]{2,14})[：:](.*)$/.exec(p.text);
-      return h('li', { class: 'pt' + (tags[i].length ? ' pt--hit' : '') },
+    // この問題の要点：データで選んだもの（q.kp）があればそれ。無ければ印の付いた行
+    let key = Array.isArray(q.kp) ? q.kp.map((id) => pts.findIndex((p) => p.id === id)).filter((i) => i >= 0) : [];
+    if (!key.length) key = pts.map((_, i) => i).filter((i) => tags[i].length);
+    const row = (i, big) => {
+      const p = pts[i]; const m = /^([^：:]{2,14})[：:](.*)$/.exec(p.text);
+      return h('li', { class: 'pt' + (big ? ' pt--key' : '') + (tags[i].length ? ' pt--hit' : '') },
         m ? [h('b', null, m[1]), ' … ', m[2]] : p.text,
-        tags[i].map(([c, l]) => h('span', { class: 'ptag ptag--' + c }, '← ' + l)));
-    });
+        tags[i].filter(([c]) => !(big && c === 'here')).map(([c, l]) => h('span', { class: 'ptag ptag--' + c }, '← ' + l)));
+    };
     const right = q.format === 'choice3' ? q.choices.find((c) => c.correct) : null;
     const outside = right && neg;   // 正解は要点と合わない内容なので、行には付けずに下で一言
-    return h('div', { class: 'points-map' },
-      h('div', { class: 'where-h' }, '🧩 この論点の要点'),
-      h('p', { class: 'small muted', style: 'margin:0 0 4px' }, t.title),
-      h('ul', null, rows),
-      outside ? h('p', { class: 'small pt-out' }, '正解の「' + right.text + '」は、この要点の内容と合わないもの（誤っているもの・あたらないもの）です。') : null);
+    const outNote = outside ? h('p', { class: 'small pt-out' }, '正解の「' + right.text + '」は、この要点の内容と合わないもの（誤っているもの・あたらないもの）です。') : null;
+    if (!key.length) {                                       // 結び付く要点が無いとき：論点の要点を全部
+      return h('div', { class: 'points-map' },
+        h('div', { class: 'where-h' }, '🧩 この論点の要点'),
+        h('p', { class: 'small muted', style: 'margin:0 0 4px' }, t.title),
+        h('ul', null, pts.map((_, i) => row(i, false))), outNote);
+    }
+    const rest = pts.map((_, i) => i).filter((i) => !key.includes(i));
+    return h('div', { class: 'points-map points-map--key' },
+      h('div', { class: 'where-h' }, '📌 この問題の要点'),
+      h('ul', { class: 'pt-keys' }, key.map((i) => row(i, true))), outNote,
+      rest.length ? h('details', { class: 'pt-more' },
+        h('summary', null, 'その他の要点（' + rest.length + '件）', h('span', { class: 'muted' }, '　' + t.title)),
+        h('ul', null, rest.map((i) => row(i, false)))) : null);
   }
   function viewPractice() {
     const s = session; const item = s.items[s.i]; const { q } = item; const answered = item.picked != null;
@@ -1236,8 +1257,9 @@
         q.format === 'choice3' && !item.ok ? h('p', null, h('b', null, '正しい答え：'), rightLabel(item)) : null,
         q.format === 'tf' && !item.ok ? h('p', null, h('b', null, '正しい答え：'), rightLabel(item)) : null,
         q.aim ? h('div', { class: 'aim' }, h('div', { class: 'where-h' }, '🎯 この問題のねらい'), h('p', null, q.aim)) : null,
-        whereMap(q), pointsMap(item), topicFigs(q),
+        pointsMap(item),
         h('p', { class: 'explain' }, q.explanation),
+        topicFigs(q), whereMap(q),
         q.basis === 'lecture' ? h('p', { class: 'note' }, 'この問題は、講義の説明をもとにしています（教則には書かれていない内容）。') : null,
         q.basis === 'official' ? h('p', { class: 'note' }, 'この問題は、試験の公式の案内をもとにしています。') : null,
         h('p', { class: 'note' }, '教則：' + TMAP[q.topic].t.kyosoku),
