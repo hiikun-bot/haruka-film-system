@@ -337,7 +337,7 @@
   .chip--sm { min-height: 34px; padding: 4px 12px; font-size: 13px; cursor: pointer; }
   /* 印を押したときに下から出る紙 */
   .marksheet { max-height: 82vh; overflow-y: auto; }
-  .marksheet .mq { margin: 0; padding: 10px 12px; border-left: 4px solid #e0a800; border-radius: 6px; background: var(--warn-soft); font-size: 15px; line-height: 1.7; }
+  .marksheet .mq { margin: 0 auto; padding: 10px 12px; border-left: 4px solid #e0a800; border-radius: 6px; background: var(--warn-soft); font-size: 15px; line-height: 1.7; }
   .marksheet .mwhy { padding: 10px 12px; border-radius: 8px; background: #fdecec; color: #8f1d22; font-size: 15px; }
   .marksheet .mqs { display: flex; flex-direction: column; gap: 8px; }
   .marksheet .mqrow { font-size: 14px; line-height: 1.6; padding-left: 2px; }
@@ -373,6 +373,20 @@
   .kyo-quote blockquote { margin: 6px 0 0; font-size: 15px; line-height: 1.7; color: var(--ink); }
   .dock .pgno { flex: none; align-self: center; min-width: 64px; text-align: center; font-family: var(--font-num); font-size: 17px; font-weight: 600; }
   .dock .pgno small { display: block; font-family: var(--font-jp); font-size: 11px; font-weight: 500; color: var(--muted); }
+  picture { display: block; }
+  /* パソコンの広い画面：全体を少し大きく（文字が小さすぎないように）。教則のページは幅を広げ、左右の白い余白を切って大きく見せる（2026-12-13 さとるさん指定） */
+  @media (min-width: 1000px) { html { zoom: 1.15; } }
+  @media (min-width: 1400px) { html { zoom: 1.25; } }
+  @media (min-width: 900px) {
+    .wrap:has(.kpages) { max-width: 1040px; }
+    .kpages { margin-inline: 0; gap: 22px; }
+    .kpage .lab { font-size: 14px; }
+    .kpage .lab b { font-size: 17px; }
+    .kpage .sheet-img { overflow: hidden; }
+    .kpage .kpaper { width: 116%; margin-left: -8%; }                 /* 文字はページの幅の 9〜91% にある。左右 8% ずつ切る */
+    .kpages.is-zoom .kpage .sheet-img { overflow-x: auto; }
+    .kpages.is-zoom .kpage .kpaper { width: 174%; margin-left: -12%; }
+  }
 </style>
 
 <div id="app" class="wrap"><p class="muted">読み込んでいます…</p></div>
@@ -822,6 +836,10 @@
   let kyoMark = null;                   // 開いたページに付ける黄色の印 {p, r:[[x,y,w,h]], why}
   const stopKyoScroll = () => { if (kyoScroll) { window.removeEventListener('scroll', kyoScroll); kyoScroll = null; } };
   const KYO_BASE = () => (KYO && KYO.base) || 'kyosoku/';   // ページ画像の置き場（HFS 版は公開サイトの画像を使う）
+  // ページ画像：パソコンの広い画面（幅900px以上）では幅2000の大きい画像（kyosoku/hd/）を使う。スマホは幅1000のまま
+  const kyoImg = (p, o) => h('picture', null,
+    h('source', { media: '(min-width: 900px)', srcset: KYO_BASE() + 'hd/' + KYO.img[p - 1] }),
+    h('img', { src: KYO_BASE() + KYO.img[p - 1], alt: o.alt, width: 1000, height: 1414, loading: o.loading, decoding: 'async' }));
   const kpage = (p) => KYO.pages.find((x) => x.p === p);
   const pageLabel = (p) => { const x = kpage(p); return x && x.n ? 'p.' + x.n : p <= 2 ? '表紙' : '目次'; };
   const kyoNorm = (s) => String(s || '').normalize('NFKC').replace(/\s+/g, '');
@@ -864,7 +882,7 @@
         const rects = (opt.rects && opt.rects[pt.p]) || [];
         return h('span', { class: 'kcrop-part', style: 'aspect-ratio:' + (CXW * 1000).toFixed(0) + ' / ' + (hh * 1414).toFixed(1) },
           h('span', { class: 'kpaper', style: 'position:absolute;width:' + pct4(1 / CXW) + ';left:' + pct4(-CX0 / CXW) + ';top:' + pct4(-pt.y[0] / hh) },
-            h('img', { src: KYO_BASE() + KYO.img[pt.p - 1], alt: '', width: 1000, height: 1414, loading: 'lazy', decoding: 'async' }),
+            kyoImg(pt.p, { alt: '', loading: 'lazy' }),
             rects.map((r) => h('i', { class: 'kmark kmark--now', 'aria-hidden': 'true', style: 'left:' + pct4(r[0] - 0.006) + ';top:' + pct4(r[1] - 0.003) + ';width:' + pct4(r[2] + 0.012) + ';height:' + pct4(r[3] + 0.006) }))));
       }),
       h('span', { class: 'kcrop-open' }, '🔍 ページ全体を見る'));
@@ -995,7 +1013,7 @@
     const box = h('div', { class: 'kpages' + (kyoZoom ? ' is-zoom' : '') + ' marks-' + marksMode }, KYO.pages.map((pg) => h('section', { class: 'kpage', id: 'kp-' + pg.p, 'data-p': pg.p },
       h('div', { class: 'lab' }, h('b', null, pageLabel(pg.p)), h('span', null, 'PDFの' + pg.p + '枚目 / ' + max)),
       h('div', { class: 'sheet-img' }, h('div', { class: 'kpaper' },
-        h('img', { src: KYO_BASE() + KYO.img[pg.p - 1], alt: '教則 ' + pageLabel(pg.p) + 'のページ', width: 1000, height: 1414, loading: Math.abs(pg.p - target) <= 1 ? 'eager' : 'lazy', decoding: 'async' }),
+        kyoImg(pg.p, { alt: '教則 ' + pageLabel(pg.p) + 'のページ', loading: Math.abs(pg.p - target) <= 1 ? 'eager' : 'lazy' }),
         markEls(pg))))));
     let cur = target;
     const show = (p) => { cur = p; label.replaceChildren(pageLabel(p), h('small', null, p + ' / ' + max + '枚')); store.set('kyopage', p); };
