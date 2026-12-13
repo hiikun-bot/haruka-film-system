@@ -192,6 +192,7 @@
   .badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
   .badge--neg { background: var(--warn-soft); color: var(--warn); }
   .stem { font-size: 18px; line-height: 1.75; font-weight: 500; }
+  .neg-u { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
   .opts { display: flex; flex-direction: column; gap: 10px; }
   .opts--tf { flex-direction: row; }
   .opts--tf .opt { flex: 1; justify-content: center; font-size: 18px; font-weight: 700; }
@@ -964,7 +965,7 @@
       hots.map((x) => h('p', { class: 'mwhy' }, h('b', null, 'なぜ大事？ '), x.why)),
       qs.length ? h('div', { class: 'mqs' },
         h('p', { class: 'small muted' }, 'この部分が答えになる問題（' + qs.length + '問）'),
-        qs.slice(0, 4).map((q) => h('p', { class: 'mqrow' }, h('span', { class: 'badge' }, q.format === 'tf' ? '○×' : '三択'), q.stem)),
+        qs.slice(0, 4).map((q) => h('p', { class: 'mqrow' }, h('span', { class: 'badge' }, q.format === 'tf' ? '○×' : '三択'), stemText(q))),
         qs.length > 4 ? h('p', { class: 'small muted' }, 'ほか ' + (qs.length - 4) + '問') : null) : null,
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn', id: 'mark-close', onclick: () => back.remove() }, '閉じる'),
@@ -1106,6 +1107,13 @@
       item.q.format === 'choice3' ? h('span', { class: 'n', 'aria-hidden': 'true' }, label) : null,
       h('span', { class: 'tx' }, item.q.format === 'choice3' ? c.text : label, opts.note && c && c.note ? h('span', { class: 'note' }, c.note) : null));
   };
+  // 「誤っているもの」系の問題は、本番の試験と同じく問いの言葉に下線を引く
+  const NEG_RE = /(誤っているもの|適切でないもの|あたらないもの)/;
+  const stemText = (q) => {
+    if (q.ask !== 'negative') return q.stem;
+    const m = q.stem.match(NEG_RE); if (!m) return q.stem;
+    return [q.stem.slice(0, m.index), h('u', { class: 'neg-u' }, m[1]), q.stem.slice(m.index + m[1].length)];
+  };
   function questionHead(item, exam) {
     const { q } = item; const u = QMAP[q.id].u;
     return [
@@ -1113,7 +1121,7 @@
         h('span', { class: 'badge' }, q.format === 'tf' ? '○×' : '三択'),
         q.ask === 'negative' ? h('span', { class: 'badge badge--neg' }, '誤っているもの・あたらないものを選ぶ') : null,
         exam ? null : h('span', null, u.subject + '　' + TMAP[q.topic].t.title)),
-      h('p', { class: 'stem', id: 'stem' }, q.stem)];
+      h('p', { class: 'stem', id: 'stem' }, stemText(q))];
   }
   // 動画のどの場面で説明しているか（問題の秒数 → なければ論点の解説の始まり）
   const videoAt = (q) => {
@@ -1399,7 +1407,7 @@
       h('section', null, h('h2', { style: 'margin-bottom:6px' }, '答え合わせ'), h('div', { style: 'border-top:1px solid var(--line)' }, r.items.map((it, k) => {
         const u = QMAP[it.q.id].u;
         return h('details', { class: 'rev', open: !it.ok && wrong.length <= 3 },
-          h('summary', null, h('span', { class: 'mark ' + (it.ok ? 'mark--ok' : 'mark--ng'), 'aria-label': it.ok ? '正解' : '不正解' }, it.ok ? '○' : '×'), h('span', null, h('span', { class: 'small muted' }, '問' + (k + 1) + '　' + u.subject), h('br'), it.q.stem)),
+          h('summary', null, h('span', { class: 'mark ' + (it.ok ? 'mark--ok' : 'mark--ng'), 'aria-label': it.ok ? '正解' : '不正解' }, it.ok ? '○' : '×'), h('span', null, h('span', { class: 'small muted' }, '問' + (k + 1) + '　' + u.subject), h('br'), stemText(it.q))),
           h('div', { class: 'inner' },
             h('dl', { class: 'ans', style: 'margin:0' }, h('dt', null, 'あなたの答え'), h('dd', null, pickedLabel(it)), h('dt', null, '正しい答え'), h('dd', null, rightLabel(it))),
             it.q.aim ? h('div', { class: 'aim' }, h('div', { class: 'where-h' }, '🎯 この問題のねらい'), h('p', null, it.q.aim)) : null,
