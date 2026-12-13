@@ -171,6 +171,7 @@
   .tips p { font-size: 15px; }
   .fig { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .fig svg { display: block; width: 100%; height: auto; }
+  .figs-box { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 4px; }
   .links { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--accent); font-size: 14px; font-weight: 500; text-decoration: none; }
 
@@ -375,8 +376,20 @@
   .dock .pgno small { display: block; font-family: var(--font-jp); font-size: 11px; font-weight: 500; color: var(--muted); }
   picture { display: block; }
   /* パソコンの広い画面：全体を少し大きく（文字が小さすぎないように）。教則のページは幅を広げ、左右の白い余白を切って大きく見せる（2026-12-13 さとるさん指定） */
-  @media (min-width: 1000px) { html { zoom: 1.15; } }
-  @media (min-width: 1400px) { html { zoom: 1.25; } }
+  /* 練習の画面：スマホは縦に1列。パソコンは左に問題・右に答え合わせと解説（2026-12-13 さとるさん指定） */
+  .pq-grid, .pq-left, .pq-right { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  .pq-wait { display: none; }
+  @media (min-width: 1100px) {
+    .wrap:has(.pq-grid) { max-width: 1240px; }
+    .pq-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; align-items: start; }
+    .pq-left { position: sticky; top: 16px; }
+    .pq-wait { display: grid; place-items: center; min-height: 240px; padding: 24px; border: 2px dashed var(--line); border-radius: 12px; color: var(--muted); text-align: center; }
+  }
+  /* 画面が広いほど全体を大きく（文字が小さすぎないように） */
+  @media (min-width: 1000px) { html { zoom: 1.2; } .wrap { max-width: 760px; } .dock > div, .sheet > * { max-width: 728px; } }
+  @media (min-width: 1500px) { html { zoom: 1.35; } }
+  @media (min-width: 1900px) { html { zoom: 1.5; } }
+  @media (min-width: 2300px) { html { zoom: 1.7; } }
   @media (min-width: 900px) {
     .wrap:has(.kpages) { max-width: 1040px; }
     .kpages { margin-inline: 0; gap: 22px; }
@@ -1130,6 +1143,13 @@
       })),
       h('p', { class: 'where-legend small muted' }, [['ok', '●', 'できた'], ['half', '◐', '半分'], ['ng', '✕', 'まちがえた'], ['yet', '○', 'まだ']].map(([c, m, l]) => h('span', { class: 'wd--' + c }, h('i', null, m), ' ' + l + '　'))));
   }
+  // 答え合わせの下に、その論点の図を出す（図のある論点だけ）
+  function topicFigs(q) {
+    const t = TMAP[q.topic] && TMAP[q.topic].t; const ids = ((t && t.figures) || []).filter((id) => FIG[id]);
+    if (!ids.length) return null;
+    return h('div', { class: 'figs-box' }, h('div', { class: 'where-h' }, '🖼 図で見る'),
+      ids.map((id) => h('figure', { class: 'fig', style: 'margin:0', html: FIG[id].svg })));
+  }
   function pointsMap(item) {
     const { q } = item; const t = TMAP[q.topic].t; const pts = t.points || [];
     if (!pts.length) return null;
@@ -1172,7 +1192,7 @@
       s.streak = item.ok ? s.streak + 1 : 0; s.fresh = true;
       render(true);
       if (item.ok && s.streak > 0 && s.streak % 5 === 0) confetti(90);
-      requestAnimationFrame(() => { const v2 = document.querySelector('.verdict'); if (v2) v2.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); });
+      requestAnimationFrame(() => { const v2 = !matchMedia('(min-width: 1100px)').matches && document.querySelector('.verdict'); if (v2) v2.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); });
     };
     const fresh = s.fresh; s.fresh = false;   // 答えた直後の1回だけ動かす
     const last = s.i === s.items.length - 1;
@@ -1195,19 +1215,19 @@
         h('div', { class: 'grow small muted', style: 'text-align:right' }, s.title),
         h('div', { class: 'num', style: 'font-size:20px;font-weight:600' }, (s.i + 1) + ' ', h('small', { class: 'muted', style: 'font-size:14px' }, '/ ' + s.items.length))),
       h('div', { class: 'meter' }, h('i', { style: 'width:' + pct(s.i + (answered ? 1 : 0), s.items.length) + '%' })),
-      questionHead(item), opts,
-      answered ? h('div', { class: 'verdict ' + (item.ok ? 'verdict--ok' : 'verdict--ng') + (fresh ? ' is-anim' : ''), role: 'status' },
+      h('div', { class: 'pq-grid' }, h('div', { class: 'pq-left' }, questionHead(item), opts),
+      h('div', { class: 'pq-right' }, answered ? h('div', { class: 'verdict ' + (item.ok ? 'verdict--ok' : 'verdict--ng') + (fresh ? ' is-anim' : ''), role: 'status' },
         h('div', { class: 'head' }, h('span', { class: 'vmark', 'aria-hidden': 'true' }, item.ok ? '○' : '×'), item.ok ? '正解！' : '不正解',
           item.ok && s.streak >= 3 ? h('span', { class: 'streak' }, s.streak + '問連続正解 🔥') : null),
         q.format === 'choice3' && !item.ok ? h('p', null, h('b', null, '正しい答え：'), rightLabel(item)) : null,
         q.format === 'tf' && !item.ok ? h('p', null, h('b', null, '正しい答え：'), rightLabel(item)) : null,
-        whereMap(q), pointsMap(item),
+        whereMap(q), pointsMap(item), topicFigs(q),
         h('p', { class: 'explain' }, q.explanation),
         q.basis === 'lecture' ? h('p', { class: 'note' }, 'この問題は、講義の説明をもとにしています（教則には書かれていない内容）。') : null,
         q.basis === 'official' ? h('p', { class: 'note' }, 'この問題は、試験の公式の案内をもとにしています。') : null,
         h('p', { class: 'note' }, '教則：' + TMAP[q.topic].t.kyosoku),
         qCrop(q) || h('div', { class: 'links' }, kyoChip(TMAP[q.topic].t, q)),
-        h('div', { class: 'links' }, videoChip(q, true))) : null);
+        h('div', { class: 'links' }, videoChip(q, true))) : h('p', { class: 'pq-wait' }, '答えると、ここに答え合わせと解説が出ます'))));
     // 「次へ」は画面の下の帯に固定（問題や解説の長さに関係なく、毎回同じ場所を押せる）。答える前から帯を出しておき、
     // 答えると押せるようになる。自動では進まない
     dock(answered
