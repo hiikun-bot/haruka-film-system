@@ -192,6 +192,7 @@
   .badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
   .badge--neg { background: var(--warn-soft); color: var(--warn); }
   .stem { font-size: 18px; line-height: 1.75; font-weight: 500; }
+  ruby rt { font-size: .5em; font-weight: 400; color: var(--muted, #5a6b6a); letter-spacing: 0; }
   .neg-u { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
   .opts { display: flex; flex-direction: column; gap: 10px; }
   .opts--tf { flex-direction: row; }
@@ -446,6 +447,37 @@
     }
     return el;
   };
+  // 難しい漢字の言葉に読みがな（ruby）を付ける。同じ段落の中では最初の1回だけ
+  const RUBY = {'揚力':'ようりょく','搭載':'とうさい','旋回':'せんかい','墜落':'ついらく','賠償':'ばいしょう','自賠責':'じばいせき','把握':'はあく','操舵':'そうだ','舵':'かじ','地磁気':'ちじき','滑走':'かっそう','滑空':'かっくう','迎角':'げいかく','自粛':'じしゅく','携行':'けいこう','捜索':'そうさく','懲役':'ちょうえき','遵守':'じゅんしゅ','廃棄':'はいき','抗力':'こうりょく','微弱':'びじゃく','円錐':'えんすい','虚偽':'きょぎ','拘禁':'こうきん','顕著':'けんちょ','必須':'ひっす','潜在':'せんざい','遮蔽':'しゃへい','剥離':'はくり','減衰':'げんすい','運搬':'うんぱん','逸脱':'いつだつ','横滑り':'よこすべり','閉塞':'へいそく','偏角':'へんかく','軟着陸':'なんちゃくりく','管轄':'かんかつ','煙突':'えんとつ','奪取':'だっしゅ','紛失':'ふんしつ','懸念':'けねん','那覇':'なは','頻繁':'ひんぱん','発煙':'はつえん','駆動':'くどう','傾斜':'けいしゃ','摂氏':'せっし','秘匿':'ひとく','湾曲':'わんきょく','曖昧':'あいまい','致死傷':'ちししょう','秩序':'ちつじょ','媒質':'ばいしつ','伝搬':'でんぱん','摩耗':'まもう','摩擦':'まさつ','循環':'じゅんかん','干渉':'かんしょう','橋梁':'きょうりょう','挿入':'そうにゅう','砂埃':'すなぼこり','朝凪':'あさなぎ','夕凪':'ゆうなぎ','凪':'なぎ','渦':'うず','散漫':'さんまん','蓄積':'ちくせき','締約':'ていやく','準拠':'じゅんきょ','喚起':'かんき','珠洲':'すず','釧路':'くしろ','函館':'はこだて','甚大':'じんだい','抹消':'まっしょう','軽微':'けいび','適宜':'てきぎ','中枢':'ちゅうすう','官邸':'かんてい','包括':'ほうかつ','巡航':'じゅんこう','巡行':'じゅんこう','潤滑':'じゅんかつ','楕円':'だえん','捕捉':'ほそく','遷移':'せんい','係留':'けいりゅう','歪み':'ゆがみ','怠ら':'おこたら','侮ら':'あなどら','陥る':'おちいる','陥っ':'おちいっ','這い':'はい','吊り':'つり','覆わ':'おおわ','膨らむ':'ふくらむ','膨らん':'ふくらん','膨らみ':'ふくらみ','膨らま':'ふくらま','緩み':'ゆるみ','概括':'がいかつ','誘発':'ゆうはつ','疲労':'ひろう','劣化':'れっか','妨害':'ぼうがい','妨げる':'さまたげる','遮る':'さえぎる','紛らわしい':'まぎらわしい','惑わさ':'まどわさ','起伏':'きふく','趣旨':'しゅし','閉鎖':'へいさ','解釈':'かいしゃく','大麻':'たいま','麻薬':'まやく','謙虚':'けんきょ','娯楽':'ごらく','装飾':'そうしょく','蛍光':'けいこう','港湾':'こうわん','冒頭':'ぼうとう'};
+  const RUBY_RE = new RegExp(Object.keys(RUBY).sort((a, b) => b.length - a.length).join('|'), 'g');
+  const RUBY_SKIP = 'svg,rt,rp,ruby,input,textarea,select,option,script,style,title,kbd,code';
+  const rubyDone = new WeakMap();
+  const addRuby = (root) => {
+    if (!root || root.nodeType !== 1 && root.nodeType !== 3) return;
+    const texts = [];
+    if (root.nodeType === 3) texts.push(root);
+    else { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) texts.push(n); }
+    for (const t of texts) {
+      const v = t.nodeValue; if (!v || !RUBY_RE.test(v)) { RUBY_RE.lastIndex = 0; continue; }
+      RUBY_RE.lastIndex = 0;
+      const el = t.parentElement; if (!el || el.closest(RUBY_SKIP)) continue;
+      const blk = el.closest('p,li,button,summary,h1,h2,h3,h4,td,th,dd,dt,label,div') || el;
+      let seen = rubyDone.get(blk); if (!seen) { seen = new Set(); rubyDone.set(blk, seen); }
+      const frag = document.createDocumentFragment(); let last = 0; let changed = false; let m;
+      while ((m = RUBY_RE.exec(v))) {
+        if (seen.has(m[0])) continue;
+        seen.add(m[0]); changed = true;
+        frag.append(v.slice(last, m.index), h('ruby', null, m[0], h('rt', null, RUBY[m[0]])));
+        last = m.index + m[0].length;
+      }
+      RUBY_RE.lastIndex = 0;
+      if (!changed) continue;
+      frag.append(v.slice(last));
+      t.replaceWith(frag);
+    }
+  };
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) addRuby(n); })
+    .observe(document.body, { childList: true, subtree: true });
   const put = (...kids) => { for (const kid of kids.flat(Infinity)) { if (kid == null || kid === false) continue; $app.appendChild(kid.nodeType ? kid : document.createTextNode(String(kid))); } };
   // 端末の保存先。HFS（/drone-gakka/）で開いたときは「誰の記録か」がサーバーから分かるまで端末に書かず（mem）、
   // 分かったら「dgk1:u:<アカウントID>:」の下に保存する。共用のパソコンで、前の人の記録が次の人のアカウントに混ざらないように
