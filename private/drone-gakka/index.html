@@ -549,7 +549,10 @@
   }
   function startUnitRest(u) {
     const rest = unanswered(u);
-    startPractice(rest.length ? rest : u.questions, u.label + 'の問題' + (rest.length && rest.length < u.questions.length ? '（続きから）' : ''), 'u-' + u.id);
+    const partial = rest.length && rest.length < u.questions.length;
+    // 続きからのときは、分野全体の何問目かで数える（分母を残りの数にしない）
+    startPractice(rest.length ? rest : u.questions, u.label + 'の問題' + (partial ? '（続きから）' : ''), 'u-' + u.id,
+      partial ? { offset: u.questions.length - rest.length, total: u.questions.length } : null);
   }
   const wrongIds = () => allQ().filter((q) => progress[q.id] && progress[q.id].n && !progress[q.id].last).map((q) => q.id);
   const record = (qid, ok) => {
@@ -1095,10 +1098,11 @@
   }
 
   // ---------- 練習（1問ごとに答え合わせ） ----------
-  function startPractice(qs, title, backTo) {
+  function startPractice(qs, title, backTo, base) {
     if (!qs.length) return;
     if (/^u-/.test(backTo || '')) store.set('lastunit', backTo.slice(2));
-    session = { kind: 'practice', title, backTo, items: qs.map(makeItem), i: 0, streak: 0, fresh: false };
+    session = { kind: 'practice', title, backTo, items: qs.map(makeItem), i: 0, streak: 0, fresh: false,
+      offset: base ? base.offset : 0, total: base ? base.total : qs.length };
     go('practice');
   }
   const optButton = (item, idx, label, opts) => {
@@ -1256,8 +1260,8 @@
       h('div', { class: 'bar' },
         h('button', { class: 'back', onclick: () => go(s.backTo) }, 'やめる'),
         h('div', { class: 'grow small muted', style: 'text-align:right' }, s.title),
-        h('div', { class: 'num', style: 'font-size:20px;font-weight:600' }, (s.i + 1) + ' ', h('small', { class: 'muted', style: 'font-size:14px' }, '/ ' + s.items.length))),
-      h('div', { class: 'meter' }, h('i', { style: 'width:' + pct(s.i + (answered ? 1 : 0), s.items.length) + '%' })),
+        h('div', { class: 'num', style: 'font-size:20px;font-weight:600' }, (s.offset + s.i + 1) + ' ', h('small', { class: 'muted', style: 'font-size:14px' }, '/ ' + s.total))),
+      h('div', { class: 'meter' }, h('i', { style: 'width:' + pct(s.offset + s.i + (answered ? 1 : 0), s.total) + '%' })),
       h('div', { class: 'pq-grid' }, h('div', { class: 'pq-left' }, questionHead(item), opts),
       h('div', { class: 'pq-right' }, answered ? h('div', { class: 'verdict ' + (item.ok ? 'verdict--ok' : 'verdict--ng') + (fresh ? ' is-anim' : ''), role: 'status' },
         h('div', { class: 'head' }, h('span', { class: 'vmark', 'aria-hidden': 'true' }, item.ok ? '○' : '×'), item.ok ? '正解！' : '不正解',
