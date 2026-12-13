@@ -1521,7 +1521,12 @@ router.post('/projects', requireAuth, requireAnyPermission('project.create_edit'
 });
 
 // 案件更新
-router.put('/projects/:id', requireAuth, requirePermission('project.create_edit'), async (req, res) => {
+// project.edit_basic（基本情報の修正のみ。director に開放）でも通す。
+// その場合はお金・表示に関わる項目（請求タイミング・非表示）を受け取っても反映しない（下の basicOnly）。
+// 成果物グループ・単価・D費・分割請求・固定費目は従来どおり別 API（create_edit / pricing_edit）。
+router.put('/projects/:id', requireAuth, requireAnyPermission('project.create_edit', 'project.edit_basic'), async (req, res) => {
+  // ADR 015: 実効ロール（X-View-As 反映）の集合で判定する
+  const basicOnly = !(await roleCodesHavePermission(await getEffectiveRoleCodes(req), 'project.create_edit'));
   const {
     name, status, producer_id, director_id,
     sheet_url, regulation_url, admin_note, start_date, end_date,
@@ -1686,6 +1691,12 @@ router.put('/projects/:id', requireAuth, requirePermission('project.create_edit'
       producerId: effectiveProducerId,
     });
     updateData.sub_producer_ids = subPIds;
+  }
+  // 基本情報の修正だけの権限（project.edit_basic）: 請求タイミング（売上・支払いの計上月が動く）と
+  // 案件の非表示は P層の判断なので、送られてきても触らない（is_hidden は既定 false で上書きしないよう列ごと外す）
+  if (basicOnly) {
+    delete updateData.billing_timing;
+    delete updateData.is_hidden;
   }
   let { data, error } = await supabase
     .from('projects')
@@ -1866,11 +1877,27 @@ router.post('/projects/:id/sync-sheet', requireAuth, requirePermission('project.
 // FK ON DELETE CASCADE により自動で削除される。
 // 監査ログ (project_deletion_logs) に必ず INSERT してから projects を削除する。
 // 削除理由は必須（5文字以上推奨／空欄は400）。
-router.delete('/projects/:id', requireAuth, requirePermission('project.delete'), async (req, res) => {
+// project.delete を持たなくても project.edit_basic（director 既定）なら、クリエイティブが 0 件の案件に限って削除できる
+// （登録ミス・二重登録の取り消し用）。請求書つきは誰でも不可（下の既存ガード）。
+router.delete('/projects/:id', requireAuth, requireAnyPermission('project.delete', 'project.edit_basic'), async (req, res) => {
   const projectId = req.params.id;
   const reason = (req.body?.reason ?? '').toString().trim();
   if (!reason) {
     return res.status(400).json({ error: '削除理由は必須です' });
+  }
+  // ADR 015: 実効ロールの集合で判定
+  const canDeleteAny = await roleCodesHavePermission(await getEffectiveRoleCodes(req), 'project.delete');
+  if (!canDeleteAny) {
+    const { count: crCount, error: crErr } = await supabase
+      .from('creatives')
+      .select('id', { count: 'exact', head: true })
+      .eq('project_id', projectId);
+    if (crErr) return res.status(500).json({ error: crErr.message });
+    if ((crCount || 0) > 0) {
+      return res.status(403).json({
+        error: `クリエイティブが ${crCount} 件ある案件は削除できません（管理者・プロデューサーに依頼してください）`,
+      });
+    }
   }
 
   // 請求書の存在チェック (invoices.project_id は CASCADE 無し)
@@ -26606,7 +26633,7 @@ const VALID_PERMISSION_KEYS = new Set([
   'dashboard.sales_summary','dashboard.monthly_forecast',
   // project.notification_edit は migration 2026-08-19 / ROLE_PERM_LIST に存在するのに
   // このリストから漏れており、権限マトリクスから保存すると 400 になるバグがあった（本PRで追記修正）
-  'project.create','project.create_edit','project.notification_edit','project.client_price','project.unit_price_view','project.fee_view','project.delete',
+  'project.create','project.edit_basic','project.create_edit','project.notification_edit','project.client_price','project.unit_price_view','project.fee_view','project.delete',
   // ADR 037: ディレクターの単価設定（pricing_edit）と admin の承認（pricing_approve）
   'project.pricing_edit','project.pricing_approve',
   'creative.all_projects_view','creative.rank_price_column','creative.csv_import','creative.sos_others','creative.wcheck_toggle',
