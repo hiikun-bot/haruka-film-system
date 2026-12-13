@@ -473,7 +473,10 @@
       RUBY_RE.lastIndex = 0;
       if (!changed) continue;
       frag.append(v.slice(last));
-      t.replaceWith(frag);
+      // 親が flex / grid だと、文字と ruby が別々の行に割れる。1つの span にまとめて1行の文として流す
+      const d = getComputedStyle(el).display;
+      if (/flex|grid/.test(d)) { const sp = document.createElement('span'); sp.append(frag); t.replaceWith(sp); }
+      else t.replaceWith(frag);
     }
   };
   new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) addRuby(n); })
