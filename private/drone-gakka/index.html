@@ -590,6 +590,18 @@
     if (/^(BUTTON|A)$/.test(tag) && (e.key === 'Enter' || e.key === ' ')) return;    // ボタンにカーソルがある時は、そのボタンの動きを優先
     if (keyHandler(e)) e.preventDefault();
   });
+  // 右クリックで次へ（パソコン向け・2026-12-13 さとるさん指定）。答え合わせが出ている間だけ、文字・ボタン・図などの無い余白を
+  // 右クリックすると「次の問題へ」。文字の上ではいつものメニュー（コピーなど）を出す
+  let ctxNext = null;
+  const FINE = matchMedia('(pointer: fine)');
+  document.addEventListener('contextmenu', (e) => {
+    if (!ctxNext || !FINE.matches || document.querySelector('.sheet-back')) return;
+    const t = e.target;
+    if (!(t instanceof Element) || t.closest('a,button,input,textarea,select,img,picture,svg,video,iframe,kbd,.kcrop,.fig')) return;
+    if ([...t.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) return;   // 文字の上
+    const sel = window.getSelection(); if (sel && String(sel).trim()) return;                // 文字を選んでいる
+    e.preventDefault(); ctxNext();
+  });
   const go = (name) => { if (location.hash === '#' + name) render(); else location.hash = name; };
   window.addEventListener('hashchange', () => render());
   // 教則を開いて「問題に戻る」で帰ってきたとき、元の画面の位置（押したボタンのあたり）に戻すための控え
@@ -597,7 +609,7 @@
   const savedY = {}; let curName = null;
   function render(keep) {
     const name = (location.hash || '#home').slice(1);
-    stopClock(); stopKyoScroll(); keyHandler = null;
+    stopClock(); stopKyoScroll(); keyHandler = null; ctxNext = null;
     shownReset = justReset; justReset = null;
     const y = window.scrollY;
     const prev = curName; curName = name;
@@ -1234,7 +1246,8 @@
       ? h('button', { class: 'btn btn--primary next-btn', id: 'next', type: 'button', onclick: next }, last ? '結果を見る' : '次の問題へ', h('span', { class: 'arrow', 'aria-hidden': 'true' }, '›'))
       : h('button', { class: 'btn next-btn', id: 'next', type: 'button', disabled: true }, '答えを選ぶと、ここで次へ進めます')).classList.add('dock--practice');
     if (answered) {
-      put(h('p', { class: 'keys small muted' }, 'キー操作：', h('kbd', null, 'Enter'), ' 次へ'));
+      put(h('p', { class: 'keys small muted' }, 'キー操作：', h('kbd', null, 'Enter'), ' 次へ', FINE.matches ? '　／　余白を右クリックでも次へ' : ''));
+      ctxNext = next;
       keyHandler = (e) => {
         if (e.key === 'Enter' || e.key === 'ArrowRight' || e.key === ' ') { next(); return true; }
         return false;
