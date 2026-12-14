@@ -17,6 +17,72 @@ const TIMEOUT_MS = readPositiveInt('SUPABASE_REQUEST_TIMEOUT_MS', DEFAULT_TIMEOU
 const FAILURE_THRESHOLD = readPositiveInt('SUPABASE_CB_FAILURE_THRESHOLD', DEFAULT_FAILURE_THRESHOLD);
 const OPEN_MS = readPositiveInt('SUPABASE_CB_OPEN_MS', DEFAULT_OPEN_MS);
 
+// ── 接続の使い回し（keep-alive）──────────────────────────────────────
+// Node 同梱の fetch（undici）は、使っていない接続を 4 秒で閉じる（既定値）。
+// このサーバーは 1 つの画面で DB への問い合わせを 10 本以上まとめて出すので、操作のあいだが
+// 4 秒以上空くたびに、ほとんどの接続を TLS からつなぎ直すことになる。
+// Supabase 専用の Agent を用意して保持時間を延ばし、一度つないだ接続を次の操作でも使い回す。
+//
+// Agent は Node 同梱の undici のクラスをそのまま使う（npm の undici は足さない）。
+// 同梱の fetch に別の版の Agent を渡すと、Node を上げたときに受け渡しの決まりがずれて
+// 「fetch failed」になることがあるため。取れない環境では何もせず、既定の接続管理のまま動く。
+//
+// SUPABASE_KEEPALIVE_MS=0 で無効（既定の 4 秒に戻る）。
+// 相手（Supabase の入口＝Cloudflare）は、使っていない接続を 400 秒で切る（2026-12-15 実測）。
+// それより十分短くしておくこと。こちらが先に閉じれば、「閉じかけの接続に送ってしまう」
+// 取りこぼしが起きない。
+const DEFAULT_KEEPALIVE_MS = 120000;
+
+function readKeepAliveMs() {
+  const raw = process.env.SUPABASE_KEEPALIVE_MS;
+  if (raw === undefined || raw === '') return DEFAULT_KEEPALIVE_MS;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return DEFAULT_KEEPALIVE_MS;
+  return Math.floor(n);
+}
+
+const KEEPALIVE_MS = readKeepAliveMs();
+const GLOBAL_DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+
+// undefined = まだ用意していない / null = 使わない（既定の接続管理）/ Agent = 使う
+let keepAliveDispatcher;
+// 新しくつないだ回数と、切れた回数（効き目の確認・テスト用）
+const keepAliveStats = { connects: 0, disconnects: 0 };
+
+function createKeepAliveDispatcher() {
+  if (!KEEPALIVE_MS) return null;
+  try {
+    // 同梱の undici は、Headers などを最初に参照したときに読み込まれ、
+    // そのとき既定の dispatcher（Agent）が用意される。
+    void globalThis.Headers;
+    const current = globalThis[GLOBAL_DISPATCHER];
+    const Agent = current && current.constructor;
+    // 既定の dispatcher が Agent 以外（プロキシ用・テスト用）に差し替えられているときは触らない
+    if (typeof Agent !== 'function' || Agent.name !== 'Agent') return null;
+    const agent = new Agent({
+      keepAliveTimeout: KEEPALIVE_MS,
+      // 相手が Keep-Alive ヘッダーでもっと長い時間を知らせてきても、ここで決めた時間で閉じる
+      keepAliveMaxTimeout: KEEPALIVE_MS,
+    });
+    if (typeof agent.on === 'function') {
+      agent.on('connect', () => { keepAliveStats.connects += 1; });
+      agent.on('disconnect', () => { keepAliveStats.disconnects += 1; });
+    }
+    return agent;
+  } catch (e) {
+    console.warn('[supabase-fetch] keep-alive を用意できませんでした（既定の接続管理で続行）:', e && e.message);
+    return null;
+  }
+}
+
+function getKeepAliveDispatcher() {
+  if (keepAliveDispatcher === undefined) {
+    keepAliveDispatcher = createKeepAliveDispatcher();
+    if (keepAliveDispatcher) console.log(`[supabase-fetch] keep-alive ${KEEPALIVE_MS}ms`);
+  }
+  return keepAliveDispatcher;
+}
+
 // closed: 通常運行 / open: 即時 reject / half-open: 1 回だけ通す
 const state = {
   status: 'closed',
@@ -128,7 +194,13 @@ async function supabaseFetch(input, init = {}) {
   }, TIMEOUT_MS);
 
   try {
-    const res = await fetch(input, { ...init, signal: controller.signal });
+    const fetchInit = { ...init, signal: controller.signal };
+    // 呼び出し側が dispatcher を指定しているときはそれを優先する
+    if (!fetchInit.dispatcher) {
+      const dispatcher = getKeepAliveDispatcher();
+      if (dispatcher) fetchInit.dispatcher = dispatcher;
+    }
+    const res = await fetch(input, fetchInit);
     // 5xx は Supabase / Cloudflare 側の障害として扱う（4xx は業務エラーなので素通し）
     if (res.status >= 500) {
       recordFailure(`HTTP ${res.status}`);
@@ -149,4 +221,11 @@ module.exports = supabaseFetch;
 module.exports.onStateChange = (cb) => { if (typeof cb === 'function') stateListeners.push(cb); };
 module.exports.getStatus = () => state.status;
 module.exports.getStateSnapshot = () => ({ ...state });
-module.exports.__internal = { state, TIMEOUT_MS, FAILURE_THRESHOLD, OPEN_MS };
+module.exports.getKeepAliveInfo = () => ({
+  keepAliveMs: KEEPALIVE_MS,
+  // まだ 1 回も通信していないときは null（用意は最初の通信のとき）
+  enabled: keepAliveDispatcher === undefined ? null : !!keepAliveDispatcher,
+  connects: keepAliveStats.connects,
+  disconnects: keepAliveStats.disconnects,
+});
+module.exports.__internal = { state, TIMEOUT_MS, FAILURE_THRESHOLD, OPEN_MS, KEEPALIVE_MS };
