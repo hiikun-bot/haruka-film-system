@@ -3091,6 +3091,39 @@
       "perm": "(キーなし)"
     }
   },
+  "出さなくなる問い合わせ/案件の読み直し（サブ D/P の ID）が読めない": {
+    "status": 200,
+    "diff": {
+      "projects.sub_director_ids": [],
+      "projects.sub_producer_ids": [],
+      "projects.sub_directors": [],
+      "projects.sub_producers": []
+    }
+  },
+  "出さなくなる問い合わせ/案件の読み直し（サブ D/P の ID）が例外": {
+    "status": 200,
+    "diff": {}
+  },
+  "出さなくなる問い合わせ/使われない team_members が読めない": {
+    "status": 200,
+    "diff": {}
+  },
+  "出さなくなる問い合わせ/使われない team_members が例外": {
+    "status": 200,
+    "diff": {
+      "ball_holder": null
+    }
+  },
+  "出さなくなる問い合わせ/使われない teams（ボール判定用）が読めない": {
+    "status": 200,
+    "diff": {}
+  },
+  "出さなくなる問い合わせ/使われない teams（ボール判定用）が例外": {
+    "status": 200,
+    "diff": {
+      "ball_holder": null
+    }
+  },
   "一部失敗/ロール・権限": {
     "user_roles が読めない": {
       "can_edit": true,
@@ -3151,5 +3184,16 @@
         }
       ]
     }
+  },
+  "一部失敗/ロール・権限（担当の編集者）/user_roles の読み出しが例外": "(perm なし)",
+  "一部失敗/ロール・権限（担当の編集者）/user_roles が読めない": {
+    "can_edit": true,
+    "can_edit_assignees": true,
+    "can_delete": true
+  },
+  "一部失敗/ロール・権限（担当の編集者）/role_permissions の読み出しが例外": {
+    "can_edit": true,
+    "can_edit_assignees": true,
+    "can_delete": true
   }
 }

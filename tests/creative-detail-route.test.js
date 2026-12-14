@@ -195,6 +195,17 @@ describe('GET /creatives/:id — 応答の全体（管理者で見たとき）',
       expect(JSON.stringify(cold.body)).toBe(JSON.stringify(warm.body));
     }
   });
+
+  // perm 用のチームまで読む人（全件を編集できない実効ロール）でも、キャッシュの有無で内容は変わらない
+  test.each(['u-ed', 'u-team-dir', 'u-des'])('キャッシュが空（再起動直後）でも同じ内容を返す（%s で見たとき）', async (viewer) => {
+    for (const id of ALL_CREATIVES) {
+      const warm = await measure(`/creatives/${id}`, viewer);
+      clearServerCaches();
+      const cold = await measure(`/creatives/${id}`, viewer, { cold: true });
+      expect(cold.status).toBe(200);
+      expect(JSON.stringify(cold.body)).toBe(JSON.stringify(warm.body));
+    }
+  });
 });
 
 describe('GET /creatives/:id — 見る人ごとの出し分け（perm）', () => {
@@ -308,6 +319,25 @@ describe('GET /creatives/:id — 見つからない・読めないとき', () =>
     goldenQueries.check(`一部失敗/${label}`, { stages: r.stages, waves: r.waves });
   });
 
+  // 速度改善で出さなくする予定の問い合わせが、いま失敗するとどうなるかの記録。
+  //   - 案件の読み直し（サブ D/P の ID）: 同じ行の同じ列を、本体の読み出し（projects の埋め込み）で読み済み
+  //   - ボール判定用の team_members / teams: c-video は案件に担当 D がいるので、読んでも結果には使われない
+  const SOON_REMOVED = [
+    ['案件の読み直し（サブ D/P の ID）が読めない', 'c-video', 'u-ed', [{ table: 'projects', selectIncludes: 'sub_director_ids, sub_producer_ids', message: 'boom' }]],
+    ['案件の読み直し（サブ D/P の ID）が例外', 'c-video', 'u-ed', [{ table: 'projects', selectIncludes: 'sub_director_ids, sub_producer_ids', kind: 'throw', message: 'socket hang up' }]],
+    ['使われない team_members が読めない', 'c-video', 'u-ed', [{ table: 'team_members', message: 'boom' }]],
+    ['使われない team_members が例外', 'c-video', 'u-ed', [{ table: 'team_members', kind: 'throw', message: 'socket hang up' }]],
+    ['使われない teams（ボール判定用）が読めない', 'c-video', 'u-ed', [{ table: 'teams', selectIncludes: 'team_members(user_id)', message: 'boom' }]],
+    ['使われない teams（ボール判定用）が例外', 'c-video', 'u-ed', [{ table: 'teams', selectIncludes: 'team_members(user_id)', kind: 'throw', message: 'socket hang up' }]],
+  ];
+  test.each(SOON_REMOVED)('%s（%s・%s）', async (label, id, viewer, failures) => {
+    const ok = await measure(`/creatives/${id}`, viewer);
+    const r = await measure(`/creatives/${id}`, viewer, { failures });
+    expect(r.status).toBe(200);
+    goldenResponses.check(`出さなくなる問い合わせ/${label}`, { status: r.status, diff: diffJson(ok.body, r.body) });
+    goldenQueries.check(`出さなくなる問い合わせ/${label}`, { stages: r.stages, waves: r.waves });
+  });
+
   test('ロール・権限が読めない（再起動直後に DB エラー）ときも詳細は返す', async () => {
     const out = {};
     for (const [label, failures] of [
@@ -334,6 +364,41 @@ describe('GET /creatives/:id — 見つからない・読めないとき', () =>
     fake.clearFailures();
     const ok = await measure('/creatives/c-video', 'u-ed');
     goldenResponses.check('一部失敗/アバター', { status: r.status, diff: diffJson(ok.body, r.body) });
+  });
+});
+
+describe('GET /creatives/:id — 途中で返すとき（404 / 500）に、拾われない失敗を残さない', () => {
+  // 誰にも受け取られなかった Promise の失敗（unhandledRejection）は、本番ではプロセスごと落ちる原因になる。
+  // 「ロールが読めない」と「クリエイティブが無い・読めない」が重なっても、今までどおり 404 / 500 を返すだけであること。
+  // 確かめ方: jest（jest-circus）は、テストの実行中に拾われない失敗が起きるとそのテストを落とす。
+  //           なので応答を受け取ったあと、後始末が終わるまで少し待つ（settle）だけでよい。
+  const settle = () => new Promise((resolve) => { setTimeout(resolve, 30); });
+
+  const ROLE_FAILURES = [
+    ['user_roles の読み出しが例外', { table: 'user_roles', kind: 'throw', message: 'socket hang up' }],
+    ['user_roles が読めない', { table: 'user_roles', message: 'boom' }],
+    ['role_permissions の読み出しが例外', { table: 'role_permissions', kind: 'throw', message: 'socket hang up', times: Infinity }],
+  ];
+  test.each(ROLE_FAILURES)('存在しない ID ＋ %s → 404 のまま', async (_label, roleFailure) => {
+    const r = await measure('/creatives/nope', 'u-ed', { cold: true, failures: [roleFailure] });
+    expect(r.status).toBe(404);
+    expect(r.body).toEqual({ error: 'このクリエイティブは見つかりません（削除されている可能性があります）' });
+    await settle();
+  });
+  test.each(ROLE_FAILURES)('本体の読み出しが失敗 ＋ %s → 500 のまま', async (_label, roleFailure) => {
+    const r = await measure('/creatives/c-video', 'u-ed', {
+      cold: true,
+      failures: [{ table: 'creatives', message: 'connection reset' }, roleFailure],
+    });
+    expect(r.status).toBe(500);
+    expect(r.body).toEqual({ error: 'connection reset' });
+    await settle();
+  });
+  test.each(ROLE_FAILURES)('ふつうに開く ＋ %s → 200（perm は付かないか、出さない側になる）', async (label, roleFailure) => {
+    const r = await measure('/creatives/c-video', 'u-ed', { cold: true, failures: [roleFailure] });
+    expect(r.status).toBe(200);
+    await settle();
+    goldenResponses.check(`一部失敗/ロール・権限（担当の編集者）/${label}`, r.body.perm === undefined ? '(perm なし)' : r.body.perm);
   });
 });
 
