@@ -23539,14 +23539,23 @@ router.post('/projects/:id/generate-filename', async (req, res) => {
 router.get('/teams', async (req, res) => {
   try {
     const out = await ttlCache('teams:list', MASTER_CACHE_TTL_MS, async () => {
+      // ※ director / producer の avatar_url（base64 で最大300KB）は select しない。
+      //    「チーム数 × D・P」人分の base64 が DB→サーバー間で毎回流れるのを避けるため、
+      //    avatar 参照キャッシュ（utils/avatar-ref.js）から配信 URL を注入する
+      //    （GET /members・GET /creatives と同じやり方。値は従来の res.json パッチ通過後と同一形）。
+      //    参照 Map のウォーム/取得は teams の select と並走で開始（失敗時は avatar_url null で返す）。
+      const avatarMapPromise = getAvatarRefMap(supabase).catch(e => {
+        console.warn('[GET /teams] avatar 参照キャッシュ取得失敗 → avatar_url は null で返す:', e.message);
+        return new Map();
+      });
       // team_members.leader_rank はチームカード内のメンバー順序（リーダー優先）に使うので含める。
       // 旧スキーマ環境（leader_rank 列なし）でも壊れないよう、エラーになったら user_id のみで再取得する。
       let { data, error } = await supabase
         .from('teams')
         .select(`
           *,
-          director:users!teams_director_id_fkey(id, full_name, nickname, avatar_url),
-          producer:users!teams_producer_id_fkey(id, full_name, nickname, avatar_url),
+          director:users!teams_director_id_fkey(id, full_name, nickname),
+          producer:users!teams_producer_id_fkey(id, full_name, nickname),
           team_members(user_id, leader_rank)
         `)
         .order('team_code');
@@ -23556,13 +23565,22 @@ router.get('/teams', async (req, res) => {
           .from('teams')
           .select(`
             *,
-            director:users!teams_director_id_fkey(id, full_name, nickname, avatar_url),
-            producer:users!teams_producer_id_fkey(id, full_name, nickname, avatar_url),
+            director:users!teams_director_id_fkey(id, full_name, nickname),
+            producer:users!teams_producer_id_fkey(id, full_name, nickname),
             team_members(user_id)
           `)
           .order('team_code');
         if (fb.error) throw new Error(fb.error.message);
         data = fb.data;
+      }
+      // select から外した avatar_url をキャッシュから注入（キーの位置は従来どおり nickname の次）
+      if (Array.isArray(data)) {
+        const avatarMap = await avatarMapPromise;
+        data.forEach(t => {
+          if (!t) return;
+          applyAvatarRef(t.director, avatarMap);
+          applyAvatarRef(t.producer, avatarMap);
+        });
       }
       return data;
     });
