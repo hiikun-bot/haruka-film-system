@@ -3093,12 +3093,7 @@
   },
   "出さなくなる問い合わせ/案件の読み直し（サブ D/P の ID）が読めない": {
     "status": 200,
-    "diff": {
-      "projects.sub_director_ids": [],
-      "projects.sub_producer_ids": [],
-      "projects.sub_directors": [],
-      "projects.sub_producers": []
-    }
+    "diff": {}
   },
   "出さなくなる問い合わせ/案件の読み直し（サブ D/P の ID）が例外": {
     "status": 200,
@@ -3110,9 +3105,7 @@
   },
   "出さなくなる問い合わせ/使われない team_members が例外": {
     "status": 200,
-    "diff": {
-      "ball_holder": null
-    }
+    "diff": {}
   },
   "出さなくなる問い合わせ/使われない teams（ボール判定用）が読めない": {
     "status": 200,
@@ -3120,9 +3113,7 @@
   },
   "出さなくなる問い合わせ/使われない teams（ボール判定用）が例外": {
     "status": 200,
-    "diff": {
-      "ball_holder": null
-    }
+    "diff": {}
   },
   "一部失敗/ロール・権限": {
     "user_roles が読めない": {

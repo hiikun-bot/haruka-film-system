@@ -449,24 +449,48 @@ describe('GET /creatives/:id — 直列の DB 往復の段数', () => {
   // 段数 = 「前の結果を待ってから次を問い合わせる」回数。本番は 1 段 ≒ 170ms
   const stagesOf = async (id, viewer, opt) => (await measure(`/creatives/${id}`, viewer, opt)).stages;
 
-  test('ふつうの動画（案件に担当 D あり）', async () => {
-    expect(await stagesOf('c-video', 'u-admin')).toBe(3);   // 管理者（perm 用のチームは読まない）
-    expect(await stagesOf('c-video', 'u-ed')).toBe(4);      // 担当の編集者
-    expect(await stagesOf('c-video', 'u-team-dir')).toBe(4); // チームのリーダー
+  // 右のコメントの「前」は速度改善（第3弾）の前の段数
+  test('ふつうの動画（案件に担当 D あり）: 本体 → 付随情報の 2 段', async () => {
+    expect(await stagesOf('c-video', 'u-admin')).toBe(2);    // 管理者（perm 用のチームは読まない）。前 3
+    expect(await stagesOf('c-video', 'u-ed')).toBe(2);       // 担当の編集者。前 4
+    expect(await stagesOf('c-video', 'u-team-dir')).toBe(2); // チームのリーダー。前 4
   });
-  test('LP（工程テンプレを読む）', async () => {
-    expect(await stagesOf('c-lp', 'u-admin')).toBe(3);
-    expect(await stagesOf('c-lp', 'u-des')).toBe(3);        // チーム未設定 → perm 用のチームは読まない
+  test('LP（カテゴリを読んでから工程テンプレを読む）: 3 段のまま', async () => {
+    expect(await stagesOf('c-lp', 'u-admin')).toBe(3);       // 前 3
+    expect(await stagesOf('c-lp', 'u-des')).toBe(3);         // チーム未設定 → perm 用のチームは読まない。前 3
   });
-  test('案件に D がいない（編集者のチームのリーダーを引く）', async () => {
-    expect(await stagesOf('c-team-fallback', 'u-ed')).toBe(4);
-    expect(await stagesOf('c-member-fallback', 'u-des')).toBe(3);
+  test('案件に D がいない（編集者のチームのリーダーを引く: team_members → teams）: 3 段', async () => {
+    expect(await stagesOf('c-team-fallback', 'u-ed')).toBe(3);   // 前 4
+    expect(await stagesOf('c-member-fallback', 'u-des')).toBe(3); // 前 3
   });
   test('案件なし・担当なし', async () => {
-    expect(await stagesOf('c-noproject', 'u-ed2')).toBe(2);
+    expect(await stagesOf('c-noproject', 'u-ed2')).toBe(2);  // 前 2
   });
-  test('キャッシュが空（再起動直後）', async () => {
-    expect(await stagesOf('c-video', 'u-ed', { cold: true })).toBe(6);
-    expect(await stagesOf('c-video', 'u-admin', { cold: true })).toBe(4);
+  test('キャッシュが空（再起動直後・しばらく操作していなかったあと）でも 2 段', async () => {
+    expect(await stagesOf('c-video', 'u-ed', { cold: true })).toBe(2);    // 前 6（最後にロール → 権限表 → チームを順に読んでいた）
+    expect(await stagesOf('c-video', 'u-admin', { cold: true })).toBe(2); // 前 4
+  });
+  test('キャッシュの一部だけ切れているときも 2 段', async () => {
+    const roles = require('../utils/roles');
+    await get('/creatives/c-video', 'u-ed');
+    roles.invalidateUserRolesCache();
+    expect(await stagesOf('c-video', 'u-ed', { cold: true })).toBe(2);    // 本人のロールだけ切れている。前 5
+    roles.invalidatePermissionsCache();
+    expect(await stagesOf('c-video', 'u-ed', { cold: true })).toBe(2);    // 権限表だけ切れている
+  });
+
+  // 読む量を増やしていないことの確認: ふだん（キャッシュが温まっている）は、perm 用のチームを読むのは「全件を編集できない人」だけ
+  test('perm 用のチームは、ふだんは要る人のときだけ読む', async () => {
+    const permTeamReads = async (viewer, opt) => (await measure('/creatives/c-video', viewer, opt)).waves.flat()
+      .filter(q => q.startsWith('teams.select [id, director_id, producer_id]')).length;
+    expect(await permTeamReads('u-admin')).toBe(0);
+    expect(await permTeamReads('u-prod')).toBe(0);
+    expect(await permTeamReads('u-ed')).toBe(1);
+    expect(await permTeamReads('u-team-dir')).toBe(1);
+    // キャッシュが空のときだけは、権限の結果を待たずに読み始める（全件を編集できる人では結果を使わない）
+    clearServerCaches();
+    expect(await permTeamReads('u-prod', { cold: true })).toBe(1);
+    clearServerCaches();
+    expect(await permTeamReads('u-ed', { cold: true })).toBe(1);
   });
 });

@@ -10879,9 +10879,20 @@ router.get('/creatives/counts', async (req, res) => {
 //     DB→Node 間の転送量が 1 リクエストあたり数十〜数百KB 減る。
 //   - wcheck 判定の直列 RTT 除去: resolveWcheckEligibility の直列 2 クエリを廃止し、
 //     既存 embed に列を足して手元で同一判定を計算（判定結果・レスポンス形状は完全一致）。
+//
+// パフォーマンス最適化 第3弾（直列の DB 往復 4 段 → 2 段。返す内容は変えていない）:
+//   - perm（画面の出し分け）の読み出しを最後の直列 1 段から前へ: 実効ロールの権限は本体クエリと同時に、
+//     チームのリーダー判定用の teams は並列ブロックの中で読む。判定そのものは今までどおり最後に行う。
+//   - サブ D/P: sub_director_ids / sub_producer_ids は本体クエリの projects embed で読み済みなので、
+//     projects への読み直し（同じ行の同じ 2 列）をやめた。users の 1 往復だけになる。
+//   - ボール保持者: getBallHolder() がチームの Map を見ないと分かっているとき（D 担当か案件の担当 D がいるとき）は
+//     team_members → teams の 2 往復を読まない。
 const { REVISION_BREAKDOWN_STATUSES, countRevisionBreakdown, reconcileRevisionBreakdown } = require('../utils/revision-breakdown');
 router.get('/creatives/:id', async (req, res) => {
   const creativeId = req.params.id;
+  // perm（画面の出し分け）に使う「実効ロールの権限」は、クリエイティブ本体に依らないので本体クエリと同時に読み始める
+  // （ロール・権限は短時間キャッシュ。切れているときの DB 往復が本体の読み出しと重なる）。結果は最後の perm 判定で受け取る。
+  const permBase = startCreativeUiPermBase(req);
   // avatar 参照 Map（userId -> 配信URL）を本体クエリと並走してウォーム/取得しておく。
   // ※ users の avatar_url（base64 で最大300KB）は select しない（#947 の一覧 /creatives と同方式）。
   //    embed した分だけ DB→サーバー間で base64 実体が毎回流れるため、select から外し、
@@ -11004,34 +11015,14 @@ router.get('/creatives/:id', async (req, res) => {
   })();
 
   // (C) projects.sub_director_ids + sub_producer_ids + サブD/Pユーザー情報
-  // sub_*_ids 2列を1クエリで取得し、和集合のユーザーも1クエリで取得（N+1解消継続）。
+  // sub_*_ids の 2 列は本体クエリの projects embed（buildDetailSelect）で読み済みなので、それをそのまま使う。
+  // （以前はここで projects の同じ行の同じ 2 列を読み直していて、後段の users と合わせて直列 2 往復になっていた。
+  //   列が無い環境では本体クエリ自体が先に失敗するので、ここだけの列欠損フォールバックは意味を持っていなかった）
+  // 和集合のユーザーは 1 クエリで取得（N+1解消継続）。
   const taskSubDP = (async () => {
     if (!projectId) return { sub_director_ids: [], sub_producer_ids: [], sub_directors: [], sub_producers: [] };
-    let subDIds = [], subPIds = [];
-    // 2列を一括取得。列欠損 (migration 未適用) でも try/catch でフォールバック。
-    try {
-      const { data: projExt, error: projExtErr } = await supabase
-        .from('projects')
-        .select('sub_director_ids, sub_producer_ids')
-        .eq('id', projectId)
-        .maybeSingle();
-      if (!projExtErr && projExt) {
-        subDIds = Array.isArray(projExt.sub_director_ids) ? projExt.sub_director_ids : [];
-        subPIds = Array.isArray(projExt.sub_producer_ids) ? projExt.sub_producer_ids : [];
-      }
-    } catch (_) {
-      // 両方とも欠損している可能性 → 個別 select でフォールバック
-      try {
-        const { data: projD } = await supabase
-          .from('projects').select('sub_director_ids').eq('id', projectId).maybeSingle();
-        subDIds = Array.isArray(projD?.sub_director_ids) ? projD.sub_director_ids : [];
-      } catch (_) {}
-      try {
-        const { data: projP } = await supabase
-          .from('projects').select('sub_producer_ids').eq('id', projectId).maybeSingle();
-        subPIds = Array.isArray(projP?.sub_producer_ids) ? projP.sub_producer_ids : [];
-      } catch (_) {}
-    }
+    const subDIds = Array.isArray(data.projects.sub_director_ids) ? data.projects.sub_director_ids : [];
+    const subPIds = Array.isArray(data.projects.sub_producer_ids) ? data.projects.sub_producer_ids : [];
     const allSubIds = [...new Set([...subDIds, ...subPIds].filter(Boolean))];
     let userById = new Map();
     if (allSubIds.length) {
@@ -11075,8 +11066,35 @@ router.get('/creatives/:id', async (req, res) => {
   // 旧実装は teams 全件 + team_members を SELECT していたが、編集者が所属し得る
   // チームだけに絞る（結果の Map lookup は従来と同一）。
   // ボール保持者のアバター画像表示のため director の avatar_url / nickname も取得する
+  //
+  // そもそも getBallHolder() がチームの Map を見るのは「D 担当も案件の担当 D もいないとき」のフォールバックだけ。
+  // 見ないと分かっていれば、この 2 往復（team_members → teams）は読まなくてよい（空の Map で同じ結果になる）。
+  // 見るかどうかは、条件を書き写さずに getBallHolder() 自身に「見られたら記録するだけの空の Map」を渡して確かめる
+  // （getBallHolder() の優先順位が変わっても、こことズレない）。確かめられなかったときは今までどおり読む。
+  const ballHolderReadsTeamMaps = (() => {
+    try {
+      let consulted = false;
+      // どのプロパティ（get / has / size …）に触られても「見た」と記録する、空の Map 役
+      const probe = new Proxy({}, {
+        get() { consulted = true; return () => undefined; },
+        has() { consulted = true; return false; },
+      });
+      getBallHolder(
+        data.status,
+        data.creative_assignments,
+        probe, probe, probe, probe,
+        data.projects?.director_id ? (data.projects.director || null) : null,
+        data.projects?.producer_id ? (data.projects.producer || null) : null,
+        { directorUserByTeamId: probe, directorUserByUserId: probe }
+      );
+      return consulted;
+    } catch (_) {
+      return true;
+    }
+  })();
   const taskBallHolder = (async () => {
     try {
+      if (!ballHolderReadsTeamMaps) return []; // getBallHolder() がチームの Map を見ない＝読まなくても同じ結果
       const editorAssign = (data.creative_assignments || [])
         .find(a => ['editor', 'designer', 'director_as_editor'].includes(a.role));
       const editorUser = editorAssign?.users || null;
@@ -11139,6 +11157,10 @@ router.get('/creatives/:id', async (req, res) => {
       return null;
     }
   })();
+
+  // (H) perm 用のチーム（リーダー判定）。全件を編集できる実効ロールには要らないので、要るときだけ読む。
+  //     ほかのブロックと同時に走らせ、結果（または例外）は最後の perm 判定で受け取る。
+  const permTeamPromise = startEarly(loadCreativeUiPermTeam(req, data.team_id, permBase));
 
   // ─── 並列実行 → 結果をマージ ─────────────────────────────────
   const [catRes, ownTeam, subDP, clientTeams, teamsRaw, wcheckCatFetched, avatarMap, revisionBreakdown] = await Promise.all([
@@ -11285,29 +11307,72 @@ router.get('/creatives/:id', async (req, res) => {
 
   // 画面の出し分け（担当者の欄・素材フォルダURL の保存・削除）。PUT / DELETE の判定と同じ条件（utils/creative-permissions.js）。
   // 読めなかったときは出さない側に倒す（押してもサーバーが止めるが、押せないボタンを見せない）
-  data.perm = await creativeUiPermissionsFor(req, data);
+  data.perm = await creativeUiPermissionsFor(req, data, permBase, permTeamPromise);
 
   res.json(data);
 });
 
+// 結果を使う場所より前で読み出しを走らせておくための印。
+// 待つ場所（await）は元のままにするので、成功・失敗の受け取り方は変わらない（早く始まるだけ）。
+// 途中の return で誰にも待たれずに終わったとき、失敗が「拾われなかった例外」として記録されないようにだけしておく。
+function startEarly(promise) {
+  promise.catch(() => {});
+  return promise;
+}
+
+// perm の材料 その 1: 実効ロールが「全件を編集できるか」「全件を削除できるか」（どのクリエイティブでも同じ）。
+// 呼んだ時点で読み始める。settled は「もう結果が出たか」
+// （ロール・権限は短時間キャッシュなので、ふだんはすぐ出る。出ていなければ DB へ読みに行っている最中）
+function startCreativeUiPermBase(req) {
+  const base = { settled: false, promise: null };
+  base.promise = startEarly((async () => {
+    try {
+      const codes = await getEffectiveRoleCodes(req);
+      const [canManageAll, canDeleteAll] = await Promise.all([
+        roleCodesHavePermission(codes, 'project.create_edit'),
+        roleCodesHavePermission(codes, 'project.delete'),
+      ]);
+      return { canManageAll, canDeleteAll };
+    } finally {
+      base.settled = true;
+    }
+  })());
+  return base;
+}
+
+// perm の材料 その 2: チームのリーダー判定用の teams（id, director_id, producer_id）。
+// 全件を編集できる実効ロール・チーム未設定のときは要らない（null を返す）。
+async function loadCreativeUiPermTeam(req, teamId, permBase) {
+  const userId = req.user?.id || null;
+  if (!userId || !teamId) return null;
+  const readTeam = async () => {
+    const { data: t, error: tErr } = await supabase
+      .from('teams').select('id, director_id, producer_id').eq('id', teamId).maybeSingle();
+    if (tErr) throw new Error(tErr.message);
+    return t || null;
+  };
+  if (permBase.settled) {
+    // ふだん（権限の結果がもう出ている）: 今までどおり、要るときだけ読む
+    const { canManageAll } = await permBase.promise;
+    return canManageAll ? null : readTeam();
+  }
+  // 権限の結果がまだ出ていない（キャッシュが切れていて DB へ読みに行っている最中）:
+  // 結果を待ってから読むと 1 往復ぶん直列になるので、待たずに読み始めておく。
+  // 全件を編集できる実効ロールだと分かったら、読んだ結果は（失敗していても）使わない＝今までの「読まない」と同じ扱い。
+  const teamPromise = startEarly(readTeam());
+  const { canManageAll } = await permBase.promise;
+  return canManageAll ? null : teamPromise;
+}
+
 // 1 件のクリエイティブの画面出し分け（{ can_edit, can_edit_assignees, can_delete }）。
 // 詳細で読み済みの案件（D/P・サブ D/P）と担当行を使い、足りない分（実効ロールの権限・チームのリーダー）だけ読む。
 // 判定の材料は loadCreativePermContext（PUT の判定）と同じ。読めなかったときは undefined（画面は今までどおり出し、押したときにサーバーが判定する）
-async function creativeUiPermissionsFor(req, creative) {
+// 足りない分の読み出しは詳細のハンドラが先に始めている（permBase / permTeamPromise）。ここでは結果を受け取って判定するだけ。
+async function creativeUiPermissionsFor(req, creative, permBase, permTeamPromise) {
   try {
     const userId = req.user?.id || null;
-    const codes = await getEffectiveRoleCodes(req);
-    const [canManageAll, canDeleteAll] = await Promise.all([
-      roleCodesHavePermission(codes, 'project.create_edit'),
-      roleCodesHavePermission(codes, 'project.delete'),
-    ]);
-    let team = null;
-    if (!canManageAll && userId && creative.team_id) {
-      const { data: t, error: tErr } = await supabase
-        .from('teams').select('id, director_id, producer_id').eq('id', creative.team_id).maybeSingle();
-      if (tErr) throw new Error(tErr.message);
-      team = t || null;
-    }
+    const { canManageAll, canDeleteAll } = await permBase.promise;
+    const team = await permTeamPromise;
     const myRoles = userId
       ? (creative.creative_assignments || []).filter(a => CREATIVE_PERM.sameId(a.user_id ?? a.users?.id, userId)).map(a => a.role)
       : [];
