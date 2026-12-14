@@ -34,6 +34,7 @@ const { roleCodesMatchAny } = require('../utils/roles');
 const M = require('../utils/memories');
 const { extractYouTubeIdFromUrl } = require('../utils/portfolio-external');
 const SAFE_IMAGE = require('../utils/safe-image');
+const { createImageDiskCache, etagOf, etagMatches } = require('../utils/image-disk-cache');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -503,36 +504,105 @@ router.post('/albums/:albumId/upload-complete', async (req, res) => {
 });
 
 // GET /items/:fileId/thumb?s=480 — サムネを代理配信（Drive の thumbnailLink は短命なので隠す）
+//
+// 速くするための記憶は 2 段:
+//   1) サムネの画像そのものをサーバーに置く（utils/image-disk-cache.js。キーは Drive のファイル ID × サイズ）。
+//      置くのは「アルバムの中のファイル」と確かめたうえで取った画像だけ。当たれば Drive へ行かない。
+//   2) サムネの URL（_thumbLinks。30 分）。一覧（GET /albums/:id/items）を取ったときの thumbnailLink も使う。
+//      一覧に載っていた＝アルバムの中のファイルなので、親をたどり直す Drive への問い合わせ（3〜4 往復）を省ける。
+// ゴミ箱へ送ったファイルは、どちらの記憶もその場で捨てる（forgetThumb）。
 const _thumbLinks = new Map(); // fileId -> { url, at }
+const _thumbBytes = createImageDiskCache({
+  name: 'memories-thumb',
+  maxBytes: 48 * 1024 * 1024,
+  maxEntryBytes: 600 * 1024,
+  ttlMs: 6 * 60 * 60 * 1000,
+});
+
+function forgetThumb(fileId) {
+  _thumbLinks.delete(fileId);
+  _thumbBytes.deleteId(fileId);
+}
+
+// 覚えているサムネの URL（30 分以内のもの）。無ければ、30 分以内に取った一覧に載っていた URL を使う
+function rememberedThumbLink(fileId) {
+  const now = Date.now();
+  const link = _thumbLinks.get(fileId);
+  if (link && now - link.at <= THUMB_LINK_CACHE_MS) return link;
+  for (const entry of _itemsCache.values()) {
+    if (now - entry.at > THUMB_LINK_CACHE_MS || !entry.fileIds.has(fileId)) continue;
+    const url = entry.thumbs.get(fileId);
+    if (!url) continue;
+    const fromList = { url: String(url).replace(/=s\d+$/, ''), at: entry.at };
+    _thumbLinks.set(fileId, fromList);
+    return fromList;
+  }
+  return null;
+}
+
+// Drive に聞いてサムネの URL を取る（アルバムの中のファイルか確かめてから）。返せないときは null
+async function lookupThumbLink(drive, fileId) {
+  const albumId = await findAlbumOfFile(drive, fileId);
+  if (!albumId) return null;
+  const meta = (await drive.files.get({ fileId, fields: 'thumbnailLink, trashed', supportsAllDrives: true })).data;
+  // ゴミ箱へ送られたファイルのサムネは配らない
+  if (meta.trashed || !meta.thumbnailLink) return null;
+  const link = { url: meta.thumbnailLink.replace(/=s\d+$/, ''), at: Date.now() };
+  _thumbLinks.set(fileId, link);
+  return link;
+}
+
+async function fetchThumbBytes(link, size) {
+  const upstream = await fetch(`${link.url}=s${size}`);
+  if (!upstream.ok) return null;
+  return Buffer.from(await upstream.arrayBuffer());
+}
+
+function sendThumb(req, res, buf, mime, etag) {
+  SAFE_IMAGE.setSafeImageHeaders(res, mime);
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('ETag', etag);
+  if (etagMatches(req, etag)) return res.status(304).end();
+  return res.end(buf);
+}
+
 router.get('/items/:fileId/thumb', async (req, res) => {
   try {
     const fileId = req.params.fileId;
     const size = Math.min(Math.max(parseInt(req.query.s, 10) || 480, 120), 2000);
+
+    const stored = await _thumbBytes.get(fileId, size);
+    if (stored) return sendThumb(req, res, stored.buf, stored.mime, stored.etag);
+    // これから取りに行く。この間にゴミ箱へ送られたら（forgetThumb）置かないための控え
+    const storeTicket = _thumbBytes.begin(fileId);
+
     const drive = getDrive();
-    let link = _thumbLinks.get(fileId);
-    if (!link || Date.now() - link.at > THUMB_LINK_CACHE_MS) {
-      const albumId = await findAlbumOfFile(drive, fileId);
-      if (!albumId) return res.status(404).end();
-      const meta = (await drive.files.get({ fileId, fields: 'thumbnailLink', supportsAllDrives: true })).data;
-      if (!meta.thumbnailLink) return res.status(404).end();
-      link = { url: meta.thumbnailLink.replace(/=s\d+$/, ''), at: Date.now() };
-      _thumbLinks.set(fileId, link);
+    let link = rememberedThumbLink(fileId);
+    const fromMemory = !!link;
+    if (!link) link = await lookupThumbLink(drive, fileId);
+    if (!link) return res.status(404).end();
+
+    let buf = await fetchThumbBytes(link, size);
+    if (!buf && fromMemory) {
+      // 覚えていた URL が失効していた。Drive に聞き直して 1 回だけやり直す（以前は 404 で画像が欠けていた）
+      _thumbLinks.delete(fileId);
+      link = await lookupThumbLink(drive, fileId);
+      if (!link) return res.status(404).end();
+      buf = await fetchThumbBytes(link, size);
     }
-    const upstream = await fetch(`${link.url}=s${size}`);
-    if (!upstream.ok) {
+    if (!buf) {
       _thumbLinks.delete(fileId);
       return res.status(404).end();
     }
     // 中継元の Content-Type は使わず、中身から判定した PNG/JPEG/WebP/GIF だけを返す
-    const buf = Buffer.from(await upstream.arrayBuffer());
     const mime = SAFE_IMAGE.sniffImageMime(buf);
     if (!mime) {
       _thumbLinks.delete(fileId);
       return res.status(404).end();
     }
-    SAFE_IMAGE.setSafeImageHeaders(res, mime);
-    res.setHeader('Cache-Control', 'private, max-age=86400');
-    res.end(buf);
+    // 次からは Drive へ行かずに返せるよう、サーバーに置いておく（置けなくても配信は続ける）
+    _thumbBytes.put(fileId, size, buf, { mime, begin: storeTicket }).catch(() => {});
+    sendThumb(req, res, buf, mime, etagOf(buf));
   } catch (e) {
     console.warn('[memories][thumb]', e.message);
     res.status(500).end();
@@ -553,6 +623,7 @@ router.post('/items/:fileId/trash', async (req, res) => {
     }
     await drive.files.update({ fileId, supportsAllDrives: true, requestBody: { trashed: true } });
     invalidateAlbum(albumId);
+    forgetThumb(fileId); // 消したファイルのサムネ（URL・画像）をサーバーに残さない
     res.json({ ok: true });
   } catch (e) { sendError(res, e, 'POST trash'); }
 });

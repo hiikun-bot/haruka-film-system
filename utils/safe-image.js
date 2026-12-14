@@ -75,17 +75,25 @@ function setSafeImageHeaders(res, mime) {
 }
 
 /**
+ * 中身から種類を判定済みの画像（mime は許可リストの値）を、安全ヘッダー付きで配信する。
+ * sendStoredImageDataUrl と、サーバーに置いておいた画像（utils/image-disk-cache.js）の配信で共用する。
+ */
+function sendImageBuffer(res, mime, buf, { cacheControl = 'private, max-age=31536000, immutable' } = {}) {
+  setSafeImageHeaders(res, mime);
+  if (cacheControl) res.setHeader('Cache-Control', cacheControl);
+  res.setHeader('Content-Length', buf.length);
+  res.end(buf);
+}
+
+/**
  * DB に保存済みの data URL を画像として配信する。
  * 中身が許可リストの画像でなければ（SVG/HTML の旧行など）配信せず 404。
  * @returns 送信したら true、404 を返したら false
  */
-function sendStoredImageDataUrl(res, dataUrl, { cacheControl = 'private, max-age=31536000, immutable' } = {}) {
+function sendStoredImageDataUrl(res, dataUrl, opts = {}) {
   const parsed = parseImageDataUrl(dataUrl);
   if (!parsed) { res.status(404).end(); return false; }
-  setSafeImageHeaders(res, parsed.mime);
-  if (cacheControl) res.setHeader('Cache-Control', cacheControl);
-  res.setHeader('Content-Length', parsed.buf.length);
-  res.end(parsed.buf);
+  sendImageBuffer(res, parsed.mime, parsed.buf, opts);
   return true;
 }
 
@@ -131,6 +139,7 @@ module.exports = {
   parseImageDataUrl,
   imageBufferToDataUrl,
   setSafeImageHeaders,
+  sendImageBuffer,
   sendStoredImageDataUrl,
   isInlineSafeProxyMime,
   safeProxyContentType,
