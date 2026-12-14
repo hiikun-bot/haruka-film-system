@@ -19282,16 +19282,19 @@ const { normalizeTweetBody } = require('../utils/tweet-body');
 // #️⃣ ハッシュタグ切り出し（フロントと同じ utils/hashtags.js）
 const Hashtags = require('../utils/hashtags');
 
+// 投稿者の users.avatar_url（base64 data URL・最大 300KB）もここに含めない。
+//   埋め込みで引くと、同じ人のアバターが投稿の件数ぶん DB から繰り返し届く（しかも画面へ返す前に
+//   配信 URL へ置き換えて捨てていた）。アバターは enrichTweetList が参照キャッシュから入れる。
 const TWEET_LIST_COLUMNS =
-  'id, user_id, body, expires_at, is_pinned, created_at, edited_at, mentioned_user_ids, reaction_count, comment_count, users!user_id(id, full_name, avatar_url, role)';
+  'id, user_id, body, expires_at, is_pinned, created_at, edited_at, mentioned_user_ids, reaction_count, comment_count, users!user_id(id, full_name, role)';
 
-// tweets 一覧に reaction 集計・自分のリアクション・has_image を付与して返す。
+// tweets 一覧に reaction 集計・自分のリアクション・has_image・投稿者のアバターを付与して返す。
 //   通常一覧 / mine 経路で共通（旧来は両経路に同じ集計ロジックが重複していた）。
 async function enrichTweetList(list, currentUserId) {
   if (!list || list.length === 0) return [];
   const ids = list.map(t => t.id);
   // リアクション全件と「画像を持つ tweet の id」を並列取得（image_data 本体は引かない）
-  const [reactionsRes, imagesRes, multiImagesRes] = await Promise.all([
+  const [reactionsRes, imagesRes, multiImagesRes, avatarMap] = await Promise.all([
     // リアクションした本人の表示名も埋め込む（ホバーで「誰が押したか」を出すため）。
     // tweet_reactions.user_id → users への FK を `users!user_id` で明示。
     supabase.from('tweet_reactions')
@@ -19300,7 +19303,14 @@ async function enrichTweetList(list, currentUserId) {
     supabase.from('tweets').select('id').not('image_data', 'is', null).in('id', ids),
     // 複数画像（tweet_images）は枚数だけ数える。image_data 本体は引かない。
     supabase.from('tweet_images').select('tweet_id').in('tweet_id', ids),
+    // 投稿者のアバター（配信 URL）。参照キャッシュ（10 分）から引くので、ふだんは DB へ問い合わせない
+    // （#940 / #947 と同じ方式。画面に返る値は、従来 res.json の置き換えを通ったあとの値と同じ）
+    getAvatarRefMap(supabase).catch(e => {
+      console.warn('[tweets] avatar 参照キャッシュ取得失敗 → イニシャル表示にフォールバック:', e.message);
+      return new Map();
+    }),
   ]);
+  list.forEach(t => applyAvatarRef(t.users, avatarMap));
   const imageIdSet = new Set((imagesRes.data || []).map(r => r.id));
   // tweet_id -> 枚数（tweet_images 優先、無ければレガシー image_data の 1 枚）
   const imageCountMap = new Map();
@@ -19395,14 +19405,17 @@ router.get('/tweets', requireAuth, async (req, res) => {
     const roleSet = new Set();
     // user_roles 経由（合成値 'producer_director' は roles マスタに無いため除外して引く）
     const codesForJoin = rolesFilter.filter(c => c !== 'producer_director');
-    if (codesForJoin.length > 0) {
-      const { data: ur } = await supabase
-        .from('user_roles').select('user_id, roles(code)').in('roles.code', codesForJoin);
-      (ur || []).forEach(r => { if (r.roles) roleSet.add(r.user_id); });
-    }
-    // dual-read: 旧 users.role 列も拾う（'producer_director' を含む全コード）
-    const { data: legacyRole, error: sErr } = await supabase
-      .from('users').select('id').in('role', rolesFilter);
+    // user_roles と旧 users.role は互いに独立なので同時に引く（直列だと DB 1 往復ぶん遅い）。
+    // roleSet に入れる順（user_roles → 旧 role）と、失敗したときの応答は従来どおり。
+    const [urRes, legacyRes] = await Promise.all([
+      codesForJoin.length > 0
+        ? supabase.from('user_roles').select('user_id, roles(code)').in('roles.code', codesForJoin)
+        : null,
+      // dual-read: 旧 users.role 列も拾う（'producer_director' を含む全コード）
+      supabase.from('users').select('id').in('role', rolesFilter),
+    ]);
+    (urRes?.data || []).forEach(r => { if (r.roles) roleSet.add(r.user_id); });
+    const { data: legacyRole, error: sErr } = legacyRes;
     if (sErr) return res.status(500).json({ error: sErr.message });
     (legacyRole || []).forEach(u => roleSet.add(u.id));
     const ids = Array.from(roleSet);
