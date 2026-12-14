@@ -31502,12 +31502,32 @@ router.get('/dashboard/my-focus', requireAuth, async (req, res) => {
   };
 
   try {
+    // ---- 0. ほかの結果を待たずに始められる問い合わせを、先に同時に走らせる（perf）----
+    // 本番は DB 1 往復 ≒ 170ms。以前は下の 1 → 2 → 3 を上から順に待っていたので 5〜6 往復ぶん
+    // かかっていた。問い合わせの中身と本数は変えず、uid だけで決まるものを先に投げておく。
+    // 結果を受け取る順番（＝エラーを確かめる順番）は従来どおりなので、返す内容は変わらない。
+    // hold: await する前に reject しても unhandledRejection にならないよう空の catch を付ける
+    //       （エラー自体は、下で await した所で従来どおり投げられる）
+    const hold = (p) => { p.catch(() => {}); return p; };
+    const myTeamsP = hold(supabase
+      .from('teams').select('id, team_members(user_id)').eq('director_id', uid).then(r => r));
+    const leaderProjectsP = hold(Promise.all([
+      supabase.from('projects').select('id').eq('director_id', uid),
+      supabase.from('projects').select('id').eq('producer_id', uid),
+    ]));
+    const assignedP = hold(fetchAllRows(() => supabase.from('creatives')
+      .select(`${CREATIVE_SELECT}, assignee_filter:creative_assignments!inner(user_id)`)
+      .eq('assignee_filter.user_id', uid)
+      .not('status', 'in', DELIVERED_STATUSES)
+      .order('id', { ascending: true })));
+    const teamsAllP = hold(supabase
+      .from('teams').select('id, director_id, director:director_id(full_name), team_members(user_id)').then(r => r));
+
     // ---- 1. 自分が代表ディレクターのチーム → そのメンバー集合 ----
     // getBallHolder はチーム経由フォールバック（案件に director 未設定でも、編集者の
     // チーム代表ディレクターがDチェックのボールを持つ）を行う。この経路のCRは自分の
     // assignments にも projects.director_id にも出ないため、メンバー集合から引き当てる。
-    const myTeamsRes = await supabase
-      .from('teams').select('id, team_members(user_id)').eq('director_id', uid);
+    const myTeamsRes = await myTeamsP;
     if (myTeamsRes.error) throw new Error(myTeamsRes.error.message);
     const myTeamIds = (myTeamsRes.data || []).map(t => t.id);
     const teamMemberIds = new Set();
@@ -31525,10 +31545,7 @@ router.get('/dashboard/my-focus', requireAuth, async (req, res) => {
     //   a) creative_assignments に自分の行がある（role 問わず＝編集/デザイン/D/P/Wチェック全部）
     //   b) 自分が案件の director_id / producer_id（assignment 無しの D/P を救う）
     //   c) 自分が代表ディレクターのチームのメンバーが担当（チーム経由フォールバックの受け皿）
-    const [directedRes, producedRes] = await Promise.all([
-      supabase.from('projects').select('id').eq('director_id', uid),
-      supabase.from('projects').select('id').eq('producer_id', uid),
-    ]);
+    const [directedRes, producedRes] = await leaderProjectsP;
     if (directedRes.error) throw new Error(directedRes.error.message);
     if (producedRes.error) throw new Error(producedRes.error.message);
     const leaderProjectIds = Array.from(new Set([
@@ -31540,11 +31557,7 @@ router.get('/dashboard/my-focus', requireAuth, async (req, res) => {
     const teamMemberIdList = Array.from(teamMemberIds).slice(0, 200);
 
     const [assigned, leader, teamFallback] = await Promise.all([
-      fetchAllRows(() => supabase.from('creatives')
-        .select(`${CREATIVE_SELECT}, assignee_filter:creative_assignments!inner(user_id)`)
-        .eq('assignee_filter.user_id', uid)
-        .not('status', 'in', DELIVERED_STATUSES)
-        .order('id', { ascending: true })),
+      assignedP, // 経路 a は uid だけで決まるので 0. で先に走らせてある
       leaderProjectIds.length
         ? fetchAllRows(() => supabase.from('creatives')
             .select(CREATIVE_SELECT)
@@ -31569,8 +31582,7 @@ router.get('/dashboard/my-focus', requireAuth, async (req, res) => {
     const teamScopeEnabled = leaderProjectIds.length > 0 || teamMemberIdList.length > 0;
 
     // ---- 3. getBallHolder 用 Map 組み立て（/team-load・syncBallHolderId と同じ形）----
-    const { data: teamsRaw, error: tErr } = await supabase
-      .from('teams').select('id, director_id, director:director_id(full_name), team_members(user_id)');
+    const { data: teamsRaw, error: tErr } = await teamsAllP; // 0. で先に走らせてある
     if (tErr) throw new Error(tErr.message);
     const directorByTeamId   = new Map();
     const directorByUserId   = new Map();
