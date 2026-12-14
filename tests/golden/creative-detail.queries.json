@@ -1,0 +1,797 @@
+{
+  "404": {
+    "stages": 1,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"nope\") maybe"
+      ]
+    ]
+  },
+  "全体/c-video/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-video\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-video\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-a\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ]
+    ]
+  },
+  "全体/c-team-fallback/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-team-fallback\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-team-fallback\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-nodir\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-b\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])"
+      ]
+    ]
+  },
+  "全体/c-member-fallback/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-member-fallback\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-member-fallback\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-nodir\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-des\")"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-b\"])"
+      ]
+    ]
+  },
+  "全体/c-lp/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-lp\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-lp\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-lp\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-lp\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-des\")"
+      ],
+      [
+        "creative_status_templates.select [id, name, is_default, items:creative_status_template_items(code, label, sort_order, is_milestone)] eq(category_id=\"cat-lp\") order(is_default.desc,name.asc)",
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-b\"])"
+      ]
+    ]
+  },
+  "全体/c-hp/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-hp\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-hp\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-hp\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-hp\") maybe"
+      ],
+      [
+        "creative_status_templates.select [id, name, is_default, items:creative_status_template_items(code, label, sort_order, is_milestone)] eq(category_id=\"cat-hp\") order(is_default.desc,name.asc)"
+      ]
+    ]
+  },
+  "全体/c-image-override/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-image-override\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [code, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-image-override\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-b\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ]
+    ]
+  },
+  "全体/c-delivered/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-delivered\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-delivered\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-b\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ]
+    ]
+  },
+  "全体/c-mismatch/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-mismatch\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-mismatch\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed2\")"
+      ],
+      [
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ]
+    ]
+  },
+  "全体/c-noproject/u-admin": {
+    "stages": 2,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-noproject\") maybe"
+      ],
+      [
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-noproject\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])"
+      ]
+    ]
+  },
+  "全体/c-noname-dir/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-noname-dir\") maybe"
+      ],
+      [
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-noname-dir\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-bare\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-c\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-gone\"])"
+      ]
+    ]
+  },
+  "全体/c-wcheck-proj/u-admin": {
+    "stages": 2,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-wcheck-proj\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-wcheck-proj\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-nodir\") maybe"
+      ]
+    ]
+  },
+  "全体/c-ghost/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-ghost\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-ghost\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-nodir\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-a\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])"
+      ]
+    ]
+  },
+  "全体/c-two-workers/u-admin": {
+    "stages": 2,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-two-workers\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-two-workers\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-nodir\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed2\")"
+      ]
+    ]
+  },
+  "全体/c-hold/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-hold\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-hold\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-wc\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-c\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-c\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ]
+    ]
+  },
+  "全体/c-image-default/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-image-default\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-image-default\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-image\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-des\")"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-p\"])"
+      ]
+    ]
+  },
+  "全体/c-multi-team/u-admin": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-multi-team\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-multi-team\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-nodir\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-wc\")"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-c\",\"t-b\"])"
+      ]
+    ]
+  },
+  "perm/c-video": {
+    "u-admin": 3,
+    "u-sec": 3,
+    "u-prod": 3,
+    "u-dir": 4,
+    "u-dir2": 4,
+    "u-team-dir": 4,
+    "u-pd": 3,
+    "u-ed": 4,
+    "u-ed2": 4,
+    "u-des": 4,
+    "u-wc": 4,
+    "u-sub-d": 4,
+    "u-sub-p": 3,
+    "u-legacy": 4
+  },
+  "perm/c-delivered": {
+    "u-admin": 3,
+    "u-sec": 3,
+    "u-prod": 3,
+    "u-dir": 4,
+    "u-dir2": 4,
+    "u-team-dir": 4,
+    "u-pd": 3,
+    "u-ed": 4,
+    "u-ed2": 4,
+    "u-des": 4,
+    "u-wc": 4,
+    "u-sub-d": 4,
+    "u-sub-p": 3,
+    "u-legacy": 4
+  },
+  "perm/c-lp": {
+    "u-admin": 3,
+    "u-sec": 3,
+    "u-prod": 3,
+    "u-dir": 3,
+    "u-dir2": 3,
+    "u-team-dir": 3,
+    "u-pd": 3,
+    "u-ed": 3,
+    "u-ed2": 3,
+    "u-des": 3,
+    "u-wc": 3,
+    "u-sub-d": 3,
+    "u-sub-p": 3,
+    "u-legacy": 3
+  },
+  "perm/c-image-override": {
+    "u-admin": 3,
+    "u-sec": 3,
+    "u-prod": 3,
+    "u-dir": 4,
+    "u-dir2": 4,
+    "u-team-dir": 4,
+    "u-pd": 3,
+    "u-ed": 4,
+    "u-ed2": 4,
+    "u-des": 4,
+    "u-wc": 4,
+    "u-sub-d": 4,
+    "u-sub-p": 3,
+    "u-legacy": 4
+  },
+  "perm/c-noproject": {
+    "u-admin": 2,
+    "u-sec": 2,
+    "u-prod": 2,
+    "u-dir": 2,
+    "u-dir2": 2,
+    "u-team-dir": 2,
+    "u-pd": 2,
+    "u-ed": 2,
+    "u-ed2": 2,
+    "u-des": 2,
+    "u-wc": 2,
+    "u-sub-d": 2,
+    "u-sub-p": 2,
+    "u-legacy": 2
+  },
+  "perm/c-team-fallback": {
+    "u-admin": 3,
+    "u-sec": 3,
+    "u-prod": 3,
+    "u-dir": 4,
+    "u-dir2": 4,
+    "u-team-dir": 4,
+    "u-pd": 3,
+    "u-ed": 4,
+    "u-ed2": 4,
+    "u-des": 4,
+    "u-wc": 4,
+    "u-sub-d": 4,
+    "u-sub-p": 3,
+    "u-legacy": 4
+  },
+  "500/本体": {
+    "stages": 1,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-video\") maybe"
+      ]
+    ]
+  },
+  "列なし/projects.wcheck_required": {
+    "stages": 5,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-team-fallback\") maybe"
+      ],
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-team-fallback\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-team-fallback\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-nodir\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-b\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-b\") maybe"
+      ]
+    ]
+  },
+  "500/読み直し": {
+    "stages": 2,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-video\") maybe"
+      ],
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-video\") maybe"
+      ]
+    ]
+  },
+  "一部失敗/カテゴリが読めない": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-lp\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-lp\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-lp\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-lp\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-des\")"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-b\"])"
+      ]
+    ]
+  },
+  "一部失敗/カテゴリの wcheck_default 列が無い": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-image-default\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-image-default\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-image\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-des\")"
+      ],
+      [
+        "creative_categories.select [id, code, name, color] eq(id=\"cat-image\") maybe",
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-p\"])"
+      ]
+    ]
+  },
+  "一部失敗/カテゴリの読み出しが例外": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-lp\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-lp\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-lp\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-lp\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-des\")"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-b\"])"
+      ]
+    ]
+  },
+  "一部失敗/工程テンプレが読めない": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-lp\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-lp\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-lp\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-lp\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-des\")"
+      ],
+      [
+        "creative_status_templates.select [id, name, is_default, items:creative_status_template_items(code, label, sort_order, is_milestone)] eq(category_id=\"cat-lp\") order(is_default.desc,name.asc)",
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-b\"])"
+      ]
+    ]
+  },
+  "一部失敗/個別カテゴリ（Wチェック判定用）が読めない": {
+    "stages": 4,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-image-override\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [code, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-image-override\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-b\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-b\") maybe"
+      ]
+    ]
+  },
+  "一部失敗/個別カテゴリの wcheck_default 列が無い": {
+    "stages": 4,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-image-override\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [code, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-image-override\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-b\") maybe"
+      ],
+      [
+        "creative_categories.select [code] eq(id=\"cat-image\") maybe",
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-b\") maybe"
+      ]
+    ]
+  },
+  "一部失敗/自分のチームが読めない": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-video\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-video\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-a\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ]
+    ]
+  },
+  "一部失敗/自分のチームの読み出しが例外": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-video\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-video\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-a\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ]
+    ]
+  },
+  "一部失敗/サブ D/P の人が読めない": {
+    "stages": 4,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-video\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-video\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-a\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-a\") maybe"
+      ]
+    ]
+  },
+  "一部失敗/クライアントのチームが読めない": {
+    "stages": 4,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-video\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-video\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-a\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-a\") maybe"
+      ]
+    ]
+  },
+  "一部失敗/ボール判定用の team_members が例外": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-team-fallback\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-team-fallback\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-nodir\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-b\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-b\") maybe"
+      ]
+    ]
+  },
+  "一部失敗/ボール判定用の teams が読めない": {
+    "stages": 4,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-team-fallback\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-team-fallback\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-nodir\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-b\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-b\") maybe"
+      ]
+    ]
+  },
+  "一部失敗/ボール判定用の teams が例外": {
+    "stages": 3,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-member-fallback\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-2\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-image\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-member-fallback\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-nodir\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-des\")"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-b\"])"
+      ]
+    ]
+  },
+  "一部失敗/修正回数の遷移ログが読めない": {
+    "stages": 4,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-delivered\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-delivered\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-b\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-b\") maybe"
+      ]
+    ]
+  },
+  "一部失敗/修正回数の遷移ログが例外": {
+    "stages": 4,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-delivered\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-delivered\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-b\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-b\") maybe"
+      ]
+    ]
+  },
+  "一部失敗/perm 用のチームが読めない": {
+    "stages": 4,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-video\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-video\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-a\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-a\") maybe"
+      ]
+    ]
+  },
+  "一部失敗/perm 用のチームの読み出しが例外": {
+    "stages": 4,
+    "waves": [
+      [
+        "creatives.select [*, projects(id, name, producer_id, director_id, sub_director_ids, sub_producer_ids, regulation_url, primary_category_id, wcheck_required, billing_timing, director:director_id(id, full_name, nickname, role, rank, team_id, is_active), producer:producer_id(id, full_name, nickname, role, rank, team_id, is_active), clients(id, name, client_code, status)), project_cycles(id, year, month), creative_assignments(id, user_id, role, rank_applied, users(id, full_name, nickname, role, team_id))] eq(id=\"c-video\") maybe"
+      ],
+      [
+        "client_teams.select [team_id] eq(client_id=\"cl-1\")",
+        "creative_categories.select [id, code, name, color, wcheck_default] eq(id=\"cat-video\") maybe",
+        "creative_status_transitions.select [to_status] eq(creative_id=\"c-video\") in(to_status=[\"Wチェック後修正\",\"Dチェック後修正\",\"Pチェック後修正\",\"クライアントチェック後修正\"])",
+        "projects.select [sub_director_ids, sub_producer_ids] eq(id=\"p-video\") maybe",
+        "team_members.select [team_id] eq(user_id=\"u-ed\")",
+        "teams.select [id, team_code, team_name] eq(id=\"t-a\") maybe"
+      ],
+      [
+        "teams.select [id, director_id, director:director_id(id, full_name, nickname), team_members(user_id)] in(id=[\"t-a\",\"t-b\"])",
+        "users.select [id, full_name, nickname, role, rank, team_id, is_active] in(id=[\"u-sub-d\",\"u-sub-p\"])"
+      ],
+      [
+        "teams.select [id, director_id, producer_id] eq(id=\"t-a\") maybe"
+      ]
+    ]
+  }
+}

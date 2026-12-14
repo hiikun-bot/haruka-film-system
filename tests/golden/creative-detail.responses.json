@@ -1,0 +1,3155 @@
+{
+  "401": {
+    "status": 401,
+    "body": {
+      "error": "ログインが必要です",
+      "redirect": "/login.html"
+    }
+  },
+  "404": {
+    "status": 404,
+    "body": {
+      "error": "このクリエイティブは見つかりません（削除されている可能性があります）"
+    }
+  },
+  "全体/c-video/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-video",
+      "file_name": "ファイル_c-video",
+      "status": "Dチェック",
+      "status_code": null,
+      "project_id": "p-video",
+      "cycle_id": "cy-1",
+      "team_id": "t-a",
+      "category_id": null,
+      "creative_type": "動画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": "メモ",
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-video",
+        "name": "動画案件",
+        "producer_id": "u-prod",
+        "director_id": "u-dir",
+        "sub_director_ids": [
+          "u-sub-d"
+        ],
+        "sub_producer_ids": [
+          "u-sub-p"
+        ],
+        "regulation_url": "https://docs.example.test/reg",
+        "primary_category_id": "cat-video",
+        "billing_timing": "delivery",
+        "director": {
+          "id": "u-dir",
+          "full_name": "氏名_u-dir",
+          "nickname": "呼び名_u-dir",
+          "role": "director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+        },
+        "producer": {
+          "id": "u-prod",
+          "full_name": "氏名_u-prod",
+          "nickname": "呼び名_u-prod",
+          "role": "producer",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-prod/avatar?v=gnb474"
+        },
+        "clients": {
+          "id": "cl-1",
+          "name": "ダミー商事",
+          "client_code": "DMY",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-video",
+          "code": "video",
+          "name": "動画",
+          "color": "#3ECFCA"
+        },
+        "sub_directors": [
+          {
+            "id": "u-sub-d",
+            "full_name": "氏名_u-sub-d",
+            "nickname": "呼び名_u-sub-d",
+            "role": "director",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": null
+          }
+        ],
+        "sub_producers": [
+          {
+            "id": "u-sub-p",
+            "full_name": "氏名_u-sub-p",
+            "nickname": "呼び名_u-sub-p",
+            "role": "producer",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": "/api/haruka/members/u-sub-p/avatar?v=gnb474"
+          }
+        ],
+        "client_teams": [
+          {
+            "team_id": "t-a"
+          },
+          {
+            "team_id": "t-b"
+          }
+        ]
+      },
+      "project_cycles": {
+        "id": "cy-1",
+        "year": 2026,
+        "month": 12
+      },
+      "creative_assignments": [
+        {
+          "id": "a-1",
+          "user_id": "u-ed",
+          "role": "editor",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-ed",
+            "full_name": "氏名_u-ed",
+            "nickname": "呼び名_u-ed",
+            "role": "editor",
+            "team_id": "t-a",
+            "avatar_url": "/api/haruka/members/u-ed/avatar?v=gnb474"
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": {
+        "id": "t-a",
+        "team_code": "A",
+        "team_name": "Aチーム"
+      },
+      "ball_holder": {
+        "holder": "氏名_u-dir",
+        "type": "director",
+        "user_id": "u-dir",
+        "holder_user": {
+          "id": "u-dir",
+          "full_name": "氏名_u-dir",
+          "nickname": "呼び名_u-dir",
+          "role": "director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+        },
+        "holders": [
+          "氏名_u-dir"
+        ],
+        "user_ids": [
+          "u-dir"
+        ],
+        "holder_users": [
+          {
+            "id": "u-dir",
+            "full_name": "氏名_u-dir",
+            "nickname": "呼び名_u-dir",
+            "role": "director",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": false,
+        "required": false,
+        "project_default": false,
+        "creative_override": null,
+        "project_id": "p-video",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-team-fallback/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-team-fallback",
+      "file_name": "ファイル_c-team-fallback",
+      "status": "Dチェック",
+      "status_code": null,
+      "project_id": "p-nodir",
+      "cycle_id": null,
+      "team_id": "t-b",
+      "category_id": null,
+      "creative_type": "静止画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-nodir",
+        "name": "D/P 未設定の案件",
+        "producer_id": null,
+        "director_id": null,
+        "sub_director_ids": [],
+        "sub_producer_ids": [],
+        "regulation_url": null,
+        "primary_category_id": "cat-image",
+        "billing_timing": null,
+        "director": null,
+        "producer": null,
+        "clients": {
+          "id": "cl-2",
+          "name": "サンプル工業",
+          "client_code": "SMP",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-image",
+          "code": "image",
+          "name": "静止画",
+          "color": "#F5A623"
+        },
+        "sub_directors": [],
+        "sub_producers": [],
+        "client_teams": []
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-2",
+          "user_id": "u-ed",
+          "role": "editor",
+          "rank_applied": "A",
+          "users": {
+            "id": "u-ed",
+            "full_name": "氏名_u-ed",
+            "nickname": "呼び名_u-ed",
+            "role": "editor",
+            "team_id": "t-a",
+            "avatar_url": "/api/haruka/members/u-ed/avatar?v=gnb474"
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": {
+        "id": "t-b",
+        "team_code": "B",
+        "team_name": "Bチーム"
+      },
+      "ball_holder": {
+        "holder": "氏名_u-team-dir",
+        "type": "director",
+        "user_id": "u-team-dir",
+        "holder_user": {
+          "id": "u-team-dir",
+          "full_name": "氏名_u-team-dir",
+          "nickname": "呼び名_u-team-dir",
+          "avatar_url": "/api/haruka/members/u-team-dir/avatar?v=gnb474"
+        },
+        "holders": [
+          "氏名_u-team-dir"
+        ],
+        "user_ids": [
+          "u-team-dir"
+        ],
+        "holder_users": [
+          {
+            "id": "u-team-dir",
+            "full_name": "氏名_u-team-dir",
+            "nickname": "呼び名_u-team-dir",
+            "avatar_url": "/api/haruka/members/u-team-dir/avatar?v=gnb474"
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": true,
+        "required": true,
+        "project_default": true,
+        "creative_override": null,
+        "project_id": "p-nodir",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-member-fallback/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-member-fallback",
+      "file_name": "ファイル_c-member-fallback",
+      "status": "Dチェック",
+      "status_code": null,
+      "project_id": "p-nodir",
+      "cycle_id": null,
+      "team_id": null,
+      "category_id": null,
+      "creative_type": "静止画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-nodir",
+        "name": "D/P 未設定の案件",
+        "producer_id": null,
+        "director_id": null,
+        "sub_director_ids": [],
+        "sub_producer_ids": [],
+        "regulation_url": null,
+        "primary_category_id": "cat-image",
+        "billing_timing": null,
+        "director": null,
+        "producer": null,
+        "clients": {
+          "id": "cl-2",
+          "name": "サンプル工業",
+          "client_code": "SMP",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-image",
+          "code": "image",
+          "name": "静止画",
+          "color": "#F5A623"
+        },
+        "sub_directors": [],
+        "sub_producers": [],
+        "client_teams": []
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-3",
+          "user_id": "u-des",
+          "role": "designer",
+          "rank_applied": "C",
+          "users": {
+            "id": "u-des",
+            "full_name": "氏名_u-des",
+            "nickname": "呼び名_u-des",
+            "role": "designer",
+            "team_id": null,
+            "avatar_url": null
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": null,
+      "ball_holder": {
+        "holder": "氏名_u-dir2",
+        "type": "director",
+        "user_id": "u-dir2",
+        "holder_user": {
+          "id": "u-dir2",
+          "full_name": "氏名_u-dir2",
+          "nickname": "呼び名_u-dir2",
+          "avatar_url": null
+        },
+        "holders": [
+          "氏名_u-dir2"
+        ],
+        "user_ids": [
+          "u-dir2"
+        ],
+        "holder_users": [
+          {
+            "id": "u-dir2",
+            "full_name": "氏名_u-dir2",
+            "nickname": "呼び名_u-dir2",
+            "avatar_url": null
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": true,
+        "required": true,
+        "project_default": true,
+        "creative_override": null,
+        "project_id": "p-nodir",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-lp/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-lp",
+      "file_name": "ファイル_c-lp",
+      "status": "Pチェック",
+      "status_code": "wire",
+      "project_id": "p-lp",
+      "cycle_id": null,
+      "team_id": null,
+      "category_id": null,
+      "creative_type": "LP",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-lp",
+        "name": "LP 案件",
+        "producer_id": "u-pd",
+        "director_id": "u-pd",
+        "sub_director_ids": [],
+        "sub_producer_ids": [],
+        "regulation_url": null,
+        "primary_category_id": "cat-lp",
+        "billing_timing": "first_draft",
+        "director": {
+          "id": "u-pd",
+          "full_name": "氏名_u-pd",
+          "nickname": "呼び名_u-pd",
+          "role": "producer_director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": null
+        },
+        "producer": {
+          "id": "u-pd",
+          "full_name": "氏名_u-pd",
+          "nickname": "呼び名_u-pd",
+          "role": "producer_director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": null
+        },
+        "clients": {
+          "id": "cl-1",
+          "name": "ダミー商事",
+          "client_code": "DMY",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-lp",
+          "code": "lp",
+          "name": "LP",
+          "color": "#7B61FF"
+        },
+        "sub_directors": [],
+        "sub_producers": [],
+        "client_teams": [
+          {
+            "team_id": "t-a"
+          },
+          {
+            "team_id": "t-b"
+          }
+        ]
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-4",
+          "user_id": "u-des",
+          "role": "designer",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-des",
+            "full_name": "氏名_u-des",
+            "nickname": "呼び名_u-des",
+            "role": "designer",
+            "team_id": null,
+            "avatar_url": null
+          }
+        },
+        {
+          "id": "a-5",
+          "user_id": "u-dir",
+          "role": "director",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-dir",
+            "full_name": "氏名_u-dir",
+            "nickname": "呼び名_u-dir",
+            "role": "director",
+            "team_id": null,
+            "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+          }
+        },
+        {
+          "id": "a-6",
+          "user_id": "u-prod",
+          "role": "producer",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-prod",
+            "full_name": "氏名_u-prod",
+            "nickname": "呼び名_u-prod",
+            "role": "producer",
+            "team_id": null,
+            "avatar_url": "/api/haruka/members/u-prod/avatar?v=gnb474"
+          }
+        },
+        {
+          "id": "a-7",
+          "user_id": "u-pd",
+          "role": "producer",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-pd",
+            "full_name": "氏名_u-pd",
+            "nickname": "呼び名_u-pd",
+            "role": "producer_director",
+            "team_id": null,
+            "avatar_url": null
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "status_template_items": [
+        {
+          "code": "wire",
+          "label": "ワイヤー",
+          "sort_order": 1,
+          "is_milestone": false
+        },
+        {
+          "code": "design",
+          "label": "デザイン",
+          "sort_order": 2,
+          "is_milestone": false
+        },
+        {
+          "code": "coding",
+          "label": "コーディング",
+          "sort_order": 3,
+          "is_milestone": true
+        }
+      ],
+      "status_template_id": "tpl-lp-a",
+      "teams": null,
+      "ball_holder": {
+        "holder": "氏名_u-prod",
+        "type": "producer",
+        "user_id": "u-prod",
+        "holder_user": {
+          "id": "u-prod",
+          "full_name": "氏名_u-prod",
+          "nickname": "呼び名_u-prod",
+          "role": "producer",
+          "team_id": null,
+          "avatar_url": "/api/haruka/members/u-prod/avatar?v=gnb474"
+        },
+        "holders": [
+          "氏名_u-prod",
+          "氏名_u-pd"
+        ],
+        "user_ids": [
+          "u-prod",
+          "u-pd"
+        ],
+        "holder_users": [
+          {
+            "id": "u-prod",
+            "full_name": "氏名_u-prod",
+            "nickname": "呼び名_u-prod",
+            "role": "producer",
+            "team_id": null,
+            "avatar_url": "/api/haruka/members/u-prod/avatar?v=gnb474"
+          },
+          {
+            "id": "u-pd",
+            "full_name": "氏名_u-pd",
+            "nickname": "呼び名_u-pd",
+            "role": "producer_director",
+            "team_id": null,
+            "avatar_url": null
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": false,
+        "required": false,
+        "project_default": false,
+        "creative_override": null,
+        "project_id": "p-lp",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-hp/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-hp",
+      "file_name": "ファイル_c-hp",
+      "status": "未着手",
+      "status_code": "x",
+      "project_id": "p-hp",
+      "cycle_id": null,
+      "team_id": null,
+      "category_id": null,
+      "creative_type": "HP",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-hp",
+        "name": "HP 案件",
+        "producer_id": null,
+        "director_id": "u-dir",
+        "sub_director_ids": [],
+        "sub_producer_ids": [],
+        "regulation_url": null,
+        "primary_category_id": "cat-hp",
+        "billing_timing": null,
+        "director": {
+          "id": "u-dir",
+          "full_name": "氏名_u-dir",
+          "nickname": "呼び名_u-dir",
+          "role": "director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+        },
+        "producer": null,
+        "clients": {
+          "id": "cl-2",
+          "name": "サンプル工業",
+          "client_code": "SMP",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-hp",
+          "code": "hp",
+          "name": "HP",
+          "color": "#999999"
+        },
+        "sub_directors": [],
+        "sub_producers": [],
+        "client_teams": []
+      },
+      "project_cycles": null,
+      "creative_assignments": [],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "status_template_items": [],
+      "status_template_id": null,
+      "teams": null,
+      "ball_holder": {
+        "holder": "編集者",
+        "type": "editor",
+        "user_id": null,
+        "holder_user": null,
+        "holders": [
+          "編集者"
+        ],
+        "user_ids": [],
+        "holder_users": []
+      },
+      "wcheck": {
+        "is_image": false,
+        "required": false,
+        "project_default": false,
+        "creative_override": null,
+        "project_id": "p-hp",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-image-override/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-image-override",
+      "file_name": "ファイル_c-image-override",
+      "status": "Wチェック",
+      "status_code": null,
+      "project_id": "p-video",
+      "cycle_id": null,
+      "team_id": "t-b",
+      "category_id": "cat-image",
+      "creative_type": "動画",
+      "revision_count": 1,
+      "wcheck_required": false,
+      "wcheck_requested_by": "u-ed",
+      "wcheck_requested_at": "2026-12-09T03:00:00+00:00",
+      "wcheck_comment": "確認お願いします",
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-video",
+        "name": "動画案件",
+        "producer_id": "u-prod",
+        "director_id": "u-dir",
+        "sub_director_ids": [
+          "u-sub-d"
+        ],
+        "sub_producer_ids": [
+          "u-sub-p"
+        ],
+        "regulation_url": "https://docs.example.test/reg",
+        "primary_category_id": "cat-video",
+        "billing_timing": "delivery",
+        "director": {
+          "id": "u-dir",
+          "full_name": "氏名_u-dir",
+          "nickname": "呼び名_u-dir",
+          "role": "director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+        },
+        "producer": {
+          "id": "u-prod",
+          "full_name": "氏名_u-prod",
+          "nickname": "呼び名_u-prod",
+          "role": "producer",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-prod/avatar?v=gnb474"
+        },
+        "clients": {
+          "id": "cl-1",
+          "name": "ダミー商事",
+          "client_code": "DMY",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-video",
+          "code": "video",
+          "name": "動画",
+          "color": "#3ECFCA"
+        },
+        "sub_directors": [
+          {
+            "id": "u-sub-d",
+            "full_name": "氏名_u-sub-d",
+            "nickname": "呼び名_u-sub-d",
+            "role": "director",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": null
+          }
+        ],
+        "sub_producers": [
+          {
+            "id": "u-sub-p",
+            "full_name": "氏名_u-sub-p",
+            "nickname": "呼び名_u-sub-p",
+            "role": "producer",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": "/api/haruka/members/u-sub-p/avatar?v=gnb474"
+          }
+        ],
+        "client_teams": [
+          {
+            "team_id": "t-a"
+          },
+          {
+            "team_id": "t-b"
+          }
+        ]
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-8",
+          "user_id": "u-ed",
+          "role": "editor",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-ed",
+            "full_name": "氏名_u-ed",
+            "nickname": "呼び名_u-ed",
+            "role": "editor",
+            "team_id": "t-a",
+            "avatar_url": "/api/haruka/members/u-ed/avatar?v=gnb474"
+          }
+        },
+        {
+          "id": "a-9",
+          "user_id": "u-wc",
+          "role": "wcheck",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-wc",
+            "full_name": "氏名_u-wc",
+            "nickname": "呼び名_u-wc",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": "https://img.example.test/wc.png"
+          }
+        },
+        {
+          "id": "a-10",
+          "user_id": "u-ed2",
+          "role": "wcheck",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-ed2",
+            "full_name": "氏名_u-ed2",
+            "nickname": "呼び名_u-ed2",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": null
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 1,
+        "client": 0
+      },
+      "teams": {
+        "id": "t-b",
+        "team_code": "B",
+        "team_name": "Bチーム"
+      },
+      "ball_holder": {
+        "holder": "氏名_u-wc",
+        "type": "wcheck",
+        "user_id": "u-wc",
+        "holder_user": {
+          "id": "u-wc",
+          "full_name": "氏名_u-wc",
+          "nickname": "呼び名_u-wc",
+          "role": "editor",
+          "team_id": null,
+          "avatar_url": "https://img.example.test/wc.png"
+        },
+        "holders": [
+          "氏名_u-wc",
+          "氏名_u-ed2"
+        ],
+        "user_ids": [
+          "u-wc",
+          "u-ed2"
+        ],
+        "holder_users": [
+          {
+            "id": "u-wc",
+            "full_name": "氏名_u-wc",
+            "nickname": "呼び名_u-wc",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": "https://img.example.test/wc.png"
+          },
+          {
+            "id": "u-ed2",
+            "full_name": "氏名_u-ed2",
+            "nickname": "呼び名_u-ed2",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": null
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": true,
+        "required": false,
+        "project_default": true,
+        "creative_override": false,
+        "project_id": "p-video",
+        "assignee": {
+          "id": "u-wc",
+          "full_name": "氏名_u-wc",
+          "nickname": "呼び名_u-wc",
+          "role": "editor",
+          "team_id": null,
+          "avatar_url": "https://img.example.test/wc.png"
+        },
+        "assignees": [
+          {
+            "id": "u-wc",
+            "full_name": "氏名_u-wc",
+            "nickname": "呼び名_u-wc",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": "https://img.example.test/wc.png"
+          },
+          {
+            "id": "u-ed2",
+            "full_name": "氏名_u-ed2",
+            "nickname": "呼び名_u-ed2",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": null
+          }
+        ],
+        "assignee_ids": [
+          "u-wc",
+          "u-ed2"
+        ],
+        "requested_by": "u-ed",
+        "requested_at": "2026-12-09T03:00:00+00:00",
+        "comment": "確認お願いします"
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-delivered/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-delivered",
+      "file_name": "ファイル_c-delivered",
+      "status": "納品",
+      "status_code": null,
+      "project_id": "p-video",
+      "cycle_id": null,
+      "team_id": "t-b",
+      "category_id": null,
+      "creative_type": "動画",
+      "revision_count": 3,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": "2026-12-01T00:00:00+00:00",
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-video",
+        "name": "動画案件",
+        "producer_id": "u-prod",
+        "director_id": "u-dir",
+        "sub_director_ids": [
+          "u-sub-d"
+        ],
+        "sub_producer_ids": [
+          "u-sub-p"
+        ],
+        "regulation_url": "https://docs.example.test/reg",
+        "primary_category_id": "cat-video",
+        "billing_timing": "delivery",
+        "director": {
+          "id": "u-dir",
+          "full_name": "氏名_u-dir",
+          "nickname": "呼び名_u-dir",
+          "role": "director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+        },
+        "producer": {
+          "id": "u-prod",
+          "full_name": "氏名_u-prod",
+          "nickname": "呼び名_u-prod",
+          "role": "producer",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-prod/avatar?v=gnb474"
+        },
+        "clients": {
+          "id": "cl-1",
+          "name": "ダミー商事",
+          "client_code": "DMY",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-video",
+          "code": "video",
+          "name": "動画",
+          "color": "#3ECFCA"
+        },
+        "sub_directors": [
+          {
+            "id": "u-sub-d",
+            "full_name": "氏名_u-sub-d",
+            "nickname": "呼び名_u-sub-d",
+            "role": "director",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": null
+          }
+        ],
+        "sub_producers": [
+          {
+            "id": "u-sub-p",
+            "full_name": "氏名_u-sub-p",
+            "nickname": "呼び名_u-sub-p",
+            "role": "producer",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": "/api/haruka/members/u-sub-p/avatar?v=gnb474"
+          }
+        ],
+        "client_teams": [
+          {
+            "team_id": "t-a"
+          },
+          {
+            "team_id": "t-b"
+          }
+        ]
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-11",
+          "user_id": "u-ed",
+          "role": "editor",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-ed",
+            "full_name": "氏名_u-ed",
+            "nickname": "呼び名_u-ed",
+            "role": "editor",
+            "team_id": "t-a",
+            "avatar_url": "/api/haruka/members/u-ed/avatar?v=gnb474"
+          }
+        },
+        {
+          "id": "a-12",
+          "user_id": "u-dir",
+          "role": "director",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-dir",
+            "full_name": "氏名_u-dir",
+            "nickname": "呼び名_u-dir",
+            "role": "director",
+            "team_id": null,
+            "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 2,
+        "client": 1
+      },
+      "teams": {
+        "id": "t-b",
+        "team_code": "B",
+        "team_name": "Bチーム"
+      },
+      "ball_holder": {
+        "holder": "完了",
+        "type": "done",
+        "holder_user": null,
+        "holders": [
+          "完了"
+        ],
+        "user_ids": [],
+        "holder_users": []
+      },
+      "wcheck": {
+        "is_image": false,
+        "required": false,
+        "project_default": false,
+        "creative_override": null,
+        "project_id": "p-video",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-mismatch/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-mismatch",
+      "file_name": "ファイル_c-mismatch",
+      "status": "Dチェック後修正",
+      "status_code": null,
+      "project_id": "p-video",
+      "cycle_id": null,
+      "team_id": null,
+      "category_id": null,
+      "creative_type": "動画",
+      "revision_count": 5,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-video",
+        "name": "動画案件",
+        "producer_id": "u-prod",
+        "director_id": "u-dir",
+        "sub_director_ids": [
+          "u-sub-d"
+        ],
+        "sub_producer_ids": [
+          "u-sub-p"
+        ],
+        "regulation_url": "https://docs.example.test/reg",
+        "primary_category_id": "cat-video",
+        "billing_timing": "delivery",
+        "director": {
+          "id": "u-dir",
+          "full_name": "氏名_u-dir",
+          "nickname": "呼び名_u-dir",
+          "role": "director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+        },
+        "producer": {
+          "id": "u-prod",
+          "full_name": "氏名_u-prod",
+          "nickname": "呼び名_u-prod",
+          "role": "producer",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-prod/avatar?v=gnb474"
+        },
+        "clients": {
+          "id": "cl-1",
+          "name": "ダミー商事",
+          "client_code": "DMY",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-video",
+          "code": "video",
+          "name": "動画",
+          "color": "#3ECFCA"
+        },
+        "sub_directors": [
+          {
+            "id": "u-sub-d",
+            "full_name": "氏名_u-sub-d",
+            "nickname": "呼び名_u-sub-d",
+            "role": "director",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": null
+          }
+        ],
+        "sub_producers": [
+          {
+            "id": "u-sub-p",
+            "full_name": "氏名_u-sub-p",
+            "nickname": "呼び名_u-sub-p",
+            "role": "producer",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": "/api/haruka/members/u-sub-p/avatar?v=gnb474"
+          }
+        ],
+        "client_teams": [
+          {
+            "team_id": "t-a"
+          },
+          {
+            "team_id": "t-b"
+          }
+        ]
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-13",
+          "user_id": "u-ed2",
+          "role": "editor",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-ed2",
+            "full_name": "氏名_u-ed2",
+            "nickname": "呼び名_u-ed2",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": null
+          }
+        }
+      ],
+      "revision_breakdown": null,
+      "teams": null,
+      "ball_holder": {
+        "holder": "氏名_u-ed2",
+        "type": "editor",
+        "user_id": "u-ed2",
+        "holder_user": {
+          "id": "u-ed2",
+          "full_name": "氏名_u-ed2",
+          "nickname": "呼び名_u-ed2",
+          "role": "editor",
+          "team_id": null,
+          "avatar_url": null
+        },
+        "holders": [
+          "氏名_u-ed2"
+        ],
+        "user_ids": [
+          "u-ed2"
+        ],
+        "holder_users": [
+          {
+            "id": "u-ed2",
+            "full_name": "氏名_u-ed2",
+            "nickname": "呼び名_u-ed2",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": null
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": false,
+        "required": false,
+        "project_default": false,
+        "creative_override": null,
+        "project_id": "p-video",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-noproject/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-noproject",
+      "file_name": "ファイル_c-noproject",
+      "status": "未着手",
+      "status_code": null,
+      "project_id": null,
+      "cycle_id": null,
+      "team_id": null,
+      "category_id": null,
+      "creative_type": "動画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": null,
+      "project_cycles": null,
+      "creative_assignments": [],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": null,
+      "ball_holder": {
+        "holder": "編集者",
+        "type": "editor",
+        "user_id": null,
+        "holder_user": null,
+        "holders": [
+          "編集者"
+        ],
+        "user_ids": [],
+        "holder_users": []
+      },
+      "wcheck": {
+        "is_image": false,
+        "required": false,
+        "project_default": false,
+        "creative_override": null,
+        "project_id": null,
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-noname-dir/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-noname-dir",
+      "file_name": "ファイル_c-noname-dir",
+      "status": "クライアントチェック中",
+      "status_code": null,
+      "project_id": "p-bare",
+      "cycle_id": null,
+      "team_id": "t-c",
+      "category_id": null,
+      "creative_type": "動画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-bare",
+        "name": "クライアント・カテゴリなしの案件",
+        "producer_id": null,
+        "director_id": "u-noname",
+        "sub_director_ids": [
+          "u-sub-d",
+          "u-gone"
+        ],
+        "sub_producer_ids": [],
+        "regulation_url": null,
+        "primary_category_id": null,
+        "billing_timing": null,
+        "director": {
+          "id": "u-noname",
+          "full_name": "",
+          "nickname": "呼び名_u-noname",
+          "role": "director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": null
+        },
+        "producer": null,
+        "clients": null,
+        "sub_directors": [
+          {
+            "id": "u-sub-d",
+            "full_name": "氏名_u-sub-d",
+            "nickname": "呼び名_u-sub-d",
+            "role": "director",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": null
+          }
+        ],
+        "sub_producers": [],
+        "client_teams": []
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-14",
+          "user_id": "u-ed",
+          "role": "editor",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-ed",
+            "full_name": "氏名_u-ed",
+            "nickname": "呼び名_u-ed",
+            "role": "editor",
+            "team_id": "t-a",
+            "avatar_url": "/api/haruka/members/u-ed/avatar?v=gnb474"
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": {
+        "id": "t-c",
+        "team_code": "C",
+        "team_name": "Cチーム"
+      },
+      "ball_holder": {
+        "holder": "クライアント（氏名_u-team-dir）",
+        "type": "client",
+        "user_id": null,
+        "holder_user": null,
+        "holders": [
+          "氏名_u-team-dir"
+        ],
+        "user_ids": [
+          "u-team-dir"
+        ],
+        "holder_users": [
+          {
+            "id": "u-team-dir",
+            "full_name": "氏名_u-team-dir",
+            "nickname": "呼び名_u-team-dir",
+            "avatar_url": "/api/haruka/members/u-team-dir/avatar?v=gnb474"
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": false,
+        "required": false,
+        "project_default": false,
+        "creative_override": null,
+        "project_id": "p-bare",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-wcheck-proj/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-wcheck-proj",
+      "file_name": "ファイル_c-wcheck-proj",
+      "status": "未着手",
+      "status_code": null,
+      "project_id": "p-nodir",
+      "cycle_id": null,
+      "team_id": null,
+      "category_id": null,
+      "creative_type": "静止画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-nodir",
+        "name": "D/P 未設定の案件",
+        "producer_id": null,
+        "director_id": null,
+        "sub_director_ids": [],
+        "sub_producer_ids": [],
+        "regulation_url": null,
+        "primary_category_id": "cat-image",
+        "billing_timing": null,
+        "director": null,
+        "producer": null,
+        "clients": {
+          "id": "cl-2",
+          "name": "サンプル工業",
+          "client_code": "SMP",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-image",
+          "code": "image",
+          "name": "静止画",
+          "color": "#F5A623"
+        },
+        "sub_directors": [],
+        "sub_producers": [],
+        "client_teams": []
+      },
+      "project_cycles": null,
+      "creative_assignments": [],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": null,
+      "ball_holder": {
+        "holder": "編集者",
+        "type": "editor",
+        "user_id": null,
+        "holder_user": null,
+        "holders": [
+          "編集者"
+        ],
+        "user_ids": [],
+        "holder_users": []
+      },
+      "wcheck": {
+        "is_image": true,
+        "required": true,
+        "project_default": true,
+        "creative_override": null,
+        "project_id": "p-nodir",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-ghost/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-ghost",
+      "file_name": "ファイル_c-ghost",
+      "status": "Dチェック",
+      "status_code": null,
+      "project_id": "p-nodir",
+      "cycle_id": null,
+      "team_id": "t-a",
+      "category_id": null,
+      "creative_type": "動画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-nodir",
+        "name": "D/P 未設定の案件",
+        "producer_id": null,
+        "director_id": null,
+        "sub_director_ids": [],
+        "sub_producer_ids": [],
+        "regulation_url": null,
+        "primary_category_id": "cat-image",
+        "billing_timing": null,
+        "director": null,
+        "producer": null,
+        "clients": {
+          "id": "cl-2",
+          "name": "サンプル工業",
+          "client_code": "SMP",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-image",
+          "code": "image",
+          "name": "静止画",
+          "color": "#F5A623"
+        },
+        "sub_directors": [],
+        "sub_producers": [],
+        "client_teams": []
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-15",
+          "user_id": null,
+          "role": "wcheck",
+          "rank_applied": "B",
+          "users": null
+        },
+        {
+          "id": "a-16",
+          "user_id": "u-noname",
+          "role": "director",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-noname",
+            "full_name": "",
+            "nickname": "呼び名_u-noname",
+            "role": "director",
+            "team_id": null,
+            "avatar_url": null
+          }
+        },
+        {
+          "id": "a-17",
+          "user_id": "u-ed",
+          "role": "director_as_editor",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-ed",
+            "full_name": "氏名_u-ed",
+            "nickname": "呼び名_u-ed",
+            "role": "editor",
+            "team_id": "t-a",
+            "avatar_url": "/api/haruka/members/u-ed/avatar?v=gnb474"
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": {
+        "id": "t-a",
+        "team_code": "A",
+        "team_name": "Aチーム"
+      },
+      "ball_holder": {
+        "holder": "氏名_u-team-dir",
+        "type": "director",
+        "user_id": "u-team-dir",
+        "holder_user": {
+          "id": "u-team-dir",
+          "full_name": "氏名_u-team-dir",
+          "nickname": "呼び名_u-team-dir",
+          "avatar_url": "/api/haruka/members/u-team-dir/avatar?v=gnb474"
+        },
+        "holders": [
+          "氏名_u-team-dir"
+        ],
+        "user_ids": [
+          "u-team-dir"
+        ],
+        "holder_users": [
+          {
+            "id": "u-team-dir",
+            "full_name": "氏名_u-team-dir",
+            "nickname": "呼び名_u-team-dir",
+            "avatar_url": "/api/haruka/members/u-team-dir/avatar?v=gnb474"
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": true,
+        "required": true,
+        "project_default": true,
+        "creative_override": null,
+        "project_id": "p-nodir",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-two-workers/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-two-workers",
+      "file_name": "ファイル_c-two-workers",
+      "status": "なぞの状態",
+      "status_code": null,
+      "project_id": "p-nodir",
+      "cycle_id": null,
+      "team_id": null,
+      "category_id": null,
+      "creative_type": "動画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-nodir",
+        "name": "D/P 未設定の案件",
+        "producer_id": null,
+        "director_id": null,
+        "sub_director_ids": [],
+        "sub_producer_ids": [],
+        "regulation_url": null,
+        "primary_category_id": "cat-image",
+        "billing_timing": null,
+        "director": null,
+        "producer": null,
+        "clients": {
+          "id": "cl-2",
+          "name": "サンプル工業",
+          "client_code": "SMP",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-image",
+          "code": "image",
+          "name": "静止画",
+          "color": "#F5A623"
+        },
+        "sub_directors": [],
+        "sub_producers": [],
+        "client_teams": []
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-18",
+          "user_id": "u-ed2",
+          "role": "editor",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-ed2",
+            "full_name": "氏名_u-ed2",
+            "nickname": "呼び名_u-ed2",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": null
+          }
+        },
+        {
+          "id": "a-19",
+          "user_id": "u-des",
+          "role": "designer",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-des",
+            "full_name": "氏名_u-des",
+            "nickname": "呼び名_u-des",
+            "role": "designer",
+            "team_id": null,
+            "avatar_url": null
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": null,
+      "ball_holder": {
+        "holder": "不明",
+        "type": "unknown",
+        "holder_user": null,
+        "holders": [
+          "不明"
+        ],
+        "user_ids": [],
+        "holder_users": []
+      },
+      "wcheck": {
+        "is_image": true,
+        "required": true,
+        "project_default": true,
+        "creative_override": null,
+        "project_id": "p-nodir",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-hold/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-hold",
+      "file_name": "ファイル_c-hold",
+      "status": "保留",
+      "status_code": null,
+      "project_id": "p-video",
+      "cycle_id": null,
+      "team_id": "t-c",
+      "category_id": null,
+      "creative_type": "動画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": true,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-video",
+        "name": "動画案件",
+        "producer_id": "u-prod",
+        "director_id": "u-dir",
+        "sub_director_ids": [
+          "u-sub-d"
+        ],
+        "sub_producer_ids": [
+          "u-sub-p"
+        ],
+        "regulation_url": "https://docs.example.test/reg",
+        "primary_category_id": "cat-video",
+        "billing_timing": "delivery",
+        "director": {
+          "id": "u-dir",
+          "full_name": "氏名_u-dir",
+          "nickname": "呼び名_u-dir",
+          "role": "director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+        },
+        "producer": {
+          "id": "u-prod",
+          "full_name": "氏名_u-prod",
+          "nickname": "呼び名_u-prod",
+          "role": "producer",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-prod/avatar?v=gnb474"
+        },
+        "clients": {
+          "id": "cl-1",
+          "name": "ダミー商事",
+          "client_code": "DMY",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-video",
+          "code": "video",
+          "name": "動画",
+          "color": "#3ECFCA"
+        },
+        "sub_directors": [
+          {
+            "id": "u-sub-d",
+            "full_name": "氏名_u-sub-d",
+            "nickname": "呼び名_u-sub-d",
+            "role": "director",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": null
+          }
+        ],
+        "sub_producers": [
+          {
+            "id": "u-sub-p",
+            "full_name": "氏名_u-sub-p",
+            "nickname": "呼び名_u-sub-p",
+            "role": "producer",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": "/api/haruka/members/u-sub-p/avatar?v=gnb474"
+          }
+        ],
+        "client_teams": [
+          {
+            "team_id": "t-a"
+          },
+          {
+            "team_id": "t-b"
+          }
+        ]
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-20",
+          "user_id": "u-wc",
+          "role": "editor",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-wc",
+            "full_name": "氏名_u-wc",
+            "nickname": "呼び名_u-wc",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": "https://img.example.test/wc.png"
+          }
+        },
+        {
+          "id": "a-21",
+          "user_id": "u-dir2",
+          "role": "producer",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-dir2",
+            "full_name": "氏名_u-dir2",
+            "nickname": "呼び名_u-dir2",
+            "role": "director",
+            "team_id": null,
+            "avatar_url": null
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": {
+        "id": "t-c",
+        "team_code": "C",
+        "team_name": "Cチーム"
+      },
+      "ball_holder": {
+        "holder": "氏名_u-wc",
+        "type": "editor",
+        "user_id": "u-wc",
+        "holder_user": {
+          "id": "u-wc",
+          "full_name": "氏名_u-wc",
+          "nickname": "呼び名_u-wc",
+          "role": "editor",
+          "team_id": null,
+          "avatar_url": "https://img.example.test/wc.png"
+        },
+        "holders": [
+          "氏名_u-wc"
+        ],
+        "user_ids": [
+          "u-wc"
+        ],
+        "holder_users": [
+          {
+            "id": "u-wc",
+            "full_name": "氏名_u-wc",
+            "nickname": "呼び名_u-wc",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": "https://img.example.test/wc.png"
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": false,
+        "required": false,
+        "project_default": false,
+        "creative_override": null,
+        "project_id": "p-video",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-image-default/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-image-default",
+      "file_name": "ファイル_c-image-default",
+      "status": "Wチェック",
+      "status_code": null,
+      "project_id": "p-image",
+      "cycle_id": null,
+      "team_id": null,
+      "category_id": null,
+      "creative_type": "静止画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-image",
+        "name": "静止画の案件（Wチェックはカテゴリの初期値まかせ）",
+        "producer_id": "u-prod",
+        "director_id": "u-dir",
+        "sub_director_ids": [],
+        "sub_producer_ids": [
+          "u-sub-p"
+        ],
+        "regulation_url": null,
+        "primary_category_id": "cat-image",
+        "billing_timing": null,
+        "director": {
+          "id": "u-dir",
+          "full_name": "氏名_u-dir",
+          "nickname": "呼び名_u-dir",
+          "role": "director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-dir/avatar?v=gnb474"
+        },
+        "producer": {
+          "id": "u-prod",
+          "full_name": "氏名_u-prod",
+          "nickname": "呼び名_u-prod",
+          "role": "producer",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": "/api/haruka/members/u-prod/avatar?v=gnb474"
+        },
+        "clients": {
+          "id": "cl-2",
+          "name": "サンプル工業",
+          "client_code": "SMP",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-image",
+          "code": "image",
+          "name": "静止画",
+          "color": "#F5A623"
+        },
+        "sub_directors": [],
+        "sub_producers": [
+          {
+            "id": "u-sub-p",
+            "full_name": "氏名_u-sub-p",
+            "nickname": "呼び名_u-sub-p",
+            "role": "producer",
+            "rank": "B",
+            "team_id": null,
+            "is_active": true,
+            "avatar_url": "/api/haruka/members/u-sub-p/avatar?v=gnb474"
+          }
+        ],
+        "client_teams": []
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-22",
+          "user_id": "u-des",
+          "role": "designer",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-des",
+            "full_name": "氏名_u-des",
+            "nickname": "呼び名_u-des",
+            "role": "designer",
+            "team_id": null,
+            "avatar_url": null
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": null,
+      "ball_holder": {
+        "holder": "Wチェック担当",
+        "type": "wcheck",
+        "user_id": null,
+        "holder_user": null,
+        "holders": [
+          "Wチェック担当"
+        ],
+        "user_ids": [],
+        "holder_users": []
+      },
+      "wcheck": {
+        "is_image": true,
+        "required": true,
+        "project_default": true,
+        "creative_override": null,
+        "project_id": "p-image",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "全体/c-multi-team/u-admin": {
+    "status": 200,
+    "body": {
+      "id": "c-multi-team",
+      "file_name": "ファイル_c-multi-team",
+      "status": "Dチェック",
+      "status_code": null,
+      "project_id": "p-nodir",
+      "cycle_id": null,
+      "team_id": null,
+      "category_id": null,
+      "creative_type": "動画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-nodir",
+        "name": "D/P 未設定の案件",
+        "producer_id": null,
+        "director_id": null,
+        "sub_director_ids": [],
+        "sub_producer_ids": [],
+        "regulation_url": null,
+        "primary_category_id": "cat-image",
+        "billing_timing": null,
+        "director": null,
+        "producer": null,
+        "clients": {
+          "id": "cl-2",
+          "name": "サンプル工業",
+          "client_code": "SMP",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-image",
+          "code": "image",
+          "name": "静止画",
+          "color": "#F5A623"
+        },
+        "sub_directors": [],
+        "sub_producers": [],
+        "client_teams": []
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-23",
+          "user_id": "u-wc",
+          "role": "editor",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-wc",
+            "full_name": "氏名_u-wc",
+            "nickname": "呼び名_u-wc",
+            "role": "editor",
+            "team_id": null,
+            "avatar_url": "https://img.example.test/wc.png"
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": null,
+      "ball_holder": {
+        "holder": "氏名_u-dir2",
+        "type": "director",
+        "user_id": "u-dir2",
+        "holder_user": {
+          "id": "u-dir2",
+          "full_name": "氏名_u-dir2",
+          "nickname": "呼び名_u-dir2",
+          "avatar_url": null
+        },
+        "holders": [
+          "氏名_u-dir2"
+        ],
+        "user_ids": [
+          "u-dir2"
+        ],
+        "holder_users": [
+          {
+            "id": "u-dir2",
+            "full_name": "氏名_u-dir2",
+            "nickname": "呼び名_u-dir2",
+            "avatar_url": null
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": true,
+        "required": true,
+        "project_default": true,
+        "creative_override": null,
+        "project_id": "p-nodir",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "perm/c-video": {
+    "u-admin": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-sec": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-prod": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-dir": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-dir2": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-team-dir": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": false
+    },
+    "u-pd": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-ed": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-ed2": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-des": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-wc": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-sub-d": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-sub-p": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-legacy": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    }
+  },
+  "perm/c-delivered": {
+    "u-admin": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-sec": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-prod": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-dir": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-dir2": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": false
+    },
+    "u-team-dir": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-pd": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-ed": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": false
+    },
+    "u-ed2": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-des": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-wc": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-sub-d": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-sub-p": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-legacy": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    }
+  },
+  "perm/c-lp": {
+    "u-admin": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-sec": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-prod": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-dir": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-dir2": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-team-dir": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-pd": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-ed": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-ed2": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-des": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-wc": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-sub-d": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-sub-p": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-legacy": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    }
+  },
+  "perm/c-image-override": {
+    "u-admin": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-sec": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-prod": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-dir": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-dir2": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": false
+    },
+    "u-team-dir": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-pd": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-ed": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-ed2": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-des": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-wc": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-sub-d": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-sub-p": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-legacy": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    }
+  },
+  "perm/c-noproject": {
+    "u-admin": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-sec": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-prod": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-dir": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-dir2": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-team-dir": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-pd": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-ed": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-ed2": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-des": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-wc": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-sub-d": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-sub-p": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-legacy": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    }
+  },
+  "perm/c-team-fallback": {
+    "u-admin": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-sec": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-prod": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-dir": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-dir2": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": false
+    },
+    "u-team-dir": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-pd": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-ed": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-ed2": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-des": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-wc": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-sub-d": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-sub-p": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-legacy": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    }
+  },
+  "perm/x-view-as": {
+    "u-boss as editor": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-boss as director": {
+      "can_edit": false,
+      "can_edit_assignees": false,
+      "can_delete": false
+    },
+    "u-boss as producer": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-boss as producer_director": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-boss as secretary": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-boss as nope": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-admin as editor": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-prod as editor": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    },
+    "u-ed as editor": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": true
+    }
+  },
+  "500/本体": {
+    "status": 500,
+    "body": {
+      "error": "connection reset"
+    }
+  },
+  "列なし/projects.wcheck_required": {
+    "status": 200,
+    "body": {
+      "id": "c-team-fallback",
+      "file_name": "ファイル_c-team-fallback",
+      "status": "Dチェック",
+      "status_code": null,
+      "project_id": "p-nodir",
+      "cycle_id": null,
+      "team_id": "t-b",
+      "category_id": null,
+      "creative_type": "静止画",
+      "revision_count": 0,
+      "wcheck_required": null,
+      "wcheck_requested_by": null,
+      "wcheck_requested_at": null,
+      "wcheck_comment": null,
+      "delivered_at": null,
+      "force_delivered": false,
+      "draft_deadline": "2026-12-20",
+      "final_deadline": "2026-12-25",
+      "note": null,
+      "material_folder_url": null,
+      "ball_holder_id": null,
+      "updated_at": "2026-12-10T01:00:00+00:00",
+      "projects": {
+        "id": "p-nodir",
+        "name": "D/P 未設定の案件",
+        "producer_id": null,
+        "director_id": null,
+        "sub_director_ids": [],
+        "sub_producer_ids": [],
+        "regulation_url": null,
+        "primary_category_id": "cat-image",
+        "director": null,
+        "producer": null,
+        "clients": {
+          "id": "cl-2",
+          "name": "サンプル工業",
+          "client_code": "SMP",
+          "status": "active"
+        },
+        "primary_category": {
+          "id": "cat-image",
+          "code": "image",
+          "name": "静止画",
+          "color": "#F5A623"
+        },
+        "sub_directors": [],
+        "sub_producers": [],
+        "client_teams": []
+      },
+      "project_cycles": null,
+      "creative_assignments": [
+        {
+          "id": "a-2",
+          "user_id": "u-ed",
+          "role": "editor",
+          "rank_applied": "A",
+          "users": {
+            "id": "u-ed",
+            "full_name": "氏名_u-ed",
+            "nickname": "呼び名_u-ed",
+            "role": "editor",
+            "team_id": "t-a",
+            "avatar_url": "/api/haruka/members/u-ed/avatar?v=gnb474"
+          }
+        }
+      ],
+      "revision_breakdown": {
+        "internal": 0,
+        "client": 0
+      },
+      "teams": {
+        "id": "t-b",
+        "team_code": "B",
+        "team_name": "Bチーム"
+      },
+      "ball_holder": {
+        "holder": "氏名_u-team-dir",
+        "type": "director",
+        "user_id": "u-team-dir",
+        "holder_user": {
+          "id": "u-team-dir",
+          "full_name": "氏名_u-team-dir",
+          "nickname": "呼び名_u-team-dir",
+          "avatar_url": "/api/haruka/members/u-team-dir/avatar?v=gnb474"
+        },
+        "holders": [
+          "氏名_u-team-dir"
+        ],
+        "user_ids": [
+          "u-team-dir"
+        ],
+        "holder_users": [
+          {
+            "id": "u-team-dir",
+            "full_name": "氏名_u-team-dir",
+            "nickname": "呼び名_u-team-dir",
+            "avatar_url": "/api/haruka/members/u-team-dir/avatar?v=gnb474"
+          }
+        ]
+      },
+      "wcheck": {
+        "is_image": true,
+        "required": true,
+        "project_default": true,
+        "creative_override": null,
+        "project_id": "p-nodir",
+        "assignee": null,
+        "assignees": [],
+        "assignee_ids": [],
+        "requested_by": null,
+        "requested_at": null,
+        "comment": null
+      },
+      "perm": {
+        "can_edit": true,
+        "can_edit_assignees": true,
+        "can_delete": true
+      }
+    }
+  },
+  "500/読み直し": {
+    "status": 500,
+    "body": {
+      "error": "still broken"
+    }
+  },
+  "一部失敗/カテゴリが読めない": {
+    "status": 200,
+    "diff": {
+      "status_code": null,
+      "projects.primary_category": null,
+      "status_template_items": "(キーなし)",
+      "status_template_id": "(キーなし)"
+    }
+  },
+  "一部失敗/カテゴリの wcheck_default 列が無い": {
+    "status": 200,
+    "diff": {
+      "wcheck.required": false,
+      "wcheck.project_default": false
+    }
+  },
+  "一部失敗/カテゴリの読み出しが例外": {
+    "status": 200,
+    "diff": {
+      "status_code": null,
+      "projects.primary_category": null,
+      "status_template_items": [],
+      "status_template_id": null
+    }
+  },
+  "一部失敗/工程テンプレが読めない": {
+    "status": 200,
+    "diff": {
+      "status_code": null,
+      "status_template_items": [],
+      "status_template_id": null
+    }
+  },
+  "一部失敗/個別カテゴリ（Wチェック判定用）が読めない": {
+    "status": 200,
+    "diff": {
+      "wcheck.is_image": false,
+      "wcheck.project_default": false
+    }
+  },
+  "一部失敗/個別カテゴリの wcheck_default 列が無い": {
+    "status": 200,
+    "diff": {
+      "wcheck.project_default": false
+    }
+  },
+  "一部失敗/自分のチームが読めない": {
+    "status": 200,
+    "diff": {
+      "teams": null
+    }
+  },
+  "一部失敗/自分のチームの読み出しが例外": {
+    "status": 200,
+    "diff": {
+      "teams": null
+    }
+  },
+  "一部失敗/サブ D/P の人が読めない": {
+    "status": 200,
+    "diff": {
+      "projects.sub_directors": [],
+      "projects.sub_producers": []
+    }
+  },
+  "一部失敗/クライアントのチームが読めない": {
+    "status": 200,
+    "diff": {
+      "projects.client_teams": []
+    }
+  },
+  "一部失敗/ボール判定用の team_members が例外": {
+    "status": 200,
+    "diff": {
+      "ball_holder": null
+    }
+  },
+  "一部失敗/ボール判定用の teams が読めない": {
+    "status": 200,
+    "diff": {
+      "ball_holder.holder": "ディレクター",
+      "ball_holder.user_id": null,
+      "ball_holder.holder_user": null,
+      "ball_holder.holders": [
+        "ディレクター"
+      ],
+      "ball_holder.user_ids": [],
+      "ball_holder.holder_users": []
+    }
+  },
+  "一部失敗/ボール判定用の teams が例外": {
+    "status": 200,
+    "diff": {
+      "ball_holder": null
+    }
+  },
+  "一部失敗/修正回数の遷移ログが読めない": {
+    "status": 200,
+    "diff": {
+      "revision_breakdown": null
+    }
+  },
+  "一部失敗/修正回数の遷移ログが例外": {
+    "status": 200,
+    "diff": {
+      "revision_breakdown": null
+    }
+  },
+  "一部失敗/perm 用のチームが読めない": {
+    "status": 200,
+    "diff": {
+      "perm": "(キーなし)"
+    }
+  },
+  "一部失敗/perm 用のチームの読み出しが例外": {
+    "status": 200,
+    "diff": {
+      "perm": "(キーなし)"
+    }
+  },
+  "一部失敗/ロール・権限": {
+    "user_roles が読めない": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": false
+    },
+    "role_permissions が読めない": {
+      "can_edit": true,
+      "can_edit_assignees": true,
+      "can_delete": false
+    },
+    "user_roles の読み出しが例外": "(perm なし)"
+  },
+  "一部失敗/アバター": {
+    "status": 200,
+    "diff": {
+      "projects.director.avatar_url": null,
+      "projects.producer.avatar_url": null,
+      "projects.sub_producers": [
+        {
+          "id": "u-sub-p",
+          "full_name": "氏名_u-sub-p",
+          "nickname": "呼び名_u-sub-p",
+          "role": "producer",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": null
+        }
+      ],
+      "creative_assignments": [
+        {
+          "id": "a-1",
+          "user_id": "u-ed",
+          "role": "editor",
+          "rank_applied": "B",
+          "users": {
+            "id": "u-ed",
+            "full_name": "氏名_u-ed",
+            "nickname": "呼び名_u-ed",
+            "role": "editor",
+            "team_id": "t-a",
+            "avatar_url": null
+          }
+        }
+      ],
+      "ball_holder.holder_user.avatar_url": null,
+      "ball_holder.holder_users": [
+        {
+          "id": "u-dir",
+          "full_name": "氏名_u-dir",
+          "nickname": "呼び名_u-dir",
+          "role": "director",
+          "rank": "B",
+          "team_id": null,
+          "is_active": true,
+          "avatar_url": null
+        }
+      ]
+    }
+  }
+}
