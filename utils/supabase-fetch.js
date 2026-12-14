@@ -27,18 +27,22 @@ const OPEN_MS = readPositiveInt('SUPABASE_CB_OPEN_MS', DEFAULT_OPEN_MS);
 // 同梱の fetch に別の版の Agent を渡すと、Node を上げたときに受け渡しの決まりがずれて
 // 「fetch failed」になることがあるため。取れない環境では何もせず、既定の接続管理のまま動く。
 //
-// SUPABASE_KEEPALIVE_MS=0 で無効（既定の 4 秒に戻る）。
+// SUPABASE_KEEPALIVE_MS=0 で無効（既定の 4 秒に戻る）。指定できるのは 0 か 1〜300000。
 // 相手（Supabase の入口＝Cloudflare）は、使っていない接続を 400 秒で切る（2026-12-15 実測）。
-// それより十分短くしておくこと。こちらが先に閉じれば、「閉じかけの接続に送ってしまう」
-// 取りこぼしが起きない。
+// それより十分短くして、こちらが先に閉じるようにする（相手が閉じかけている接続へ送って
+// しまう行き違いを減らすため。相手の再起動や途中の経路での切断までは防げない）。
 const DEFAULT_KEEPALIVE_MS = 120000;
+const MAX_KEEPALIVE_MS = 300000;
 
 function readKeepAliveMs() {
   const raw = process.env.SUPABASE_KEEPALIVE_MS;
   if (raw === undefined || raw === '') return DEFAULT_KEEPALIVE_MS;
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0) return DEFAULT_KEEPALIVE_MS;
-  return Math.floor(n);
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n < 0 || n > MAX_KEEPALIVE_MS) {
+    console.warn(`[supabase-fetch] SUPABASE_KEEPALIVE_MS は 0〜${MAX_KEEPALIVE_MS} で指定してください（既定の ${DEFAULT_KEEPALIVE_MS} を使います）`);
+    return DEFAULT_KEEPALIVE_MS;
+  }
+  return n;
 }
 
 const KEEPALIVE_MS = readKeepAliveMs();
@@ -46,6 +50,8 @@ const GLOBAL_DISPATCHER = Symbol.for('undici.globalDispatcher.1');
 
 // undefined = まだ用意していない / null = 使わない（既定の接続管理）/ Agent = 使う
 let keepAliveDispatcher;
+// 用意した Agent で 1 回でも応答を受け取れたら true（＝この Node の fetch で使えると確かめられた）
+let keepAliveProven = false;
 // 新しくつないだ回数と、切れた回数（効き目の確認・テスト用）
 const keepAliveStats = { connects: 0, disconnects: 0 };
 
@@ -81,6 +87,12 @@ function getKeepAliveDispatcher() {
     if (keepAliveDispatcher) console.log(`[supabase-fetch] keep-alive ${KEEPALIVE_MS}ms`);
   }
   return keepAliveDispatcher;
+}
+
+// 渡した Agent を fetch が受け付けなかったとき（Node を上げて受け渡しの決まりが変わった等）の印。
+// undici は送信を始める前の引数の検査でこのエラーを出すので、何も送られていない。
+function isDispatcherRejected(err) {
+  return !!(err && err.cause && err.cause.code === 'UND_ERR_INVALID_ARG');
 }
 
 // closed: 通常運行 / open: 即時 reject / half-open: 1 回だけ通す
@@ -196,11 +208,28 @@ async function supabaseFetch(input, init = {}) {
   try {
     const fetchInit = { ...init, signal: controller.signal };
     // 呼び出し側が dispatcher を指定しているときはそれを優先する
+    let usingKeepAlive = false;
     if (!fetchInit.dispatcher) {
       const dispatcher = getKeepAliveDispatcher();
-      if (dispatcher) fetchInit.dispatcher = dispatcher;
+      if (dispatcher) {
+        fetchInit.dispatcher = dispatcher;
+        usingKeepAlive = true;
+      }
     }
-    const res = await fetch(input, fetchInit);
+    let res;
+    try {
+      res = await fetch(input, fetchInit);
+      if (usingKeepAlive) keepAliveProven = true;
+    } catch (err) {
+      // まだ 1 回も成功していない Agent が、送信前の検査で断られたときだけ既定の接続管理に戻す。
+      // 一度でも使えた後の同じエラーは、その通信の中身の問題なのでそのまま返す。
+      if (!usingKeepAlive || keepAliveProven || !isDispatcherRejected(err)) throw err;
+      console.warn('[supabase-fetch] keep-alive の Agent が使えないため、既定の接続管理に戻します:', err.cause.message);
+      keepAliveDispatcher = null;
+      const { dispatcher: _rejected, ...retryInit } = fetchInit;
+      // 送信前に止まっているので、書き込みでも二重にはならない
+      res = await fetch(input, retryInit);
+    }
     // 5xx は Supabase / Cloudflare 側の障害として扱う（4xx は業務エラーなので素通し）
     if (res.status >= 500) {
       recordFailure(`HTTP ${res.status}`);
