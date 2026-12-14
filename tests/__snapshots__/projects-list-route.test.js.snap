@@ -1,0 +1,225 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`GET /projects の応答 tags: どの案件にも無いタグ → 空の配列 1`] = `
+{
+  "body": [],
+  "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "status": 200,
+}
+`;
+
+exports[`GET /projects の応答 tags: 指定したタグを全部持つ案件だけ（AND）。重複・空白は無視 1`] = `
+{
+  "sha256": "a39713286b828c160e96e96f73393a1118cb38cebfbc0afb2f0d900abcd632ab",
+  "status": 200,
+}
+`;
+
+exports[`GET /projects の応答 tags: 指定したタグを全部持つ案件だけ（AND）。重複・空白は無視 2`] = `
+{
+  "sha256": "0d6820db8e297efb51c63e0a4a0b13388334dd43c103f12ebe9098942de83f57",
+  "status": 200,
+}
+`;
+
+exports[`GET /projects の応答 ログインしていなければ 401 1`] = `
+{
+  "body": {
+    "error": "ログインが必要です",
+    "redirect": "/login.html",
+  },
+  "sha256": "ad0898f51027ed8d18096b47bd3b76aadd9aedbdaaa3715281d4979c96bafd6c",
+  "status": 401,
+}
+`;
+
+exports[`GET /projects の応答 既定: 作成日の新しい順。単価・見積の有無、タグ、カテゴリ、担当の名前を付ける 1`] = `
+{
+  "body": [
+    {
+      "client_id": "cl-2",
+      "clients": {
+        "id": "cl-2",
+        "name": "クライアント乙",
+      },
+      "created_at": "2026-12-01T00:00:00+00:00",
+      "director": {
+        "external_company": "ダミー制作",
+        "full_name": "外部 四郎",
+        "id": "u-ext",
+        "is_external": true,
+      },
+      "director_id": "u-ext",
+      "has_estimates": true,
+      "has_rates": false,
+      "id": "p-2",
+      "liaison": {
+        "full_name": "製作 二葉",
+        "id": "u-pd",
+      },
+      "liaison_user_id": "u-pd",
+      "memo": null,
+      "name": "案件二",
+      "primary_category": null,
+      "primary_category_id": "cat-gone",
+      "producer": null,
+      "producer_id": null,
+      "sheet_url": null,
+      "status": "active",
+      "sub_director_ids": [],
+      "tags": [
+        "急ぎ",
+      ],
+    },
+    {
+      "client_id": "cl-1",
+      "clients": {
+        "id": "cl-1",
+        "name": "クライアント甲",
+      },
+      "created_at": "2026-11-01T00:00:00+00:00",
+      "director": null,
+      "director_id": null,
+      "has_estimates": false,
+      "has_rates": true,
+      "id": "p-3",
+      "liaison": null,
+      "liaison_user_id": null,
+      "memo": null,
+      "name": "案件三",
+      "primary_category": null,
+      "primary_category_id": null,
+      "producer": {
+        "full_name": "製作 二葉",
+        "id": "u-pd",
+      },
+      "producer_id": "u-pd",
+      "sheet_url": null,
+      "status": "active",
+      "sub_director_ids": [
+        "u-dir",
+      ],
+      "tags": [
+        "alpha",
+        "beta",
+      ],
+    },
+    {
+      "client_id": "cl-1",
+      "clients": {
+        "id": "cl-1",
+        "name": "クライアント甲",
+      },
+      "created_at": "2026-10-01T00:00:00+00:00",
+      "director": {
+        "external_company": null,
+        "full_name": "監督 三太",
+        "id": "u-dir",
+        "is_external": false,
+      },
+      "director_id": "u-dir",
+      "has_estimates": true,
+      "has_rates": true,
+      "id": "p-1",
+      "liaison": null,
+      "liaison_user_id": null,
+      "memo": "メモ",
+      "name": "案件一",
+      "primary_category": {
+        "code": "video",
+        "color": "#111111",
+        "id": "cat-video",
+        "name": "動画",
+        "render_kind": "video",
+      },
+      "primary_category_id": "cat-video",
+      "producer": {
+        "full_name": "製作 二葉",
+        "id": "u-pd",
+      },
+      "producer_id": "u-pd",
+      "sheet_url": "https://example.test/sheet/p-1",
+      "status": "active",
+      "sub_director_ids": [],
+      "tags": [
+        "alpha",
+        "beta",
+        "gamma",
+      ],
+    },
+    {
+      "client_id": null,
+      "clients": null,
+      "created_at": "2026-09-01T00:00:00+00:00",
+      "director": null,
+      "director_id": null,
+      "has_estimates": false,
+      "has_rates": false,
+      "id": "p-4",
+      "liaison": null,
+      "liaison_user_id": null,
+      "memo": null,
+      "name": "案件四",
+      "primary_category": null,
+      "primary_category_id": null,
+      "producer": null,
+      "producer_id": null,
+      "sheet_url": null,
+      "status": "ended",
+      "sub_director_ids": [],
+      "tags": [],
+    },
+  ],
+  "sha256": "bbb7eefd33775d65c663c6bd65f54b7a29f3bc00844d58b94c03a31e51cf7970",
+  "status": 200,
+}
+`;
+
+exports[`GET /projects の応答 案件が 1 件も無い → 空の配列 1`] = `
+{
+  "body": [],
+  "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "status": 200,
+}
+`;
+
+exports[`GET /projects: 列・表が無い環境と失敗時 tags の絞り込みが読めない: 500 1`] = `
+{
+  "body": {
+    "error": "project_tags が読めません",
+  },
+  "sha256": "8306d3f320def44fcc4c444b793048a134520e12e25e66465adf129bb837f5b2",
+  "status": 500,
+}
+`;
+
+exports[`GET /projects: 列・表が無い環境と失敗時 users に is_external の列が無い: 同じく取り直す 1`] = `
+{
+  "sha256": "d3dc6b5b721976447ab0573deed3e71d6e73f55b304d5d5745195ff84d364f24",
+  "status": 200,
+}
+`;
+
+exports[`GET /projects: 列・表が無い環境と失敗時 単価・見積・タグ・カテゴリが読めない: 一覧は返す（無し扱い） 1`] = `
+{
+  "sha256": "2438e4de8926c543f877b4900ed2f17281c4759818397aebc92c4881a85941ff",
+  "status": 200,
+}
+`;
+
+exports[`GET /projects: 列・表が無い環境と失敗時 案件本体が読めない: 500 1`] = `
+{
+  "body": {
+    "error": "projects が読めません",
+  },
+  "sha256": "f2029b84b0d703deb2dbd6e175f7179d10af57e1c286f1d5acd8d3506d8a9f9e",
+  "status": 500,
+}
+`;
+
+exports[`GET /projects: 列・表が無い環境と失敗時 窓口担当（liaison）の関連が無い: liaison と外部 D の列を外して取り直す 1`] = `
+{
+  "sha256": "d3dc6b5b721976447ab0573deed3e71d6e73f55b304d5d5745195ff84d364f24",
+  "status": 200,
+}
+`;
