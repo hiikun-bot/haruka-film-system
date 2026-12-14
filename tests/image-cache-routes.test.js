@@ -262,6 +262,21 @@ describe('GET /portfolio/thumbnail/:fileId（作品サムネ）', () => {
     expect(dbCalls('select:creative_files')).toBe(1);
   });
 
+  test('ポスターのファイルが消えていたら（削除と重なった）、応答を止めずに Drive のサムネを返す', async () => {
+    const f = addCreativeFile();
+    mockPoster.cached.set(f.id, path.join(CACHE_ROOT, 'no-such-poster.jpg'));
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 3000);
+    try {
+      const r = await realFetch(`${base}/portfolio/thumbnail/${f.id}`, { signal: ac.signal });
+      expect(r.status).toBe(200);
+      expect((await bodyOf(r)).equals(GOOD)).toBe(true);
+    } finally {
+      clearTimeout(timer);
+      mockPoster.cached.delete(f.id);
+    }
+  });
+
   test('行が消えた作品のポスターは返さない（DB が「無い」と答えたら捨てる）', async () => {
     const f = addCreativeFile();
     const posterPath = path.join(CACHE_ROOT, 'poster-gone.jpg');
@@ -512,21 +527,33 @@ describe('GET /tweets/:id/image/:pos（つぶやきの画像）', () => {
     expect((await get('/tweets/nope/image/0')).status).toBe(404);
   });
 
-  test('2 回目からは DB に行かずに、同じ画像・同じヘッダーで返す', async () => {
+  test('2 回目からは画像の本体を DB から取り寄せず（つぶやきがあるかの確認だけ）、同じ画像・同じヘッダーで返す', async () => {
     const first = await get('/tweets/t-mine/image/0');
     expect(first.status).toBe(200);
     await settle();
-    const before = mockDb.calls.length;
+    const imagesBefore = dbCalls('select:tweet_images');
+    const tweetsBefore = dbCalls('select:tweets');
     const second = await get('/tweets/t-mine/image/0', { 'x-test-user': 'u2' });
     expect(second.status).toBe(200);
-    expect(mockDb.calls.length).toBe(before);
+    expect(dbCalls('select:tweet_images')).toBe(imagesBefore);
+    expect(dbCalls('select:tweets')).toBe(tweetsBefore + 1);
     expect((await bodyOf(second)).equals(jpeg(220, 4))).toBe(true);
     for (const h of ['content-type', 'cache-control', 'x-content-type-options', 'content-disposition', 'content-security-policy', 'content-length']) {
       expect(second.headers.get(h)).toBe(first.headers.get(h));
     }
-    // 旧 URL（/image）も同じ 1 枚目なので DB に行かない
+    // 旧 URL（/image）も同じ 1 枚目なので、画像の本体は取り寄せない
     expect((await get('/tweets/t-mine/image')).status).toBe(200);
-    expect(mockDb.calls.length).toBe(before);
+    expect(dbCalls('select:tweet_images')).toBe(imagesBefore);
+  });
+
+  test('別のサーバーで消されたつぶやき（このサーバーには画像が残っている）の画像は返さない', async () => {
+    expect((await get('/tweets/t-mine/image/0')).status).toBe(200);
+    await settle();
+    // このサーバーの削除 API を通らずに行だけ消す（＝デプロイ中のもう 1 台で消された）
+    mockDb.tables.tweets = mockDb.tables.tweets.filter(x => x.id !== 't-mine');
+    mockDb.tables.tweet_images = mockDb.tables.tweet_images.filter(x => x.tweet_id !== 't-mine');
+    expect((await get('/tweets/t-mine/image/0')).status).toBe(404);
+    expect((await get('/tweets/t-mine/image')).status).toBe(404);
   });
 
   test('つぶやきを消したら、置いてあった画像も捨てる', async () => {
