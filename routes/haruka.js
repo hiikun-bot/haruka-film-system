@@ -19640,10 +19640,22 @@ async function serveTweetImage(req, res, pos) {
     return res.status(404).end();
   }
   const tweetId = req.params.id;
-  // サーバーに置いてあれば DB へ行かずに返す（中身から種類を判定済みのものだけが入っている）
-  const stored = await _tweetImageBytes.get(tweetId, pos);
-  if (stored) return SAFE_IMAGE.sendImageBuffer(res, stored.mime, stored.buf);
   const store = { tweetId, pos, ticket: _tweetImageBytes.begin(tweetId) };
+  // サーバーに置いてあれば、画像の本体（base64 で最大 500KB）は DB から取り寄せずに返す。
+  // ただし返す前に、つぶやきがまだあるかを毎回 DB で確かめる（id だけの小さな問い合わせ）。
+  // 削除は受けたサーバーの分しか捨てられないので、デプロイ中に 2 台が重なっていると、
+  // もう 1 台に置いてある画像が残る。確かめずに返すと、消したつぶやきの画像が旧 URL から見えてしまう
+  const stored = await _tweetImageBytes.get(tweetId, pos);
+  if (stored) {
+    const { data: alive, error: aliveErr } = await supabase
+      .from('tweets').select('id').eq('id', tweetId).maybeSingle();
+    if (!aliveErr && alive) return SAFE_IMAGE.sendImageBuffer(res, stored.mime, stored.buf);
+    if (!aliveErr) {
+      _tweetImageBytes.deleteId(tweetId); // 消されていた。置いてある分も捨てる
+      return res.status(404).end();
+    }
+    // DB に聞けなかったときは、置いた画像を使わず従来どおり DB から取りに行く（下の問い合わせの結果に従う）
+  }
   const { data: img } = await supabase
     .from('tweet_images').select('image_data')
     .eq('tweet_id', tweetId).eq('position', pos).maybeSingle();
@@ -29218,15 +29230,12 @@ router.delete('/portfolio/external-works/:id', requireAuth, async (req, res) => 
 router.get('/portfolio/external-works/:id/thumbnail', requireAuth, async (req, res) => {
   if (!process.env.GOOGLE_SERVICE_ACCOUNT_KEY) return res.status(503).end();
   const poster = require('../lib/portfolio-poster');
-  const sendPoster = (p) => {
-    res.setHeader('Content-Type', 'image/jpeg');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    require('fs').createReadStream(p).pipe(res);
-  };
+  // 作品サムネと同じ送り方（ファイルが読めなければ false。ストリームのエラーで応答が止まらない）
+  const sendPoster = (p) => sendPortfolioPoster(req, res, p, 'private, max-age=3600');
   try {
     const cacheKey = `ext-${req.params.id}`;
     const cachedPoster = poster.getCachedPoster(cacheKey);
-    if (cachedPoster) return sendPoster(cachedPoster);
+    if (cachedPoster && await sendPoster(cachedPoster)) return;
 
     const { data: row } = await supabase.from('portfolio_external_works')
       .select('id, drive_file_id, mime_type, thumb_url, source_type').eq('id', req.params.id).is('deleted_at', null).maybeSingle();
@@ -29255,7 +29264,7 @@ router.get('/portfolio/external-works/:id/thumbnail', requireAuth, async (req, r
     if (needsPoster && poster.isAvailable() && String(row.mime_type || '').startsWith('video/')) {
       const drive = await getDriveService();
       const generated = await poster.generatePoster({ drive, driveFileId: row.drive_file_id, cacheKey });
-      if (generated) return sendPoster(generated);
+      if (generated && await sendPoster(generated)) return;
       if (!buf) poster.queuePoster({ drive, driveFileId: row.drive_file_id, cacheKey });
     }
     if (!buf) return res.status(404).end();
@@ -29858,18 +29867,25 @@ function sendPortfolioThumb(req, res, buf, etag) {
 }
 
 // ポスター（ffmpeg で作った代表フレーム。lib/portfolio-poster.js）を返す。作り直すまで中身は変わらないので、
-// 大きさと更新時刻を ETag にして、ブラウザの確かめ直しには本文なし（304）で答える
-async function sendPortfolioPoster(req, res, posterPath) {
-  const fsMod = require('fs');
-  res.setHeader('Content-Type', 'image/jpeg');
-  res.setHeader('Cache-Control', PORTFOLIO_THUMB_CACHE_CONTROL);
+// 大きさと更新時刻を ETag にして、ブラウザの確かめ直しには本文なし（304）で答える。
+// 送ったら true。ファイルが読めなかった（削除と重なって消えていた など）ときは何も送らず false
+// （呼び出し側は Drive のサムネへ進む）。ストリームで流すと、開く前に消えたときのエラーを受け取れず
+// 応答が終わらないままになるので、先に全部読んでから送る（ポスターは 1 枚 数十 KB）
+async function sendPortfolioPoster(req, res, posterPath, cacheControl = PORTFOLIO_THUMB_CACHE_CONTROL) {
+  let buf, st;
   try {
-    const st = await fsMod.promises.stat(posterPath);
-    const etag = `"p${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
-    res.setHeader('ETag', etag);
-    if (_imageEtagMatches(req, etag)) return res.status(304).end();
-  } catch (_) { /* 大きさが読めないときは ETag なしで、そのまま配信を試みる（以前と同じ） */ }
-  return fsMod.createReadStream(posterPath).pipe(res);
+    [buf, st] = await Promise.all([require('fs').promises.readFile(posterPath), require('fs').promises.stat(posterPath)]);
+  } catch (_) {
+    return false;
+  }
+  if (!buf.length) return false;
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('Cache-Control', cacheControl);
+  const etag = `"p${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
+  res.setHeader('ETag', etag);
+  if (_imageEtagMatches(req, etag)) { res.status(304).end(); return true; }
+  res.end(buf);
+  return true;
 }
 
 // Drive から 1 ファイル分のメタ（実寸 + サムネURL）を取る。取れなければ null 埋め。
@@ -30306,7 +30322,7 @@ router.get('/portfolio/thumbnail/:fileId', requireAuth, async (req, res) => {
     //    返すのは、行がまだあると 30 分以内に確かめたファイルの分だけ（消した作品の画像を配り続けない）
     const sendKept = async () => {
       const cachedPoster = poster.getCachedPoster(fileRowId);
-      if (cachedPoster) { await sendPoster(cachedPoster); return true; }
+      if (cachedPoster && await sendPoster(cachedPoster)) return true;   // 読めなければ（削除と重なった）次へ
       if (refetch) return false;
       const stored = await _portfolioThumbBytes.get(fileRowId, size);
       if (stored) { sendPortfolioThumb(req, res, stored.buf, stored.etag); return true; }
@@ -30369,7 +30385,7 @@ router.get('/portfolio/thumbnail/:fileId', requireAuth, async (req, res) => {
         ? row.faststart_drive_file_id : row.drive_file_id;
       const drive = await getDriveService();
       const generated = await poster.generatePoster({ drive, driveFileId: srcId, cacheKey: fileRowId });
-      if (generated) return await sendPoster(generated);
+      if (generated && await sendPoster(generated)) return;
       // 生成枠が埋まっていて作れなかった場合。Drive サムネも無い（buf が null）と
       // ここで 404 になり、カードのサムネが永久に欠けたままになるので、
       // 背景で作らせておいてフロントの再取得（pfOnThumbError）で拾わせる。
