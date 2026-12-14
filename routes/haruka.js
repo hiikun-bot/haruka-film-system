@@ -31364,14 +31364,56 @@ router.get('/my-stats', requireAuth, async (req, res) => {
   };
 
   try {
+    // ---- 0. ほかの結果を待たずに始められる問い合わせを、先に同時に走らせる（perf）----
+    // 本番は DB 1 往復 ≒ 170ms。以前は「案件 → CR → 👍 → 拍手」と 4 往復ぶんを順に待っていた。
+    // 問い合わせの中身は変えず、uid と「今月」だけで決まるものを先に投げておく。
+    // 結果を受け取る順番（＝エラーを確かめる順番）は従来どおりなので、返す内容は変わらない。
+    // hold: await する前に reject しても unhandledRejection にならないよう空の catch を付ける
+    //       （エラー自体は、下で await した所で従来どおり投げられる・使わない結果のエラーは捨てる）
+    const hold = (p) => { p.catch(() => {}); return p; };
+    // 「今月」は受け付けた時点で決める（👍 の取得範囲と、下の集計の両方で同じ now を使う）
+    const now = new Date();
+    const nowJst = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }); // 'YYYY-MM-DD'（JST）
+    const [jy, jm] = nowJst.split('-').map(Number);
+    const { startIso, endIso } = jstMonthRangeIso(jy, jm);
+    const leaderProjectsP = hold(Promise.all([
+      supabase.from('projects').select('id').eq('director_id', uid),
+      supabase.from('projects').select('id').eq('producer_id', uid),
+    ]));
+    const assignedP = hold(fetchAllRows(() => supabase.from('creatives')
+      .select(`${CREATIVE_SELECT}, assignee_filter:creative_assignments!inner(user_id)`)
+      .eq('assignee_filter.user_id', uid)
+      .order('id', { ascending: true })));
+    const snapshotDirP = hold(fetchAllRows(() => supabase.from('creatives')
+      .select(CREATIVE_SELECT)
+      .contains('delivered_director_ids', [uid])
+      .order('id', { ascending: true })));
+    const snapshotProdP = hold(fetchAllRows(() => supabase.from('creatives')
+      .select(CREATIVE_SELECT)
+      .contains('delivered_producer_ids', [uid])
+      .order('id', { ascending: true })));
+    // 👍 と拍手は「自分の CR が 1 本でもあるとき」だけ使う。ほぼ全員が使うので、CR を待たずに投げておく
+    // （CR が 0 本の人では結果を使わない＝従来は問い合わせなかった 2 本が増えるが、応答は同じ）
+    const fileLikesP = hold(fetchAllRows(() => supabase
+      .from('creative_file_likes')
+      .select('id, user_id, created_at, creative_files!inner(creative_id)')
+      .neq('user_id', uid)
+      .gte('created_at', startIso)
+      .lt('created_at', endIso)
+      .order('id', { ascending: true })));
+    const portfolioReactionsP = hold(fetchAllRows(() => supabase
+      .from('portfolio_reactions')
+      .select('id, user_id, created_at, creative_id')
+      .neq('user_id', uid)
+      .gte('created_at', startIso)
+      .lt('created_at', endIso)
+      .order('id', { ascending: true })));
+
     // ---- 1. 自分のクリエイティブ候補を3経路で一括取得（/invoices/preview-items と同じ取り方）----
     //   a) creative_assignments に自分の行がある（aliased inner join で絞り、本体の assignments 埋め込みは全行のまま）
     //   b) 自分が D / P の案件にぶら下がる creatives（assignment 無しの D / P を救う）
     //   c) 納品時スナップショット delivered_director_ids に自分がいる（交代後も納品実績は自分の分・ADR 009）
-    const [directedRes, producedRes] = await Promise.all([
-      supabase.from('projects').select('id').eq('director_id', uid),
-      supabase.from('projects').select('id').eq('producer_id', uid),
-    ]);
+    const [directedRes, producedRes] = await leaderProjectsP;
     if (directedRes.error) throw new Error(directedRes.error.message);
     if (producedRes.error) throw new Error(producedRes.error.message);
     const leaderProjectIds = Array.from(new Set([
@@ -31380,24 +31422,15 @@ router.get('/my-stats', requireAuth, async (req, res) => {
     ]));
 
     const [assigned, leader, snapshotDir, snapshotProd] = await Promise.all([
-      fetchAllRows(() => supabase.from('creatives')
-        .select(`${CREATIVE_SELECT}, assignee_filter:creative_assignments!inner(user_id)`)
-        .eq('assignee_filter.user_id', uid)
-        .order('id', { ascending: true })),
+      assignedP,
       leaderProjectIds.length
         ? fetchAllRows(() => supabase.from('creatives')
             .select(CREATIVE_SELECT)
             .in('project_id', leaderProjectIds)
             .order('id', { ascending: true }))
         : Promise.resolve([]),
-      fetchAllRows(() => supabase.from('creatives')
-        .select(CREATIVE_SELECT)
-        .contains('delivered_director_ids', [uid])
-        .order('id', { ascending: true })),
-      fetchAllRows(() => supabase.from('creatives')
-        .select(CREATIVE_SELECT)
-        .contains('delivered_producer_ids', [uid])
-        .order('id', { ascending: true })),
+      snapshotDirP,
+      snapshotProdP,
     ]);
 
     // 重複排除して結合（最終的な「自分の分」判定は computeMyStats 内の isCreativeOfUser が行う）
@@ -31409,19 +31442,10 @@ router.get('/my-stats', requireAuth, async (req, res) => {
     const creatives = Array.from(byId.values());
 
     // ---- 2. 今月の👍候補（当月 JST・他人の like）を 1 クエリで取得。creative_id は creative_files 経由 ----
-    const now = new Date();
-    const nowJst = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }); // 'YYYY-MM-DD'（JST）
-    const [jy, jm] = nowJst.split('-').map(Number);
-    const { startIso, endIso } = jstMonthRangeIso(jy, jm);
+    // （問い合わせ自体は 0. で先に走らせてある。ここでは結果を受け取るだけ）
     let likes = [];
     if (creatives.length) {
-      const rows = await fetchAllRows(() => supabase
-        .from('creative_file_likes')
-        .select('id, user_id, created_at, creative_files!inner(creative_id)')
-        .neq('user_id', uid)
-        .gte('created_at', startIso)
-        .lt('created_at', endIso)
-        .order('id', { ascending: true }));
+      const rows = await fileLikesP;
       likes = rows.map(r => ({
         user_id: r.user_id,
         created_at: r.created_at,
@@ -31432,13 +31456,7 @@ router.get('/my-stats', requireAuth, async (req, res) => {
       // 作品ギャラリーの 👏 拍手 / ❤️ 等（portfolio_reactions・ADR 042）。creative_id 直持ちなので embed 不要。
       // テーブル未適用環境（migration 前）でも マイ実績 全体を落とさないよう、失敗時はファイル👍のみで続行する
       try {
-        const prRows = await fetchAllRows(() => supabase
-          .from('portfolio_reactions')
-          .select('id, user_id, created_at, creative_id')
-          .neq('user_id', uid)
-          .gte('created_at', startIso)
-          .lt('created_at', endIso)
-          .order('id', { ascending: true }));
+        const prRows = await portfolioReactionsP;
         for (const r of prRows) {
           likes.push({ user_id: r.user_id, created_at: r.created_at, creative_id: r.creative_id, source: 'portfolio' });
         }
