@@ -33,6 +33,37 @@ function sniffImageMime(buf) {
   return null;
 }
 
+const PNG_END = Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]);   // IEND チャンク
+
+/**
+ * 画像が最後まで揃っているか（途中で切れていないか）を、形式ごとの「終わりの目印」で確かめる。
+ * デコードはしない（デコーダの依存を増やさない）ので、中身の正しさまでは保証しない。
+ * 取り直せる画像（Drive のサムネなど）を、サーバーに置いてよいか決めるときに使う。
+ * @param {Buffer} buf
+ * @param {string|null} [mime] sniffImageMime の結果（省略したら中身から判定する）
+ */
+function looksCompleteImage(buf, mime = sniffImageMime(buf)) {
+  if (!Buffer.isBuffer(buf) || buf.length < 16) return false;
+  const n = buf.length;
+  if (mime === 'image/jpeg') return buf[n - 2] === 0xFF && buf[n - 1] === 0xD9;   // 終わりの印（EOI）
+  if (mime === 'image/png') return buf.subarray(n - 12).equals(PNG_END);
+  if (mime === 'image/gif') return buf[n - 1] === 0x3B;                           // 終わりの印（trailer）
+  if (mime === 'image/webp') return buf.readUInt32LE(4) + 8 === n;                // 先頭に書いてある全体の長さと合うか
+  return false;
+}
+
+// looksCompleteImage を通らなかった画像を、1 時間に 1 回だけログに残す
+// （「置かない」判断が続いていないかを、あとからログで確かめられるようにする。画像の中身は出さない）
+let _incompleteNotedAt = 0;
+function noteIncompleteImage(where, buf) {
+  const now = Date.now();
+  if (now - _incompleteNotedAt < 60 * 60 * 1000) return;
+  _incompleteNotedAt = now;
+  const n = buf && buf.length ? buf.length : 0;
+  const tail = n >= 4 ? Buffer.from(buf.subarray(n - 4)).toString('hex') : '';
+  console.warn(`[safe-image] ${where}: 最後まで揃っていない画像だったので、サーバーには置きません（${n} バイト・末尾 ${tail}）`);
+}
+
 // data:<mime>[;param...];base64,<base64>
 //   mime は申告なので判定には使わない（形式チェックだけ）。base64 部は文字種を厳密に見る。
 const DATA_URL_RE = /^data:([a-zA-Z0-9.+\/-]+)((?:;[a-zA-Z0-9=._+-]+)*);base64,([A-Za-z0-9+/]+={0,2})$/;
@@ -75,17 +106,25 @@ function setSafeImageHeaders(res, mime) {
 }
 
 /**
+ * 中身から種類を判定済みの画像（mime は許可リストの値）を、安全ヘッダー付きで配信する。
+ * sendStoredImageDataUrl と、サーバーに置いておいた画像（utils/image-disk-cache.js）の配信で共用する。
+ */
+function sendImageBuffer(res, mime, buf, { cacheControl = 'private, max-age=31536000, immutable' } = {}) {
+  setSafeImageHeaders(res, mime);
+  if (cacheControl) res.setHeader('Cache-Control', cacheControl);
+  res.setHeader('Content-Length', buf.length);
+  res.end(buf);
+}
+
+/**
  * DB に保存済みの data URL を画像として配信する。
  * 中身が許可リストの画像でなければ（SVG/HTML の旧行など）配信せず 404。
  * @returns 送信したら true、404 を返したら false
  */
-function sendStoredImageDataUrl(res, dataUrl, { cacheControl = 'private, max-age=31536000, immutable' } = {}) {
+function sendStoredImageDataUrl(res, dataUrl, opts = {}) {
   const parsed = parseImageDataUrl(dataUrl);
   if (!parsed) { res.status(404).end(); return false; }
-  setSafeImageHeaders(res, parsed.mime);
-  if (cacheControl) res.setHeader('Cache-Control', cacheControl);
-  res.setHeader('Content-Length', parsed.buf.length);
-  res.end(parsed.buf);
+  sendImageBuffer(res, parsed.mime, parsed.buf, opts);
   return true;
 }
 
@@ -128,9 +167,12 @@ module.exports = {
   IMAGE_CSP,
   PROXY_CSP,
   sniffImageMime,
+  looksCompleteImage,
+  noteIncompleteImage,
   parseImageDataUrl,
   imageBufferToDataUrl,
   setSafeImageHeaders,
+  sendImageBuffer,
   sendStoredImageDataUrl,
   isInlineSafeProxyMime,
   safeProxyContentType,
