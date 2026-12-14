@@ -23,7 +23,10 @@
 //     （消したはずの画像が、並んで走っていた取得の結果で戻るのを防ぐ）。
 //   - ファイルの読み書きに失敗しても配信は止めない（get は null、put は false を返すだけ）。
 //     失敗が続いたら、このプロセスではキャッシュを使うのをやめる。
-//   - 止めたいときは環境変数 IMAGE_DISK_CACHE=off。置き場所は IMAGE_DISK_CACHE_DIR で変えられる。
+//   - 止めたいときは環境変数 IMAGE_DISK_CACHE=off。置き場所は IMAGE_DISK_CACHE_DIR で変えられる
+//     （その下に haruka-img-cache/<名前>-<プロセス番号>/ を作る）。
+//   - 置いた画像を「返してよいか」（元のファイルがまだあるか・見せてよい相手か）は、呼び出し側が決める。
+//     ここは画像のバイト列を置いておくだけで、期限 ttlMs は「置いておく時間」でしかない。
 // =====================================================
 
 const fs = require('fs');
@@ -37,8 +40,38 @@ const INVALIDATION_PRUNE_AT = 1000;            // 記録がこの件数を超え
 const MAX_CONSECUTIVE_ERRORS = 5;              // 読み書きの失敗がこれだけ続いたら使うのをやめる
 const FATAL_CODES = new Set(['ENOSPC', 'EROFS', 'EACCES', 'EPERM', 'EDQUOT']);
 
+// 置き場所の親。IMAGE_DISK_CACHE_DIR を指定しても、必ずその下に専用の haruka-img-cache を作って使う
+// （古いディレクトリの掃除が、指定された場所にある関係のないものへ及ばないように）
+const BASE_NAME = 'haruka-img-cache';
+const OWN_DIR_RE = /^[a-zA-Z0-9_-]+-(\d+)$/;   // 「名前-プロセス番号」
+const MARKER_FILE = '.haruka-img-cache';        // このキャッシュが作った置き場所である印（掃除はこの印があるものだけ）
 function baseDir() {
-  return process.env.IMAGE_DISK_CACHE_DIR || path.join(os.tmpdir(), 'haruka-img-cache');
+  return path.join(process.env.IMAGE_DISK_CACHE_DIR || os.tmpdir(), BASE_NAME);
+}
+
+// 進行中の書き込み・削除・掃除。テストが「終わるまで待つ」ために覚えておく（本番の動きには関係しない）
+const pendingOps = new Set();
+function track(p) {
+  pendingOps.add(p);
+  const done = () => { pendingOps.delete(p); };
+  p.then(done, done);
+  return p;
+}
+
+/** 進行中の書き込み・削除・掃除がすべて終わるのを待つ（テスト用。全キャッシュ共通） */
+async function whenIdle() {
+  while (pendingOps.size) await Promise.allSettled([...pendingOps]);
+}
+
+/** そのプロセス番号のプロセスが動いているか。分からないときは「動いている」（＝消さない側）に倒す */
+function processAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return true;
+  try {
+    process.kill(pid, 0);   // シグナル 0 は「送れるか」を確かめるだけで、相手には何も届かない
+    return true;
+  } catch (e) {
+    return !(e && e.code === 'ESRCH');
+  }
 }
 
 /** バイト列から ETag を作る（中身が同じなら同じ値） */
@@ -85,6 +118,7 @@ function createImageDiskCache(opts = {}) {
   let totalBytes = 0;
   let epoch = 0;                  // deleteId / clear のたびに増える通し番号
   let clearedEpoch = 0;
+  let prunedEpoch = 0;            // 忘れた deleteId の記録のうち、いちばん新しい通し番号
   let fileSeq = 0;
   let dirReady = null;            // 置き場所を用意する Promise
   let consecutiveErrors = 0;
@@ -92,7 +126,7 @@ function createImageDiskCache(opts = {}) {
   const stats = { hits: 0, misses: 0, puts: 0, evictions: 0, errors: 0 };
 
   const keyOf = (id, variant) => `${String(id)}\u0000${variant == null ? '' : String(variant)}`;
-  const unlinkQuiet = (file) => { fs.promises.unlink(file).catch(() => {}); };
+  const unlinkQuiet = (file) => { track(fs.promises.unlink(file).catch(() => {})); };
   const newFilePath = (fullKey) => {
     const hash = crypto.createHash('sha256').update(fullKey).digest('hex').slice(0, 40);
     fileSeq += 1;
@@ -125,7 +159,7 @@ function createImageDiskCache(opts = {}) {
     try {
       logger.warn(`[image-disk-cache] ${name}: 置き場所が使えないため、このプロセスではキャッシュを止めます（配信は続きます）: ${reason}`);
     } catch (_) { /* ログに失敗しても何もしない */ }
-    fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+    track(fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {}));
   }
 
   function noteError(where, e) {
@@ -137,22 +171,28 @@ function createImageDiskCache(opts = {}) {
     }
   }
 
-  // 別のプロセス（前回の起動・ローカルでの再起動）が置いたままの古いディレクトリを消す。失敗しても何もしない
+  // 別のプロセス（前回の起動・ローカルでの再起動）が置いたままの古いディレクトリを消す。失敗しても何もしない。
+  // 消すのは、次の全部に当てはまるものだけ（関係のないもの・まだ使われているものを消さない）:
+  //   名前が「名前-プロセス番号」の形 / そのプロセスがもう動いていない /
+  //   48 時間より前から触られていない / 中にこのキャッシュの印（MARKER_FILE）がある
   function sweepStaleSiblings() {
-    (async () => {
+    track((async () => {
       const base = path.dirname(dir);
       const entries = await fs.promises.readdir(base, { withFileTypes: true });
       const cutoff = Date.now() - STALE_DIR_MS;
       for (const ent of entries) {
-        if (!ent.isDirectory()) continue;
+        const m = ent.isDirectory() ? OWN_DIR_RE.exec(ent.name) : null;
+        if (!m) continue;
         const p = path.join(base, ent.name);
-        if (p === dir) continue;
+        if (p === dir || processAlive(Number(m[1]))) continue;
         try {
           const st = await fs.promises.stat(p);
-          if (st.mtimeMs < cutoff) await fs.promises.rm(p, { recursive: true, force: true });
-        } catch (_) { /* 消せなくても困らない */ }
+          if (st.mtimeMs >= cutoff) continue;
+          await fs.promises.access(path.join(p, MARKER_FILE));   // 印が無ければここで抜ける
+          await fs.promises.rm(p, { recursive: true, force: true });
+        } catch (_) { /* 印が無い・消せない ものはそのままにする */ }
       }
-    })().catch(() => {});
+    })().catch(() => {}));
   }
 
   function ensureDir() {
@@ -161,6 +201,7 @@ function createImageDiskCache(opts = {}) {
         // 同じ場所に前のプロセスのファイルが残っていても索引に無いので使えない。消してから作る
         await fs.promises.rm(dir, { recursive: true, force: true });
         await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+        await fs.promises.writeFile(path.join(dir, MARKER_FILE), `${name}\n${process.pid}\n`, { mode: 0o600 });
         if (sharedBase) sweepStaleSiblings();
         if (!announced) {
           announced = true;
@@ -174,15 +215,18 @@ function createImageDiskCache(opts = {}) {
   }
 
   function invalidatedSince(id, ticket) {
-    if (clearedEpoch > ticket) return true;
+    // 忘れた記録（prunedEpoch）は、どの id のものか分からないので「捨てられた」とみなす（入れない側に倒す）
+    if (clearedEpoch > ticket || prunedEpoch > ticket) return true;
     const rec = invalidated.get(id);
     return !!rec && rec.epoch > ticket;
   }
 
   function pruneInvalidated() {
-    const cutoff = Date.now() - INVALIDATION_KEEP_MS;
+    const cutoff = now() - INVALIDATION_KEEP_MS;
     for (const [id, rec] of invalidated) {
-      if (rec.at < cutoff) invalidated.delete(id);
+      if (rec.at >= cutoff) continue;
+      invalidated.delete(id);
+      if (rec.epoch > prunedEpoch) prunedEpoch = rec.epoch;
     }
   }
 
@@ -236,7 +280,11 @@ function createImageDiskCache(opts = {}) {
    * @param {Buffer} buf
    * @param {{mime?: string, ttlMs?: number, begin?: number}} [o]
    */
-  async function put(id, variant, buf, o = {}) {
+  function put(id, variant, buf, o = {}) {
+    return track(putInner(id, variant, buf, o));
+  }
+
+  async function putInner(id, variant, buf, o) {
     if (!enabled) return false;
     if (!Buffer.isBuffer(buf) || buf.length === 0 || buf.length > maxEntryBytes || buf.length > maxBytes) return false;
     const sid = String(id);
@@ -291,7 +339,7 @@ function createImageDiskCache(opts = {}) {
   function deleteId(id) {
     const sid = String(id);
     epoch += 1;
-    invalidated.set(sid, { epoch, at: Date.now() });
+    invalidated.set(sid, { epoch, at: now() });
     if (invalidated.size > INVALIDATION_PRUNE_AT) pruneInvalidated();
     const set = byId.get(sid);
     if (set) {
@@ -313,4 +361,4 @@ function createImageDiskCache(opts = {}) {
   return { begin, get, put, deleteId, clear, info };
 }
 
-module.exports = { createImageDiskCache, etagOf, etagMatches };
+module.exports = { createImageDiskCache, etagOf, etagMatches, whenIdle };

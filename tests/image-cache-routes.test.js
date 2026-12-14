@@ -108,12 +108,17 @@ jest.mock('../lib/portfolio-poster', () => ({
   isAvailable: () => true,
   looksBlank: (buf, maxBytes) => !!buf && buf.length > 0 && buf.length < (Number(maxBytes) > 0 ? Number(maxBytes) : 9000),
   getCachedPoster: (key) => mockPoster.cached.get(key) || null,
+  forgetPoster: (key) => { mockPoster.cached.delete(key); },
   generatePoster: jest.fn(async () => mockPoster.generated),
   queuePoster: jest.fn(),
 }));
 
 const JPEG_HEAD = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1]);
-const jpeg = (n, fill = 3) => Buffer.concat([JPEG_HEAD, Buffer.alloc(Math.max(0, n - JPEG_HEAD.length), fill)]);
+const JPEG_END = Buffer.from([0xFF, 0xD9]);
+// 先頭と終わりの印がそろった JPEG（中身は埋め草）
+const jpeg = (n, fill = 3) => Buffer.concat([JPEG_HEAD, Buffer.alloc(Math.max(0, n - JPEG_HEAD.length - 2), fill), JPEG_END]);
+// 先頭は正しいが途中で切れた JPEG
+const truncatedJpeg = (n, fill = 3) => Buffer.concat([JPEG_HEAD, Buffer.alloc(Math.max(0, n - JPEG_HEAD.length), fill)]);
 const dataUrl = (mime, buf) => `data:${mime};base64,${buf.toString('base64')}`;
 
 // サムネの取得元（Drive の thumbnailLink の先）。URL は https://thumb.example/<名前>=s<サイズ>
@@ -150,7 +155,8 @@ const del = (p, headers = {}) => realFetch(base + p, { method: 'DELETE', headers
 const bodyOf = async (r) => Buffer.from(await r.arrayBuffer());
 const dbCalls = (name) => mockDb.calls.filter(c => c === name).length;
 // サーバーに置く書き込みは応答を待たせずに行うので、置き終わるのを少し待つ
-const settle = () => new Promise((r) => setTimeout(r, 50));
+const PORTFOLIO_CC = 'private, max-age=3600, stale-while-revalidate=82800';
+const settle = () => require('../utils/image-disk-cache').whenIdle();
 
 const GOOD = jpeg(4000);       // 480px で「黒くない」と判定される大きさ（しきい値 3240 バイト）
 const GOOD_SMALL = jpeg(1500); // 120px で「黒くない」と判定される大きさ（しきい値 1200 バイト）
@@ -236,7 +242,7 @@ describe('GET /portfolio/thumbnail/:fileId（作品サムネ）', () => {
     expect((await bodyOf(r)).equals(BLANK)).toBe(true);
   });
 
-  test('生成済みのポスターがあれば、DB にも Drive にも行かずにそれを返す', async () => {
+  test('生成済みのポスターがあれば、Drive に行かずにそれを返す（行の確認は 30 分に 1 回だけ DB へ）。ETag で 304', async () => {
     const f = addCreativeFile();
     const posterPath = path.join(CACHE_ROOT, 'poster.jpg');
     fs.writeFileSync(posterPath, jpeg(700, 8));
@@ -244,9 +250,27 @@ describe('GET /portfolio/thumbnail/:fileId（作品サムネ）', () => {
     const r = await get(`/portfolio/thumbnail/${f.id}`);
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toBe('image/jpeg');
+    expect(r.headers.get('cache-control')).toBe(PORTFOLIO_CC);
     expect((await bodyOf(r)).equals(jpeg(700, 8))).toBe(true);
-    expect(dbCalls('select:creative_files')).toBe(0);
+    expect(dbCalls('select:creative_files')).toBe(1);
+    expect(mockDrive.metaGets).toHaveLength(0);
     expect(mockThumbs.calls).toHaveLength(0);
+    const etag = r.headers.get('etag');
+    expect(etag).toBeTruthy();
+    const again = await get(`/portfolio/thumbnail/${f.id}`, { 'if-none-match': etag });
+    expect(again.status).toBe(304);
+    expect(dbCalls('select:creative_files')).toBe(1);
+  });
+
+  test('行が消えた作品のポスターは返さない（DB が「無い」と答えたら捨てる）', async () => {
+    const f = addCreativeFile();
+    const posterPath = path.join(CACHE_ROOT, 'poster-gone.jpg');
+    fs.writeFileSync(posterPath, jpeg(700, 8));
+    mockPoster.cached.set(f.id, posterPath);
+    mockDb.tables.creative_files = mockDb.tables.creative_files.filter((r) => r.id !== f.id);
+    const r = await get(`/portfolio/thumbnail/${f.id}`);
+    expect(r.status).toBe(404);
+    expect(mockPoster.cached.has(f.id)).toBe(false);
   });
 
   test('動画でサムネが黒いとき、ポスターが作れたらそれを返す', async () => {
@@ -259,11 +283,11 @@ describe('GET /portfolio/thumbnail/:fileId（作品サムネ）', () => {
     expect((await bodyOf(r)).equals(jpeg(900, 6))).toBe(true);
   });
 
-  test('2 回目からはサーバーに置いた画像を返す（DB・Drive・取得元に行かない）。ブラウザには 1 日持たせる', async () => {
+  test('2 回目からはサーバーに置いた画像を返す（DB・Drive・取得元に行かない）。ブラウザは 1 時間＋裏で確かめ直し', async () => {
     const f = addCreativeFile();
     const first = await get(`/portfolio/thumbnail/${f.id}`);
     expect(first.status).toBe(200);
-    expect(first.headers.get('cache-control')).toBe('private, max-age=86400');
+    expect(first.headers.get('cache-control')).toBe(PORTFOLIO_CC);
     const etag = first.headers.get('etag');
     expect(etag).toMatch(/^"[A-Za-z0-9_-]+"$/);
     expect(dbCalls('select:creative_files')).toBe(1);
@@ -273,20 +297,93 @@ describe('GET /portfolio/thumbnail/:fileId（作品サムネ）', () => {
     const second = await get(`/portfolio/thumbnail/${f.id}`, { 'x-test-user': 'u2' });
     expect(second.status).toBe(200);
     expect(second.headers.get('content-type')).toBe('image/jpeg');
-    expect(second.headers.get('cache-control')).toBe('private, max-age=86400');
+    expect(second.headers.get('cache-control')).toBe(PORTFOLIO_CC);
     expect(second.headers.get('etag')).toBe(etag);
     expect((await bodyOf(second)).equals(GOOD)).toBe(true);
     expect(dbCalls('select:creative_files')).toBe(1);
     expect(mockDrive.metaGets).toHaveLength(1);
     expect(mockThumbs.calls).toHaveLength(1);
 
-    // 画面の取り直し（?r=1）でも同じ画像を返す。ブラウザが同じものを持っていれば 304
-    const retry = await get(`/portfolio/thumbnail/${f.id}?r=1`);
-    expect(retry.status).toBe(200);
-    expect(mockThumbs.calls).toHaveLength(1);
     const notModified = await get(`/portfolio/thumbnail/${f.id}`, { 'if-none-match': etag });
     expect(notModified.status).toBe(304);
     expect((await bodyOf(notModified)).length).toBe(0);
+  });
+
+  test('画面の取り直し（?r=1）では、置いてある画像を使わずに取得元へ行き直して入れ替える', async () => {
+    const f = addCreativeFile();
+    await get(`/portfolio/thumbnail/${f.id}`);
+    await settle();
+    expect(mockThumbs.calls).toHaveLength(1);
+    const retry = await get(`/portfolio/thumbnail/${f.id}?r=1`);
+    expect(retry.status).toBe(200);
+    expect(mockThumbs.calls).toHaveLength(2);
+    await settle();
+    // そのあとの普通の要求は、置き直した画像を返す
+    await get(`/portfolio/thumbnail/${f.id}`);
+    expect(mockThumbs.calls).toHaveLength(2);
+  });
+
+  test('取り直しが、並んで走っていた前からの取得（古い画像）に上書きされない', async () => {
+    const f = addCreativeFile({ thumb: jpeg(4000, 1) });
+    // 前からの取得 A を、画像を受け取る直前で止める
+    let releaseA;
+    const gateA = new Promise((r) => { releaseA = r; });
+    const prevFetch = global.fetch;
+    let first = true;
+    global.fetch = async (url, opts) => {
+      if (first && String(url).startsWith('https://thumb.example/')) {
+        first = false;
+        const res = await prevFetch(url, opts);
+        const body = Buffer.from(await res.arrayBuffer());
+        await gateA;
+        return new Response(body, { status: 200 });
+      }
+      return prevFetch(url, opts);
+    };
+    try {
+      const pendingA = get(`/portfolio/thumbnail/${f.id}`);
+      await new Promise((r) => setTimeout(r, 20));
+      mockThumbs.bodies.set(f.id, jpeg(4000, 2));     // Drive 側のサムネが新しくなった
+      const b = await get(`/portfolio/thumbnail/${f.id}?r=1`);
+      expect((await bodyOf(b)).equals(jpeg(4000, 2))).toBe(true);
+      await settle();
+      releaseA();
+      await pendingA;
+      await settle();
+    } finally {
+      global.fetch = prevFetch;
+    }
+    const after = await get(`/portfolio/thumbnail/${f.id}`);
+    expect((await bodyOf(after)).equals(jpeg(4000, 2))).toBe(true);
+  });
+
+  test('先頭は正しいが途中で切れた画像は返すが、サーバーには置かない', async () => {
+    const f = addCreativeFile({ thumb: truncatedJpeg(20000) });
+    const r = await get(`/portfolio/thumbnail/${f.id}`);
+    expect(r.status).toBe(200);
+    await settle();
+    await get(`/portfolio/thumbnail/${f.id}`);
+    expect(mockThumbs.calls).toHaveLength(2);
+  });
+
+  test('行が 30 分以内に確かめられていれば DB にも行かない。確かめてから 30 分を過ぎたら DB に確かめ直す', async () => {
+    const realNow = Date.now;
+    try {
+      const f = addCreativeFile();
+      await get(`/portfolio/thumbnail/${f.id}`);
+      await settle();
+      expect(dbCalls('select:creative_files')).toBe(1);
+      await get(`/portfolio/thumbnail/${f.id}`);
+      expect(dbCalls('select:creative_files')).toBe(1);
+      const base = realNow();
+      Date.now = () => base + 31 * 60 * 1000;
+      const r = await get(`/portfolio/thumbnail/${f.id}`);
+      expect(r.status).toBe(200);
+      expect(dbCalls('select:creative_files')).toBe(2);
+      expect(mockThumbs.calls).toHaveLength(1);          // 画像は置いてあるものを使う
+    } finally {
+      Date.now = realNow;
+    }
   });
 
   test('サイズが違えば別々に置く', async () => {
@@ -330,7 +427,7 @@ describe('GET /portfolio/thumbnail/:fileId（作品サムネ）', () => {
     mockPoster.cached.set(f.id, posterPath);
     const r = await get(`/portfolio/thumbnail/${f.id}`);
     expect((await bodyOf(r)).equals(jpeg(800, 7))).toBe(true);
-    expect(r.headers.get('cache-control')).toBe('private, max-age=86400');
+    expect(r.headers.get('cache-control')).toBe(PORTFOLIO_CC);
   });
 
   test('アップロードを取り消したファイルのサムネは、サーバーからも捨てる', async () => {

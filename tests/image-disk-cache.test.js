@@ -3,7 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createImageDiskCache, etagOf, etagMatches } = require('../utils/image-disk-cache');
+const { createImageDiskCache, etagOf, etagMatches, whenIdle } = require('../utils/image-disk-cache');
 
 const quiet = { warn: jest.fn(), log: jest.fn() };
 let root;
@@ -22,9 +22,11 @@ afterEach(() => {
 
 const make = (o = {}) => createImageDiskCache({ name: 't', dir: path.join(root, 'c'), logger: quiet, ...o });
 const bytes = (n, fill = 7) => Buffer.alloc(n, fill);
-const filesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+// 置き場所の印（.haruka-img-cache）は数えない
+const filesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f !== '.haruka-img-cache') : []);
 // 捨てたファイルの unlink は待たずに投げているので、少し待ってから数える
-const settle = () => new Promise((r) => setTimeout(r, 30));
+// 進行中の書き込み・削除・掃除が終わるまで待つ（固定時間は待たない）
+const settle = () => whenIdle();
 
 describe('置く・返す', () => {
   test('置いた画像を、同じ id・variant で返す（mime と ETag つき）', async () => {
@@ -232,12 +234,14 @@ describe('設定', () => {
     expect(await c.get('f1', 1)).toBeNull();
   });
 
-  test('置き場所を指定しなければ IMAGE_DISK_CACHE_DIR の下に「名前-プロセス番号」で作る', async () => {
+  test('置き場所を指定しなければ IMAGE_DISK_CACHE_DIR/haruka-img-cache の下に「名前-プロセス番号」で作る', async () => {
     process.env.IMAGE_DISK_CACHE_DIR = path.join(root, 'base');
     const c = createImageDiskCache({ name: 'thumbs', logger: quiet });
     await c.put('f1', 1, bytes(10));
-    expect(fs.readdirSync(path.join(root, 'base'))).toEqual([`thumbs-${process.pid}`]);
-    expect(c.info().dir).toBe(path.join(root, 'base', `thumbs-${process.pid}`));
+    expect(fs.readdirSync(path.join(root, 'base'))).toEqual(['haruka-img-cache']);
+    expect(fs.readdirSync(path.join(root, 'base', 'haruka-img-cache'))).toEqual([`thumbs-${process.pid}`]);
+    expect(fs.existsSync(path.join(root, 'base', 'haruka-img-cache', `thumbs-${process.pid}`, '.haruka-img-cache'))).toBe(true);
+    expect(c.info().dir).toBe(path.join(root, 'base', 'haruka-img-cache', `thumbs-${process.pid}`));
   });
 
   test('同じ場所に残っていた前のプロセスのファイルは、最初に消す', async () => {
@@ -250,21 +254,29 @@ describe('設定', () => {
     expect(filesIn(dir)[0]).not.toBe('leftover.img');
   });
 
-  test('48 時間より古い、別のプロセスのディレクトリを片付ける（新しいものは残す）', async () => {
-    const base = path.join(root, 'base');
-    process.env.IMAGE_DISK_CACHE_DIR = base;
+  test('48 時間より古い、別のプロセスのディレクトリを片付ける（新しいもの・関係のないものは残す）', async () => {
+    process.env.IMAGE_DISK_CACHE_DIR = path.join(root, 'base');
+    const base = path.join(root, 'base', 'haruka-img-cache');
     const stale = path.join(base, 'thumbs-99991');
     const fresh = path.join(base, 'thumbs-99992');
-    fs.mkdirSync(stale, { recursive: true });
-    fs.mkdirSync(fresh, { recursive: true });
+    const unrelated = path.join(base, 'something-else');          // 「名前-プロセス番号」の形ではない
+    const outside = path.join(root, 'base', 'other-12345');       // 専用ディレクトリの外
+    const noMarker = path.join(base, 'thumbs-99993');             // 形は合うが、このキャッシュの印が無い
+    const alive = path.join(base, `thumbs-${process.ppid}`);      // まだ動いているプロセスのもの
+    for (const d of [stale, fresh, unrelated, outside, noMarker, alive]) fs.mkdirSync(d, { recursive: true });
+    for (const d of [stale, fresh, alive]) fs.writeFileSync(path.join(d, '.haruka-img-cache'), 'thumbs\n');
     fs.writeFileSync(path.join(stale, 'a.img'), 'x');
     const old = new Date(Date.now() - 72 * 60 * 60 * 1000);
-    fs.utimesSync(stale, old, old);
+    for (const d of [stale, unrelated, outside, noMarker, alive]) fs.utimesSync(d, old, old);
     const c = createImageDiskCache({ name: 'thumbs', logger: quiet });
     await c.put('f1', 1, bytes(10));
-    await settle();
+    await whenIdle();
     expect(fs.existsSync(stale)).toBe(false);
     expect(fs.existsSync(fresh)).toBe(true);
+    expect(fs.existsSync(unrelated)).toBe(true);
+    expect(fs.existsSync(outside)).toBe(true);
+    expect(fs.existsSync(noMarker)).toBe(true);
+    expect(fs.existsSync(alive)).toBe(true);
   });
 });
 

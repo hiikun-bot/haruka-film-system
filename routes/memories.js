@@ -265,11 +265,16 @@ async function ensureUploaderFolder(drive, albumId, userId) {
 
 // ----- 一覧（30秒キャッシュ。アップロード・削除で破棄） -----
 const _itemsCache = new Map(); // albumId -> { at, payload, fileFolder: Map<fileId, folderId>, thumbs: Map<fileId, link> }
+// アルバムごとの通し番号。invalidateAlbum（アップロード・削除）のたびに進める。
+// Drive から一覧を読んでいる間に進んでいたら、その一覧はもう古いので覚えない
+// （消したファイルが、並んで走っていた読み込みの結果で一覧やサムネの記憶に戻るのを防ぐ）
+const _albumGen = new Map(); // albumId -> number
 const ITEM_FIELDS = 'nextPageToken, files(id, name, mimeType, size, createdTime, parents, thumbnailLink, appProperties, imageMediaMetadata(time), videoMediaMetadata(durationMillis))';
 
 async function loadAlbumItems(drive, albumId) {
   const hit = _itemsCache.get(albumId);
   if (hit && Date.now() - hit.at < ITEMS_CACHE_MS) return hit;
+  const gen = _albumGen.get(albumId) || 0;
   const folders = await loadUploaderFolders(drive, albumId);
   const parentIds = [albumId, ...folders.keys()];
   const raw = [];
@@ -300,10 +305,14 @@ async function loadAlbumItems(drive, albumId) {
     fileIds: new Set(items.map((it) => it.id)),
     thumbs,
   };
-  _itemsCache.set(albumId, entry);
+  // 読んでいる間にアップロード・削除があった一覧は、この要求に返すだけにして覚えない
+  if ((_albumGen.get(albumId) || 0) === gen) _itemsCache.set(albumId, entry);
   return entry;
 }
-function invalidateAlbum(albumId) { _itemsCache.delete(albumId); }
+function invalidateAlbum(albumId) {
+  _albumGen.set(albumId, (_albumGen.get(albumId) || 0) + 1);
+  _itemsCache.delete(albumId);
+}
 
 // どのアルバムのファイルかを引く（サムネ・削除で「思い出アルバムの中のファイルか」を確かめる）
 // fresh: true は一覧キャッシュを使わず Drive の今の親を辿る（削除用。Drive 側でアルバム外へ移されたファイルを消させない）
@@ -506,12 +515,35 @@ router.post('/albums/:albumId/upload-complete', async (req, res) => {
 // GET /items/:fileId/thumb?s=480 — サムネを代理配信（Drive の thumbnailLink は短命なので隠す）
 //
 // 速くするための記憶は 2 段:
-//   1) サムネの画像そのものをサーバーに置く（utils/image-disk-cache.js。キーは Drive のファイル ID × サイズ）。
-//      置くのは「アルバムの中のファイル」と確かめたうえで取った画像だけ。当たれば Drive へ行かない。
-//   2) サムネの URL（_thumbLinks。30 分）。一覧（GET /albums/:id/items）を取ったときの thumbnailLink も使う。
-//      一覧に載っていた＝アルバムの中のファイルなので、親をたどり直す Drive への問い合わせ（3〜4 往復）を省ける。
-// ゴミ箱へ送ったファイルは、どちらの記憶もその場で捨てる（forgetThumb）。
+//   1) 「アルバムの中にあって、ゴミ箱でもないファイル」と確かめた記録（_thumbLinks。サムネの URL つき・30 分）。
+//      一覧（GET /albums/:id/items）を取ったときの thumbnailLink も使う（一覧に載っていた＝アルバムの中のファイル。
+//      親をたどり直す Drive への問い合わせ 3〜4 往復を省ける）。30 分は「確かめた時刻」から数える
+//      （一覧由来なら一覧を取った時刻。画像を取った時刻からは数え直さない）。
+//   2) サムネの画像そのもの（_thumbBytes。utils/image-disk-cache.js。キーは Drive のファイル ID × サイズ・6 時間）。
+//      返すのは 1) の記録が生きているファイルの分だけ。記録が切れていたら Drive に確かめ直してから返す
+//      （Drive の側でアルバムの外へ移した・ゴミ箱へ入れたファイルのサムネを、確かめないまま配り続けない）。
+// ゴミ箱へ送ったファイルは、どちらの記憶もその場で捨てる（forgetThumb）。さらに 1 時間は控えておき（_trashedAt）、
+// その間は記憶を使わず毎回 Drive に確かめる。ゴミ箱送りと並んで走っていたサムネの取得が、
+// 消したあとで記憶を書き戻しても、消したファイルのサムネを配らないため。
 const _thumbLinks = new Map(); // fileId -> { url, at }
+const TRASHED_KEEP_MS = 60 * 60 * 1000;
+const _trashedAt = new Map(); // fileId -> ゴミ箱へ送った時刻
+function markTrashed(fileId) {
+  const now = Date.now();
+  for (const [id, at] of _trashedAt) {
+    if (now - at > TRASHED_KEEP_MS) _trashedAt.delete(id);
+  }
+  _trashedAt.set(fileId, now);
+}
+function wasTrashedRecently(fileId) {
+  const at = _trashedAt.get(fileId);
+  if (at == null) return false;
+  if (Date.now() - at > TRASHED_KEEP_MS) {
+    _trashedAt.delete(fileId);
+    return false;
+  }
+  return true;
+}
 const _thumbBytes = createImageDiskCache({
   name: 'memories-thumb',
   maxBytes: 48 * 1024 * 1024,
@@ -524,8 +556,10 @@ function forgetThumb(fileId) {
   _thumbBytes.deleteId(fileId);
 }
 
-// 覚えているサムネの URL（30 分以内のもの）。無ければ、30 分以内に取った一覧に載っていた URL を使う
+// 「アルバムの中のファイル」と 30 分以内に確かめた記録（サムネの URL つき）。無ければ null。
+// 個別に確かめた記録が無ければ、30 分以内に取った一覧に載っていたものを使う
 function rememberedThumbLink(fileId) {
+  if (wasTrashedRecently(fileId)) return null;
   const now = Date.now();
   const link = _thumbLinks.get(fileId);
   if (link && now - link.at <= THUMB_LINK_CACHE_MS) return link;
@@ -548,7 +582,8 @@ async function lookupThumbLink(drive, fileId) {
   // ゴミ箱へ送られたファイルのサムネは配らない
   if (meta.trashed || !meta.thumbnailLink) return null;
   const link = { url: meta.thumbnailLink.replace(/=s\d+$/, ''), at: Date.now() };
-  _thumbLinks.set(fileId, link);
+  // Drive に聞いている間にゴミ箱へ送られたファイルの URL は覚えない
+  if (!wasTrashedRecently(fileId)) _thumbLinks.set(fileId, link);
   return link;
 }
 
@@ -570,24 +605,32 @@ router.get('/items/:fileId/thumb', async (req, res) => {
   try {
     const fileId = req.params.fileId;
     const size = Math.min(Math.max(parseInt(req.query.s, 10) || 480, 120), 2000);
-
-    const stored = await _thumbBytes.get(fileId, size);
-    if (stored) return sendThumb(req, res, stored.buf, stored.mime, stored.etag);
-    // これから取りに行く。この間にゴミ箱へ送られたら（forgetThumb）置かないための控え
+    // これから取りに行く画像を置いてよいかの控え。この間にゴミ箱へ送られたら（forgetThumb）置かない
     const storeTicket = _thumbBytes.begin(fileId);
 
+    // 1) アルバムの中のファイルだと確かめる（30 分以内の記録があれば、Drive には聞かない）
     const drive = getDrive();
     let link = rememberedThumbLink(fileId);
     const fromMemory = !!link;
     if (!link) link = await lookupThumbLink(drive, fileId);
-    if (!link) return res.status(404).end();
+    if (!link) {
+      forgetThumb(fileId); // アルバムの外・ゴミ箱の中 と分かったファイルの画像は、置いてあっても捨てる
+      return res.status(404).end();
+    }
+
+    // 2) 置いてある画像があれば、取得元へ行かずに返す（ゴミ箱へ送った直後のファイルには使わない）
+    const stored = wasTrashedRecently(fileId) ? null : await _thumbBytes.get(fileId, size);
+    if (stored) return sendThumb(req, res, stored.buf, stored.mime, stored.etag);
 
     let buf = await fetchThumbBytes(link, size);
     if (!buf && fromMemory) {
       // 覚えていた URL が失効していた。Drive に聞き直して 1 回だけやり直す（以前は 404 で画像が欠けていた）
       _thumbLinks.delete(fileId);
       link = await lookupThumbLink(drive, fileId);
-      if (!link) return res.status(404).end();
+      if (!link) {
+        forgetThumb(fileId);
+        return res.status(404).end();
+      }
       buf = await fetchThumbBytes(link, size);
     }
     if (!buf) {
@@ -600,8 +643,13 @@ router.get('/items/:fileId/thumb', async (req, res) => {
       _thumbLinks.delete(fileId);
       return res.status(404).end();
     }
-    // 次からは Drive へ行かずに返せるよう、サーバーに置いておく（置けなくても配信は続ける）
-    _thumbBytes.put(fileId, size, buf, { mime, begin: storeTicket }).catch(() => {});
+    // 次からは取得元へ行かずに返せるよう、サーバーに置いておく（置けなくても配信は続ける）。
+    // 最後まで揃っていない画像・ゴミ箱へ送った直後のファイルの画像は置かない
+    if (!SAFE_IMAGE.looksCompleteImage(buf, mime)) {
+      SAFE_IMAGE.noteIncompleteImage('memories/thumb', buf);
+    } else if (!wasTrashedRecently(fileId)) {
+      _thumbBytes.put(fileId, size, buf, { mime, begin: storeTicket }).catch(() => {});
+    }
     sendThumb(req, res, buf, mime, etagOf(buf));
   } catch (e) {
     console.warn('[memories][thumb]', e.message);
@@ -621,6 +669,9 @@ router.post('/items/:fileId/trash', async (req, res) => {
     if (!isOwner && !(await isAdmin(req))) {
       return res.status(403).json({ error: '削除できるのは投稿した本人か管理者だけです' });
     }
+    // 先に控えてから送る（送っている間に並んで走るサムネの取得が、URL や画像を覚え直さないように）。
+    // 送るのに失敗しても控えは戻さない（そのファイルのサムネが 1 時間、毎回 Drive に確かめてから返るだけ）
+    markTrashed(fileId);
     await drive.files.update({ fileId, supportsAllDrives: true, requestBody: { trashed: true } });
     invalidateAlbum(albumId);
     forgetThumb(fileId); // 消したファイルのサムネ（URL・画像）をサーバーに残さない

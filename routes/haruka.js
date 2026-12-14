@@ -28065,6 +28065,8 @@ async function fetchPortfolioFilesByCreative(creativeIds) {
       if (!filesByCreative.has(f.creative_id)) filesByCreative.set(f.creative_id, []);
       filesByCreative.get(f.creative_id).push(f);
     }
+    // 一覧に載せる＝行がまだある、と確かめたことになる（このあとのサムネの配信が、DB に行かずに済む）
+    _notePortfolioFileRowsSeen((files || []).map(f => f.id));
   }
   return filesByCreative;
 }
@@ -29699,10 +29701,15 @@ function _rememberThumbLink(fileRowId, url) {
 
 // 作品サムネの画像そのものを、サーバーに置いておく（utils/image-disk-cache.js。一時ディレクトリ・デプロイで消える）。
 //   以前は表示のたびに「DB を 1 往復 → Drive のメタ → 画像の取得」をやり直していた（1 枚 1 秒強）。
-//   置いてあれば DB にも Drive にも行かずに返す。キーは creative_files.id × サイズ（?r= などは見ない）。
-//   - 黒いサムネ（ポスターの作り直し待ち）は置かない
+//   置いてあれば Drive にも取得元にも行かずに返す。キーは creative_files.id × サイズ。
+//   - 返すのは「行（creative_files）がまだある」と 30 分以内に確かめたファイルの分だけ（_portfolioFileRowSeen）。
+//     確かめる場所は、サムネの配信（DB を 1 往復）と、作品一覧・ショーケース（fetchPortfolioFilesByCreative。
+//     一覧に載せた＝行がある）。一覧から開いたサムネは DB にも行かずに返る
 //   - ファイルの行を消す経路（アップロード取り消し・版の入れ替え・クリエイティブ削除）では
-//     invalidatePortfolioThumbs で捨てる。それ以外で行が消えた分は 6 時間で消える
+//     invalidatePortfolioThumbs でその場で捨てる。それ以外で行が消えた分（案件ごとの削除など）も、
+//     30 分たてば確かめ直すので返さなくなる
+//   - 黒いサムネ（ポスターの作り直し待ち）・最後まで揃っていない画像は置かない
+//   - 画面の取り直し（?r=）のときは、置いてある画像を使わずに取り直して入れ替える
 const { createImageDiskCache: _createImageDiskCache, etagOf: _imageEtagOf, etagMatches: _imageEtagMatches } = require('../utils/image-disk-cache');
 const _portfolioThumbBytes = _createImageDiskCache({
   name: 'portfolio-thumb',
@@ -29710,8 +29717,30 @@ const _portfolioThumbBytes = _createImageDiskCache({
   maxEntryBytes: 600 * 1024,
   ttlMs: 6 * 60 * 60 * 1000,
 });
-// 黒くないサムネ・ポスターは同じ URL で中身が変わらないので、ブラウザにも 1 日持たせる（以前は 1 時間）
-const PORTFOLIO_THUMB_CACHE_CONTROL = 'private, max-age=86400';
+// ブラウザには 1 時間そのまま使わせ（以前と同じ）、そのあと 1 日までは「手元の画像を先に出して、裏で確かめ直す」
+// （stale-while-revalidate。対応していないブラウザは 1 時間で確かめ直すだけ）。確かめ直しは ETag で本文なし（304）。
+// 1 時間で確かめ直すのは、同じ URL の中身が Drive のサムネ → ポスターへ変わることがあるため
+const PORTFOLIO_THUMB_CACHE_CONTROL = 'private, max-age=3600, stale-while-revalidate=82800';
+
+// 行（creative_files）がまだあると確かめた時刻。新しく確かめたものが後ろに来る
+const _portfolioFileRowSeen = new Map(); // creative_files.id -> 確かめた時刻(ms)
+const _PORTFOLIO_FILE_ROW_SEEN_MS = 30 * 60 * 1000;
+const _PORTFOLIO_FILE_ROW_SEEN_MAX = 20000;
+function _notePortfolioFileRowsSeen(fileRowIds) {
+  const now = Date.now();
+  for (const id of [].concat(fileRowIds || [])) {
+    if (!id) continue;
+    _portfolioFileRowSeen.delete(id);
+    _portfolioFileRowSeen.set(id, now);
+  }
+  while (_portfolioFileRowSeen.size > _PORTFOLIO_FILE_ROW_SEEN_MAX) {
+    _portfolioFileRowSeen.delete(_portfolioFileRowSeen.keys().next().value);
+  }
+}
+function _portfolioFileRowSeenRecently(fileRowId) {
+  const at = _portfolioFileRowSeen.get(fileRowId);
+  return at != null && Date.now() - at <= _PORTFOLIO_FILE_ROW_SEEN_MS;
+}
 
 /** creative_files.id（1 つ or 配列）のサムネをサーバーから捨てる。ファイルの行を消したら呼ぶ */
 function invalidatePortfolioThumbs(fileRowIds) {
@@ -29719,6 +29748,8 @@ function invalidatePortfolioThumbs(fileRowIds) {
     if (!id) continue;
     _portfolioThumbBytes.deleteId(id);
     _portfolioThumbLinks.delete(id);
+    _portfolioFileRowSeen.delete(id);
+    require('../lib/portfolio-poster').forgetPoster(id);
   }
 }
 
@@ -29728,6 +29759,21 @@ function sendPortfolioThumb(req, res, buf, etag) {
   res.setHeader('ETag', etag);
   if (_imageEtagMatches(req, etag)) return res.status(304).end();
   return res.end(buf);
+}
+
+// ポスター（ffmpeg で作った代表フレーム。lib/portfolio-poster.js）を返す。作り直すまで中身は変わらないので、
+// 大きさと更新時刻を ETag にして、ブラウザの確かめ直しには本文なし（304）で答える
+async function sendPortfolioPoster(req, res, posterPath) {
+  const fsMod = require('fs');
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('Cache-Control', PORTFOLIO_THUMB_CACHE_CONTROL);
+  try {
+    const st = await fsMod.promises.stat(posterPath);
+    const etag = `"p${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
+    res.setHeader('ETag', etag);
+    if (_imageEtagMatches(req, etag)) return res.status(304).end();
+  } catch (_) { /* 大きさが読めないときは ETag なしで、そのまま配信を試みる（以前と同じ） */ }
+  return fsMod.createReadStream(posterPath).pipe(res);
 }
 
 // Drive から 1 ファイル分のメタ（実寸 + サムネURL）を取る。取れなければ null 埋め。
@@ -30149,33 +30195,51 @@ router.get('/creatives-download-zip', requireAuth, async (req, res) => {
 router.get('/portfolio/thumbnail/:fileId', requireAuth, async (req, res) => {
   if (!process.env.GOOGLE_SERVICE_ACCOUNT_KEY) return res.status(503).end();
   const poster = require('../lib/portfolio-poster');
-  const sendPoster = (p) => {
-    res.setHeader('Content-Type', 'image/jpeg');
-    res.setHeader('Cache-Control', PORTFOLIO_THUMB_CACHE_CONTROL);
-    require('fs').createReadStream(p).pipe(res);
-  };
+  const sendPoster = (p) => sendPortfolioPoster(req, res, p);
   try {
     const fileRowId = req.params.fileId;
-
-    // 1. 生成済みポスターがあれば最優先（Drive へ行かずに済む）
-    const cachedPoster = poster.getCachedPoster(fileRowId);
-    if (cachedPoster) return sendPoster(cachedPoster);
 
     // 一覧のカードは実表示 200〜260px なので既定 480px（Retina 想定で約2倍）。
     // ライトボックス等でもっと大きく要るときだけ ?s= で上げる。
     const size = Math.min(Math.max(parseInt(req.query.s, 10) || 480, 120), 1600);
+    // 画面が「読めなかったので取り直す」と言ってきたとき（pfOnThumbError が付ける ?r=1, 2）は、
+    // 置いてある画像・覚えている URL を使わずに取り直す（置いた画像が壊れていても、ここで入れ替わる）
+    const refetch = /^\d{1,2}$/.test(String(req.query.r ?? ''));
 
-    // 1.5 サーバーに置いてあるサムネ（黒くないもの）があれば、DB にも Drive にも行かずに返す
-    const stored = await _portfolioThumbBytes.get(fileRowId, size);
-    if (stored) return sendPortfolioThumb(req, res, stored.buf, stored.etag);
+    // 1. サーバーにあるもの（生成済みポスター → 置いてあるサムネ）を返す。
+    //    返すのは、行がまだあると 30 分以内に確かめたファイルの分だけ（消した作品の画像を配り続けない）
+    const sendKept = async () => {
+      const cachedPoster = poster.getCachedPoster(fileRowId);
+      if (cachedPoster) { await sendPoster(cachedPoster); return true; }
+      if (refetch) return false;
+      const stored = await _portfolioThumbBytes.get(fileRowId, size);
+      if (stored) { sendPortfolioThumb(req, res, stored.buf, stored.etag); return true; }
+      return false;
+    };
+    const rowSeen = _portfolioFileRowSeenRecently(fileRowId);
+    if (rowSeen && await sendKept()) return;
+    if (refetch) {
+      // 取り直し: 置いてある画像と覚えている URL を捨ててから取りに行く。
+      // 捨てると、並んで走っている前からの取得（古い画像）は置けなくなるので、新しい画像が古い画像で上書きされない
+      _portfolioThumbBytes.deleteId(fileRowId);
+      _portfolioThumbLinks.delete(fileRowId);
+    }
     // これから取りに行く。この間に行が消されたら（invalidatePortfolioThumbs）置かないための控え
     const storeTicket = _portfolioThumbBytes.begin(fileRowId);
 
-    const { data: row } = await supabase
+    const { data: row, error: rowErr } = await supabase
       .from('creative_files')
       .select('id, drive_file_id, mime_type, faststart_drive_file_id, faststart_status')
       .eq('id', fileRowId).maybeSingle();
-    if (!row?.drive_file_id) return res.status(404).end();
+    if (!row) {
+      // 行が無い（消された）と分かったら、置いてある画像も捨てる。DB に聞けなかっただけのときは捨てない
+      if (!rowErr) invalidatePortfolioThumbs(fileRowId);
+      return res.status(404).end();
+    }
+    if (!row.drive_file_id) return res.status(404).end();
+    _notePortfolioFileRowsSeen(fileRowId);
+    // 行はまだある。ポスター・置いてある画像があれば、Drive にも取得元にも行かずに返す
+    if (!rowSeen && await sendKept()) return;
 
     // 2. Drive のサムネURL（短命なのでキャッシュしつつ失効したら取り直す）
     let cached = _portfolioThumbLinks.get(fileRowId);
@@ -30209,7 +30273,7 @@ router.get('/portfolio/thumbnail/:fileId', requireAuth, async (req, res) => {
         ? row.faststart_drive_file_id : row.drive_file_id;
       const drive = await getDriveService();
       const generated = await poster.generatePoster({ drive, driveFileId: srcId, cacheKey: fileRowId });
-      if (generated) return sendPoster(generated);
+      if (generated) return await sendPoster(generated);
       // 生成枠が埋まっていて作れなかった場合。Drive サムネも無い（buf が null）と
       // ここで 404 になり、カードのサムネが永久に欠けたままになるので、
       // 背景で作らせておいてフロントの再取得（pfOnThumbError）で拾わせる。
@@ -30223,14 +30287,20 @@ router.get('/portfolio/thumbnail/:fileId', requireAuth, async (req, res) => {
       res.setHeader('Cache-Control', 'private, max-age=60');
       return res.end(buf);
     }
-    if (!SAFE_IMAGE.sniffImageMime(buf)) {
+    const thumbMime = SAFE_IMAGE.sniffImageMime(buf);
+    if (!thumbMime) {
       // 画像として読めないものが返ってきたときは、置かない・長く持たせない（従来どおり 1 時間）
       res.setHeader('Content-Type', 'image/jpeg');
       res.setHeader('Cache-Control', 'private, max-age=3600');
       return res.end(buf);
     }
-    // 次からは DB にも Drive にも行かずに返せるよう、サーバーに置いておく（置けなくても配信は続ける）
-    _portfolioThumbBytes.put(fileRowId, size, buf, { mime: 'image/jpeg', begin: storeTicket }).catch(() => {});
+    // 次からは Drive にも取得元にも行かずに返せるよう、サーバーに置いておく（置けなくても配信は続ける）。
+    // 最後まで揃っていない画像は置かない（取り直しのときは、置いてあった分をこれで入れ替える）
+    if (SAFE_IMAGE.looksCompleteImage(buf, thumbMime)) {
+      _portfolioThumbBytes.put(fileRowId, size, buf, { mime: 'image/jpeg', begin: storeTicket }).catch(() => {});
+    } else {
+      SAFE_IMAGE.noteIncompleteImage('portfolio/thumbnail', buf);
+    }
     sendPortfolioThumb(req, res, buf, _imageEtagOf(buf));
   } catch (e) {
     console.warn('[portfolio/thumbnail] failed:', e.message);
