@@ -206,6 +206,25 @@ describe('GET /creatives/:id — 応答の全体（管理者で見たとき）',
       expect(JSON.stringify(cold.body)).toBe(JSON.stringify(warm.body));
     }
   });
+
+  // キャッシュの切れ方（全部・本人のロールだけ・権限表だけ）がどうであっても、見る人ごとの内容は変わらない
+  const COLD_KINDS = [
+    ['全部が空', () => clearServerCaches()],
+    ['本人のロールだけ切れている', () => require('../utils/roles').invalidateUserRolesCache()],
+    ['権限表だけ切れている', () => require('../utils/roles').invalidatePermissionsCache()],
+  ];
+  const COLD_VIEWERS = ['u-admin', 'u-sec', 'u-prod', 'u-pd', 'u-dir', 'u-team-dir', 'u-ed', 'u-des', 'u-legacy'];
+  test.each(COLD_KINDS)('キャッシュが切れていても同じ内容を返す（%s・9 人それぞれ）', async (_label, makeCold) => {
+    for (const viewer of COLD_VIEWERS) {
+      for (const id of ['c-video', 'c-team-fallback', 'c-lp', 'c-noproject']) {
+        const warm = await measure(`/creatives/${id}`, viewer);
+        makeCold();
+        const cold = await measure(`/creatives/${id}`, viewer, { cold: true });
+        expect(cold.status).toBe(200);
+        expect(JSON.stringify(cold.body)).toBe(JSON.stringify(warm.body));
+      }
+    }
+  });
 });
 
 describe('GET /creatives/:id — 見る人ごとの出し分け（perm）', () => {
@@ -399,6 +418,30 @@ describe('GET /creatives/:id — 途中で返すとき（404 / 500）に、拾�
     expect(r.status).toBe(200);
     await settle();
     goldenResponses.check(`一部失敗/ロール・権限（担当の編集者）/${label}`, r.body.perm === undefined ? '(perm なし)' : r.body.perm);
+  });
+
+  // キャッシュが空のとき（再起動直後・しばらく操作していなかったあと）に、perm 用のチーム（リーダー判定）が読めない場合。
+  //   - 全件を編集できる人: このチームの情報は判定に使わないので、perm は失敗なしのときと同じ
+  //   - それ以外の人: perm を付けない
+  const PERM_TEAM_ERROR = { table: 'teams', selectIncludes: 'id, director_id, producer_id', message: 'boom', times: Infinity };
+  const PERM_TEAM_THROW = { table: 'teams', selectIncludes: 'id, director_id, producer_id', kind: 'throw', message: 'socket hang up', times: Infinity };
+  const COLD_PERM_TEAM = [
+    ['管理者・読めない', 'u-admin', PERM_TEAM_ERROR],
+    ['管理者・例外', 'u-admin', PERM_TEAM_THROW],
+    ['プロデューサー・読めない', 'u-prod', PERM_TEAM_ERROR],
+    ['プロデューサー・例外', 'u-prod', PERM_TEAM_THROW],
+    ['P と D を兼ねる人・例外', 'u-pd', PERM_TEAM_THROW],
+    ['チームのリーダー・読めない', 'u-team-dir', PERM_TEAM_ERROR],
+    ['チームのリーダー・例外', 'u-team-dir', PERM_TEAM_THROW],
+    ['担当の編集者・例外', 'u-ed', PERM_TEAM_THROW],
+  ];
+  test.each(COLD_PERM_TEAM)('キャッシュが空 ＋ perm 用のチームが読めない（%s）', async (label, viewer, failure) => {
+    const ok = await measure('/creatives/c-video', viewer);
+    clearServerCaches();
+    const r = await measure('/creatives/c-video', viewer, { cold: true, failures: [{ ...failure }] });
+    expect(r.status).toBe(200);
+    await settle();
+    goldenResponses.check(`キャッシュが空/perm 用のチームが読めない/${label}`, { status: r.status, diff: diffJson(ok.body, r.body) });
   });
 });
 
