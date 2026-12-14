@@ -55,8 +55,13 @@ beforeEach(() => {
 const getTeams = (headers = ME) => fake.httpGet(`${app.base}/teams`, headers);
 const snap = ({ status, body, sha256 }) => ({ status, body, sha256 });
 
-const TEAMS_SELECT = 'teams select(*,director:users!teams_director_id_fkey(id,full_name,nickname,avatar_url),producer:users!teams_producer_id_fkey(id,full_name,nickname,avatar_url),team_members(user_id,leader_rank)) order(team_code.asc)';
-const TEAMS_SELECT_FALLBACK = 'teams select(*,director:users!teams_director_id_fkey(id,full_name,nickname,avatar_url),producer:users!teams_producer_id_fkey(id,full_name,nickname,avatar_url),team_members(user_id)) order(team_code.asc)';
+// D / P の avatar_url（base64）は teams の select に含めない。アバターは参照キャッシュ（utils/avatar-ref.js）から入れる
+const TEAMS_SELECT = 'teams select(*,director:users!teams_director_id_fkey(id,full_name,nickname),producer:users!teams_producer_id_fkey(id,full_name,nickname),team_members(user_id,leader_rank)) order(team_code.asc)';
+const TEAMS_SELECT_FALLBACK = 'teams select(*,director:users!teams_director_id_fkey(id,full_name,nickname),producer:users!teams_producer_id_fkey(id,full_name,nickname),team_members(user_id)) order(team_code.asc)';
+// アバターの参照を温める問い合わせ（10 分に 1 回。GET /members・GET /creatives と共有）
+const Q_AVATAR = 'users select(id,avatar_url) not.is(avatar_url,null)';
+// 段ごとに並べ替えた問い合わせの一覧（同じ段の中の出した順は問わない）
+const queriesByWave = () => fake.queries().slice().sort();
 
 describe('GET /teams の応答（変更の前後で同じ）', () => {
   test('チームコード順。D / P のアバターは参照 URL で返り、base64 は応答に出ない', async () => {
@@ -111,21 +116,46 @@ describe('GET /teams の応答（変更の前後で同じ）', () => {
     expect(r.status).toBe(401);
     expect(fake.queries()).toEqual([]);
   });
+
+  // ここだけ変更前と違う: 変更前は teams の select にアバターが入っていたので、この失敗の影響を受けなかった。
+  // GET /members・GET /creatives と同じく、アバターだけ null（画面はイニシャル表示）にして一覧は返す。
+  test('アバターの参照が取れない: avatar_url は null で一覧は返す', async () => {
+    fake.state.failWhen = (q) => (q.table === 'users' ? { message: 'avatar が読めません', code: 'XX000' } : null);
+    const r = await getTeams();
+    expect(r.status).toBe(200);
+    expect(r.body.map(t => t.team_code)).toEqual(['A', 'B', 'D1', 'S']);
+    const b = r.body.find(t => t.id === 't-b');
+    expect(b.director).toEqual({ id: 'u-dir', full_name: '監督 太郎', nickname: 'かんとく', avatar_url: null });
+    expect(b.producer).toEqual({ id: 'u-prod', full_name: '製作 花子', nickname: null, avatar_url: null });
+    expect(r.body.find(t => t.id === 't-s')).toMatchObject({ director: null, producer: null });
+  });
 });
 
 describe('GET /teams の DB への問い合わせ', () => {
-  test('1 段。D / P の base64 をチームの数だけ DB から受け取っている', async () => {
-    await getTeams();
-    expect(fake.queries()).toEqual([`1| ${TEAMS_SELECT}`]);
+  test('1 段。teams からは base64 を受け取らない（アバターの参照を温める 1 本が同じ段で並ぶ）', async () => {
+    const r = await getTeams();
+    expect(queriesByWave()).toEqual([`1| ${TEAMS_SELECT}`, `1| ${Q_AVATAR}`].sort());
     expect(fake.stages()).toBe(1);
-    expect(fake.receivedText('teams')).toContain('base64');
-    // u-dir（2 チーム）＋ u-prod の base64 がそのまま流れる
-    expect(fake.receivedBytes('teams')).toBeGreaterThan(AVATAR_D.length * 2 + AVATAR_P.length);
+    expect(fake.receivedText('teams')).not.toContain('base64');
+    // teams から受け取る量は、アバター 1 人分よりずっと小さい（変更前は「チーム数 × D・P」人分の base64 が流れていた）
+    expect(fake.receivedBytes('teams')).toBeLessThan(AVATAR_P.length);
+    expect(fake.receivedBytes('teams')).toBeLessThan(Buffer.byteLength(r.text));
+  });
+
+  test('アバターの参照キャッシュが温まっているとき: teams の 1 本だけ。base64 は DB から受け取らない', async () => {
+    const first = await getTeams();
+    invalidateAll(); // teams:list の 30 秒キャッシュだけ切る（アバターの参照キャッシュは残る）
+    fake.clearLog();
+    const second = await getTeams();
+    expect(second.sha256).toBe(first.sha256);
+    expect(fake.queries()).toEqual([`1| ${TEAMS_SELECT}`]);
+    expect(fake.receivedText()).not.toContain('base64');
   });
 
   test('leader_rank 列が無い環境は 2 段（失敗 → 取り直し）', async () => {
     fake.state.columns.team_members = ['team_id', 'user_id'];
     await getTeams();
-    expect(fake.queries()).toEqual([`1| ${TEAMS_SELECT}`, `2| ${TEAMS_SELECT_FALLBACK}`]);
+    expect(queriesByWave()).toEqual([`1| ${TEAMS_SELECT}`, `1| ${Q_AVATAR}`, `2| ${TEAMS_SELECT_FALLBACK}`].sort());
+    expect(fake.stages()).toBe(2);
   });
 });
