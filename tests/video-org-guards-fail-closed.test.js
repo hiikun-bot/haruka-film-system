@@ -56,7 +56,9 @@ describe('月の予算', () => {
 
   test('予算モードのまとめ判定でも止まる', async () => {
     mockResults.video_file_organization_tests = { data: null, error: { message: 'timeout' }, count: null };
-    expect((await guards.checkAnalysisQuota()).exceeded).toBe(true);
+    const q = await guards.checkAnalysisQuota();
+    expect(q.exceeded).toBe(true);
+    expect(q.unknown).toBe(true);
   });
 });
 
@@ -71,5 +73,42 @@ describe('1 日の件数', () => {
   test('上限より少なければ止めない', async () => {
     mockResults.video_file_organization_tests = { data: null, error: null, count: 2 };
     expect((await guards.checkDailyLimit()).exceeded).toBe(false);
+  });
+});
+
+describe('まとめ判定の unknown は使っている側だけを見る', () => {
+  test('日次モードで件数を数えられなければ unknown', async () => {
+    delete process.env.MONTHLY_ANALYSIS_BUDGET_JPY;
+    mockResults.video_file_organization_tests = { data: null, error: { message: 'timeout' }, count: null };
+    const q = await guards.checkAnalysisQuota();
+    expect(q.mode).toBe('daily');
+    expect(q.exceeded).toBe(true);
+    expect(q.unknown).toBe(true);
+  });
+
+  test('正常に数えられれば unknown ではない', async () => {
+    mockResults.video_file_organization_tests = { data: [], error: null, count: 0 };
+    const q = await guards.checkAnalysisQuota();
+    expect(q.unknown).toBe(false);
+  });
+});
+
+describe('外部作品の AI 提案', () => {
+  const OLD_FLAG = process.env.ENABLE_PORTFOLIO_AI_SUGGEST;
+  const OLD_PROJ = process.env.GOOGLE_CLOUD_PROJECT;
+  afterAll(() => {
+    if (OLD_FLAG === undefined) delete process.env.ENABLE_PORTFOLIO_AI_SUGGEST; else process.env.ENABLE_PORTFOLIO_AI_SUGGEST = OLD_FLAG;
+    if (OLD_PROJ === undefined) delete process.env.GOOGLE_CLOUD_PROJECT; else process.env.GOOGLE_CLOUD_PROJECT = OLD_PROJ;
+  });
+
+  test('使用額を確かめられないときは「使い切った」ではなく「確かめられない」と止める', async () => {
+    process.env.ENABLE_PORTFOLIO_AI_SUGGEST = 'true';
+    process.env.GOOGLE_CLOUD_PROJECT = 'dummy-project';
+    mockResults.video_file_organization_tests = { data: null, error: { message: 'timeout' } };
+    const ai = require('../lib/portfolio-external-ai');
+    const r = await ai.checkAvailability();
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe('budget_unknown');
+    expect(r.message).not.toMatch(/使い切り/);
   });
 });
