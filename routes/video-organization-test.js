@@ -125,11 +125,25 @@ function buildWaitReason(item, { daily, budget, quotaMode, autoEnabled, stopAll,
   if ((item.attempt_count || 0) >= maxRetry) {
     return { code: 'max_retry', short: `⚠ 再試行上限（${maxRetry}回）`, message: `再試行上限（${maxRetry}回）に達しています。原因を確認のうえ管理者に連絡してください` };
   }
+  if (quotaMode === 'budget' && budget?.exceeded && budget.unknown) {
+    return {
+      code: 'budget_unknown',
+      short: '⏸ 予算を確かめられないため停止中',
+      message: '今月の AI 解析の使用額を確かめられなかったため、費用が増えすぎないよう自動解析を止めています。集計が復旧したら「未解析をまとめて解析」で再開できます。急ぐ場合は行を選んで「🤖 AI解析する」を押すと個別に実行できます（管理者）',
+    };
+  }
   if (quotaMode === 'budget' && budget?.exceeded) {
     return {
       code: 'budget_exceeded',
       short: `⏸ 今月のAI解析予算（¥${Math.round(budget.budget_jpy).toLocaleString()}）を使い切り`,
       message: `今月の AI 解析予算（¥${Math.round(budget.spent_jpy).toLocaleString()} / ¥${Math.round(budget.budget_jpy).toLocaleString()}）を使い切ったため待機中です。来月 1 日（日本時間）に枠が戻ります。急ぐ場合は行を選んで「🤖 AI解析する」を押すと個別に実行できます（管理者）。予算は環境変数 MONTHLY_ANALYSIS_BUDGET_JPY で変更できます`,
+    };
+  }
+  if (quotaMode !== 'budget' && daily?.exceeded && daily.unknown) {
+    return {
+      code: 'daily_unknown',
+      short: '⏸ 解析件数を確かめられないため停止中',
+      message: '本日の AI 解析の件数を確かめられなかったため、費用が増えすぎないよう自動解析を止めています。集計が復旧したら「未解析をまとめて解析」で再開できます。急ぐ場合は行を選んで「🤖 AI解析する」を押すと個別に実行できます（管理者）',
     };
   }
   if (quotaMode !== 'budget' && daily?.exceeded) {
@@ -736,8 +750,11 @@ router.post('/analyze-pending-batch', requireRole('admin'), async (req, res) => 
     //   1 件ごとの予算チェックは triggerAutoAnalyzeIfEligible 側で行う（超えた時点で以降が待機）。
     const quota = await guards.checkAnalysisQuota();
     const daily = quota.daily;
-    const remaining = quota.mode === 'budget'
-      ? (quota.exceeded ? 0 : Number.MAX_SAFE_INTEGER)
+    // 上限超過・集計不能（unknown）のときはモードに関係なく 1 件も起動しない（費用を膨らませない）
+    const remaining = quota.exceeded
+      ? 0
+      : quota.mode === 'budget'
+      ? Number.MAX_SAFE_INTEGER
       : Math.max(0, (daily.limit || 0) - (daily.count || 0));
 
     // 未解析（承認待ち）レコードを古い順に取得
@@ -774,6 +791,7 @@ router.post('/analyze-pending-batch', requireRole('admin'), async (req, res) => 
       dailyLimit: daily.limit,
       dailyCount: daily.count,
       quotaMode: quota.mode,
+      quotaUnknown: !!quota.unknown,
       budget: quota.budget,
     });
   } catch (e) {
