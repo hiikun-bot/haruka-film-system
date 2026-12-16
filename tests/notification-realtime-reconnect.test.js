@@ -63,10 +63,13 @@ function boot(server, { configStatus = 200, user = { id: 'user-1' } } = {}) {
     notificationBell: { refreshUnreadCount: async () => { calls.unread += 1; } },
     refreshTweetsUnread: () => { calls.tweets += 1; },
   });
+  const bootedAt = Date.now();
+  // モジュールから見た時計。待ち時間と同じく 100 倍の速さで進む
+  const clock = { now: () => bootedAt + (Date.now() - bootedAt) * SCALE };
   const timers = new Set();
   let stopped = false;
   vm.runInNewContext(SRC, {
-    window, document, CustomEvent, Event, Promise, Date, Math, Error,
+    window, document, CustomEvent, Event, Promise, Date: clock, Math, Error,
     console: { log() {}, warn() {} },
     setTimeout: (fn, ms) => { if (stopped) return 0; const t = setTimeout(() => { timers.delete(t); fn(); }, ms / SCALE); timers.add(t); return t; },
     clearTimeout: (t) => { timers.delete(t); clearTimeout(t); },
@@ -115,9 +118,18 @@ test('つながらない状態が続くときは間隔を広げる', async () =>
   server.refuse = true;
   app = boot(server);
   await wait(3000);              // 実時間で 5 分ぶん
-  expect(server.joins).toBeGreaterThanOrEqual(2);
+  // 5 → 10 → 20 → 40 → 80 → 160 秒と広がるので 7 回まで（5 秒ごとのままなら 60 回）
+  expect(server.joins).toBeGreaterThanOrEqual(3);
+  expect(server.joins).toBeLessThanOrEqual(7);
   expect(app.calls.config).toBe(1);
-  expect(app.calls.unread).toBeLessThanOrEqual(8);
+  expect(app.calls.unread).toBeLessThanOrEqual(7);
+  // 失敗したチャネルを残さない（残すとライブラリが 1〜10 秒ごとに自力で張り直す）
+  expect(app.window.notificationRealtime.getClient().getChannels()).toHaveLength(0);
+  // 受け付けるようになれば復帰する
+  server.refuse = false;
+  app.document.dispatchEvent(new Event('visibilitychange'));
+  await wait(300);
+  expect(app.window.notificationRealtime.getClient().getChannels()).toHaveLength(1);
 }, 15000);
 
 test('ログインが切れたタブは 5 分に 1 回しか確かめない', async () => {
@@ -136,10 +148,8 @@ test('長い待ち時間の途中でも、画面に戻ればすぐつながる',
   app.document.dispatchEvent(new Event('visibilitychange'));
   await wait(100);
   expect(server.joins).toBe(0);
-  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 10000);
   app.document.visibilityState = 'visible';
   app.document.dispatchEvent(new Event('visibilitychange'));
-  now.mockRestore();
   await wait(300);
   expect(server.joins).toBe(1);
 }, 15000);

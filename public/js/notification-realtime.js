@@ -210,9 +210,6 @@ async function doSubscribe() {
       if (status === 'SUBSCRIBED') {
         console.log('[notification-realtime] 接続成立 user_id=', currentUserId);
         connected = true;
-        // ライブラリが自力でつなぎ直せたときは、予約していた張り直しは要らない
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
         clearTimeout(stableTimer);
         stableTimer = setTimeout(() => { failures = 0; }, STABLE_AFTER_MS);
         // 接続できたタイミングで未読件数も同期（切断中の取りこぼし救済・つぶやきは ADR 041）
@@ -220,6 +217,10 @@ async function doSubscribe() {
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         connected = false;
         clearTimeout(stableTimer);
+        // ライブラリは失敗したチャネルを自力でも 1〜10 秒ごとに張り直す。残すとこちらの間隔調整が効かないので
+        // その場で片付け、つなぎ直しは scheduleReconnect だけに任せる（このコールバックを抜けてから片付ける）
+        realtimeChannel = null;
+        Promise.resolve().then(() => client.removeChannel(channel)).catch(() => {});
         scheduleReconnect();
       }
     });
