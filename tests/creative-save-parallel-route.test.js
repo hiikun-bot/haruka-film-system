@@ -14,6 +14,7 @@ function mockBuilder(table) {
     mockClock.log.push(rec);
     await new Promise(r => setTimeout(r, 10));
     rec.end = ++mockClock.t;
+    if (mockDb.reject && mockDb.reject(table, st.op)) throw new Error('network');
     return run();
   };
   const run = () => {
@@ -111,7 +112,7 @@ const T = (name) => mockDb.tables[name] || [];
 const calls = (table, op) => mockClock.log.filter(c => c.table === table && c.op === op);
 
 beforeEach(() => {
-  mockClock.t = 0; mockClock.log = []; mockDb.fail = null;
+  mockClock.t = 0; mockClock.log = []; mockDb.fail = null; mockDb.reject = null;
   mockDb.tables = {
     creatives: [{
       id: 'cr1', file_name: 'CR1', status: 'Dチェック後修正', project_id: 'p1', team_id: null,
@@ -176,4 +177,12 @@ test('ステータスを変えない保存では、ファイルも履歴も触�
   expect((await put({ editor_comment: 'メモ' })).status).toBe(200);
   expect(calls('creative_files', 'select')).toHaveLength(0);
   expect(T('creative_status_transitions')).toHaveLength(0);
+});
+
+test('最新ファイルの読み込みが通信エラーなら、間違った番号の snapshot は残さない（遷移ログは残す）', async () => {
+  mockDb.reject = (table) => table === 'creative_files';
+  expect((await put(resubmit)).status).toBe(200);
+  expect(T('creative_version_history')).toHaveLength(0);
+  expect(T('creative_status_transitions')).toHaveLength(1);
+  expect(T('creative_status_transitions')[0].version_at_change).toBeNull();
 });

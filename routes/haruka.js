@@ -12205,7 +12205,9 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
   }
 
   // ステータスが変わるときに後段の記録（遷移ログ・ラウンド snapshot）が使う「最新ファイルの version」。
-  // 両方で同じ値を使うので 1 回だけ、本体の更新と同時に読む（取得失敗は null＝従来と同じ扱い）。
+  // 両方で同じ値を使うので 1 回だけ、本体の更新と同時に読む。
+  // 通信の例外は err に入れて「ファイルなし」と区別する（遷移ログは version なしで残し、snapshot は
+  // 間違った番号で残さないよう作らない＝従来と同じ）。
   const statusWillChange = updateData.status !== undefined && !!beforeRow && beforeRow.status !== updateData.status;
   const latestFilePromise = statusWillChange
     ? supabase
@@ -12215,8 +12217,8 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
         .order('version', { ascending: false })
         .limit(1)
         .maybeSingle()
-        .then(r => r?.data || null, () => null)
-    : Promise.resolve(null);
+        .then(r => ({ row: r?.data || null, err: null }), e => ({ row: null, err: e || new Error('latest file fetch failed') }))
+    : Promise.resolve({ row: null, err: null });
 
   let { data, error } = await supabase
     .from('creatives')
@@ -12329,7 +12331,7 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
     try {
       // version_at_change: そのとき creative_files に存在する最大 version。
       //   ラウンド比較 UI で「いつ V2 が Dチェックに進んだか」等の追跡用。
-      const versionAtChange = (await latestFilePromise)?.version ?? null;
+      const versionAtChange = (await latestFilePromise).row?.version ?? null;
 
       // PR #(d-to-p-handoff-comment): 同 PUT で status と director_comment / client_comment を
       // 同時送信する UI フロー（saveCreativeDetail）に対応するため、updateData 側に新しい
@@ -12415,7 +12417,8 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
           ? updateData.editor_comment
           : (beforeRow.editor_comment || null);
       // 直近の creative_files から最大 version を取得（このラウンドの提出物）
-      const latestFile = await latestFilePromise;
+      const { row: latestFile, err: latestFileErr } = await latestFilePromise;
+      if (latestFileErr) throw latestFileErr;
 
       // 動画なし提出（代表 髙橋指示・2026-05-09 補足）:
       //   ・creative_file_id は NULL を保存する
