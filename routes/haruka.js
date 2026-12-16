@@ -12204,6 +12204,20 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
     sosWasOn = !!(prevSos && prevSos.help_flag);
   }
 
+  // ステータスが変わるときに後段の記録（遷移ログ・ラウンド snapshot）が使う「最新ファイルの version」。
+  // 両方で同じ値を使うので 1 回だけ、本体の更新と同時に読む（取得失敗は null＝従来と同じ扱い）。
+  const statusWillChange = updateData.status !== undefined && !!beforeRow && beforeRow.status !== updateData.status;
+  const latestFilePromise = statusWillChange
+    ? supabase
+        .from('creative_files')
+        .select('id, version')
+        .eq('creative_id', req.params.id)
+        .order('version', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+        .then(r => r?.data || null, () => null)
+    : Promise.resolve(null);
+
   let { data, error } = await supabase
     .from('creatives')
     .update(updateData)
@@ -12306,25 +12320,16 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
   //   - ラウンド比較 UI の正確な時刻表示 (Dチェック/D後修正/Pチェック等の移行時刻)
   //   - 平均サイクルタイム集計 / 遅延検知 / 案件採算分析の基盤
   //   schema-sync 未適用環境では INSERT が落ちるが warn のみで本処理は止めない。
-  if (
-    updateData.status !== undefined &&
-    beforeRow &&
-    beforeRow.status !== updateData.status
-  ) {
+  //
+  // この遷移ログ・下のラウンド snapshot・担当者の同期は互いに依存しないので同時に進める
+  // （DB 1 往復 ≒ 170ms を直列に積むと保存 1 回が 2 秒を超えていた・2026-12-16）。
+  // 2 つのタスクは中で例外を握るので reject しない。通知の前に下で両方の完了を待つ。
+  const transitionLogTask = (async () => {
+  if (statusWillChange) {
     try {
       // version_at_change: そのとき creative_files に存在する最大 version。
       //   ラウンド比較 UI で「いつ V2 が Dチェックに進んだか」等の追跡用。
-      let versionAtChange = null;
-      try {
-        const { data: latestFileForCst } = await supabase
-          .from('creative_files')
-          .select('version')
-          .eq('creative_id', req.params.id)
-          .order('version', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        versionAtChange = latestFileForCst?.version ?? null;
-      } catch (_) { /* 取得失敗は null のまま */ }
+      const versionAtChange = (await latestFilePromise)?.version ?? null;
 
       // PR #(d-to-p-handoff-comment): 同 PUT で status と director_comment / client_comment を
       // 同時送信する UI フロー（saveCreativeDetail）に対応するため、updateData 側に新しい
@@ -12383,10 +12388,12 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
       console.warn('[creative_status_transitions] block failed:', cstBlockErr?.message || cstBlockErr);
     }
   }
+  })();
 
   // ADR 011: ラウンド snapshot 自動 INSERT
   // 修正済 → 再チェック への遷移時に「指摘＋それに対する次の提出」をペアで frozen 保存。
   // creative_version_history テーブルに 1 行 INSERT。失敗しても fire-and-forget（メイン更新は完了している）。
+  const roundSnapshotTask = (async () => {
   try {
     const REVISION_TO_CHECK = {
       'Wチェック後修正':              { newStatus: 'Wチェック',                 stage: 'w_check'  },
@@ -12408,13 +12415,7 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
           ? updateData.editor_comment
           : (beforeRow.editor_comment || null);
       // 直近の creative_files から最大 version を取得（このラウンドの提出物）
-      const { data: latestFile } = await supabase
-        .from('creative_files')
-        .select('id, version')
-        .eq('creative_id', req.params.id)
-        .order('version', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const latestFile = await latestFilePromise;
 
       // 動画なし提出（代表 髙橋指示・2026-05-09 補足）:
       //   ・creative_file_id は NULL を保存する
@@ -12521,6 +12522,7 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
   } catch (snapErr) {
     console.warn('[creative_version_history] snapshot block failed:', snapErr?.message || snapErr);
   }
+  })();
 
   // 担当者の更新（editor / director / producer / wcheck）。どれも「選ばれた顔ぶれ」に差分同期する
   // （syncCreativeRoleAssignments）。画面は変えていない担当者も保存のたびに送ってくるが、
@@ -12567,6 +12569,9 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
   if (wcIdsInput !== null) {
     asnSyncResults.push(await syncCreativeRoleAssignments(req.params.id, 'wcheck', wcIdsInput));
   }
+
+  // 同時に進めていた記録の完了を待つ（この後の通知と、画面の取り直しが記録済みの内容を見られるように）
+  await Promise.all([transitionLogTask, roundSnapshotTask]);
 
   // 「クライアントチェック中」遷移時の Drive 自動共有（同期実行）
   // - 通知より先に実行して client_review_url を確定させる
