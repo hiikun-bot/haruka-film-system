@@ -7,29 +7,37 @@
 const mockRows = new Map();
 jest.mock('../supabase', () => ({
   from: () => {
-    const st = { op: 'select', payload: null, id: null };
+    const st = { op: 'select', payload: null, id: null, inF: null };
+    const applyUpdate = () => {
+      const row = mockRows.get(st.id);
+      if (!row) return [];
+      if (st.inF && !st.inF.vals.includes(row[st.inF.k])) return [];
+      Object.assign(row, st.payload);
+      return [{ ...row }];
+    };
     const b = {
       select: () => b,
       update: (p) => { st.op = 'update'; st.payload = p; return b; },
       eq: (_k, v) => { st.id = v; return b; },
+      in: (k, vals) => { st.inF = { k, vals }; return b; },
       maybeSingle: async () => ({ data: mockRows.has(st.id) ? { ...mockRows.get(st.id) } : null, error: null }),
       single: async () => {
-        if (st.op === 'update' && mockRows.has(st.id)) Object.assign(mockRows.get(st.id), st.payload);
+        if (st.op === 'update') applyUpdate();
         return { data: { ...mockRows.get(st.id) }, error: null };
       },
       then: (ok, ng) => {
-        if (st.op === 'update' && mockRows.has(st.id)) Object.assign(mockRows.get(st.id), st.payload);
-        return Promise.resolve({ data: null, error: null }).then(ok, ng);
+        const data = st.op === 'update' ? applyUpdate() : null;
+        return Promise.resolve({ data, error: null }).then(ok, ng);
       },
     };
     return b;
   },
 }));
 
-const mockQuota = { value: null };
+const mockQuota = { value: null, gate: null };
 jest.mock('../lib/video-organization/guards', () => {
   const actual = jest.requireActual('../lib/video-organization/guards');
-  return { ...actual, checkAnalysisQuota: async () => mockQuota.value };
+  return { ...actual, checkAnalysisQuota: async () => { if (mockQuota.gate) await mockQuota.gate; return mockQuota.value; } };
 });
 jest.mock('../lib/video-organization/drive', () => ({ downloadFileBuffer: async () => Buffer.from('img') }));
 jest.mock('../lib/video-organization/auto-apply', () => ({ applyForRow: async () => ({}) }));
@@ -67,6 +75,7 @@ const OLD_RESERVE = process.env.ANALYSIS_RESERVE_JPY;
 beforeEach(() => {
   mockRows.clear();
   mockGemini.calls = 0; mockGemini.release = []; mockGemini.parsed = true;
+  mockQuota.gate = null;
   process.env.ANALYSIS_RESERVE_JPY = '5';
 });
 afterAll(() => { if (OLD_RESERVE === undefined) delete process.env.ANALYSIS_RESERVE_JPY; else process.env.ANALYSIS_RESERVE_JPY = OLD_RESERVE; });
@@ -148,5 +157,40 @@ describe('費用の記録', () => {
     expect((await run).ok).toBe(true);
     const cost = guards.estimateCostJpy('gemini-test', { promptTokenCount: 1000, candidatesTokenCount: 100, totalTokenCount: 1100 }).costJpy;
     expect(mockRows.get('c1').analysis_cost_jpy).toBeCloseTo(2 + cost, 3);
+  });
+});
+
+describe('競合', () => {
+  test('同じ素材を同時に 2 回始めても、Gemini に送るのは 1 回だけ', async () => {
+    mockQuota.value = budgetQuota(0, 3000);
+    addRow('s1');
+    const a = auto.triggerAutoAnalyzeIfEligible({ rowId: 's1', ignoreFeatureFlag: true });
+    const b = auto.triggerAutoAnalyzeIfEligible({ rowId: 's1', ignoreFeatureFlag: true });
+    for (let i = 0; i < 20; i++) await flush();
+    expect(mockGemini.calls).toBe(1);
+    mockGemini.release.forEach(f => f());
+    const rs = await Promise.all([a, b]);
+    expect(rs.filter(r => r.ok)).toHaveLength(1);
+    expect(auto.getInflightCount()).toBe(0);
+  });
+
+  test('集計を読んでいる間に終わった解析も数える（DB にまだ載っていないかもしれないため）', async () => {
+    // 日次 上限 5・DB 上は 4 件。1 件が解析中
+    mockQuota.value = { mode: 'daily', exceeded: false, unknown: false, daily: { count: 3, limit: 5 }, budget: {} };
+    addRow('x1'); addRow('x2');
+    const first = auto.triggerAutoAnalyzeIfEligible({ rowId: 'x1', ignoreFeatureFlag: true });
+    for (let i = 0; i < 20; i++) await flush();
+    expect(auto.getInflightCount()).toBe(1);
+    // 2 件目の集計（古い値 4 件）を読んでいる途中で 1 件目が終わる
+    mockQuota.value = { mode: 'daily', exceeded: false, unknown: false, daily: { count: 4, limit: 5 }, budget: {} };
+    let open; mockQuota.gate = new Promise(r => { open = r; });
+    const second = auto.triggerAutoAnalyzeIfEligible({ rowId: 'x2', ignoreFeatureFlag: true });
+    for (let i = 0; i < 5; i++) await flush();
+    mockGemini.release.forEach(f => f());
+    await first;
+    expect(auto.getInflightCount()).toBe(0);
+    open();
+    const r = await second;
+    expect(r.reason).toBe('daily-limit-exceeded');   // 4 + 終わった 1 = 5 → 止める
   });
 });
