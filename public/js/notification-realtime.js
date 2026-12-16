@@ -11,7 +11,9 @@
 //       同一オリジンなら例外に filename / lineno / stack が付き、バージョンも package.json で固定される。
 //   ・notification_logs テーブルの INSERT を user_id=eq.<自分のID> でフィルタ購読
 //   ・受信時に CustomEvent('notification:incoming', { detail: payload.new }) を発火
-//   ・接続が切れたら 5秒後に再接続 + 未読件数を再取得して整合性回復
+//   ・接続が切れたら再接続（5秒後 → 続けて失敗したら 10 / 20 … 最長5分と間隔を広げる）
+//     + つながったら未読件数を再取得して整合性回復
+//   ・自分で片付けた古いチャネルの CLOSED は「切断」として扱わない（扱うと永久に張り直し続ける）
 //
 // 用語メモ:
 //   ・「Realtime（リアルタイム）」— Supabase が PostgreSQL のレプリケーション機能を使って
@@ -22,17 +24,45 @@
 //     `user_id=eq.<自分のID>` で「自分宛だけ」に絞る。
 // ============================================================= */
 
-const RECONNECT_DELAY_MS = 5000;
+const RECONNECT_DELAY_MS     = 5000;
+const RECONNECT_MAX_DELAY_MS = 5 * 60 * 1000;  // 続けて失敗したときの最長の間隔
+const STABLE_AFTER_MS        = 60 * 1000;      // これだけ続いたら「安定した」とみなし、間隔を最初に戻す
+const SYNC_MIN_INTERVAL_MS   = 30 * 1000;      // 未読件数の取り直しは、これより短い間隔では行わない
 
 let supabaseClient = null;
 let realtimeChannel = null;
 let currentUserId   = null;
 let reconnectTimer  = null;
+let stableTimer     = null;
+let subscribing     = null;   // 実行中の subscribe()（同時に 2 本張らない）
+let connected       = false;
+let failures        = 0;      // 続けて失敗した回数
+let lastAttemptAt   = 0;
+let lastSyncAt      = 0;
+let syncTimer       = null;
+
+// 未読件数（通知・つぶやき）を取り直す。短い間に何度呼ばれても、間隔をあけて最後の 1 回にまとめる
+function syncUnread() {
+  if (syncTimer) return;
+  const run = () => {
+    syncTimer = null;
+    lastSyncAt = Date.now();
+    window.notificationBell?.refreshUnreadCount?.();
+    if (typeof window.refreshTweetsUnread === 'function') window.refreshTweetsUnread();
+  };
+  const rest = lastSyncAt + SYNC_MIN_INTERVAL_MS - Date.now();
+  if (!lastSyncAt || rest <= 0) run();
+  else syncTimer = setTimeout(run, rest);
+}
 
 // /api/config から URL と anon key を貰う
 async function fetchSupabaseConfig() {
   const res = await fetch('/api/config', { credentials: 'same-origin' });
-  if (!res.ok) throw new Error(`/api/config 取得失敗 ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(`/api/config 取得失敗 ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
   const json = await res.json();
   if (!json?.supabase_url || !json?.supabase_anon_key) {
     throw new Error('Supabase 設定が空です（SUPABASE_URL / SUPABASE_ANON_KEY を確認）');
@@ -95,6 +125,7 @@ function loadSupabaseLib() {
 }
 
 async function initClient() {
+  if (supabaseClient) return supabaseClient;   // 再接続のたびに設定を取り直さない
   const [{ url, anonKey }, lib] = await Promise.all([
     fetchSupabaseConfig(),
     loadSupabaseLib(),
@@ -116,25 +147,38 @@ function emitIncoming(notification) {
   }));
 }
 
-// 購読を張る
-async function subscribe() {
+// 購読を張る（実行中に重ねて呼ばれたら、同じ処理を待つ）
+function subscribe() {
+  if (subscribing) return subscribing;
+  subscribing = doSubscribe().finally(() => { subscribing = null; });
+  return subscribing;
+}
+
+async function doSubscribe() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  lastAttemptAt = Date.now();
   try {
     const client = await initClient();
     if (!currentUserId) currentUserId = await fetchCurrentUserId();
     if (!currentUserId) {
       console.warn('[notification-realtime] user_id 未取得。あとで再試行します。');
       // 認証完了イベントを待って再試行
-      document.addEventListener('notification:authReady', subscribe, { once: true });
+      document.addEventListener('notification:authReady', () => subscribe(), { once: true });
       return;
     }
 
-    // 既存チャネルがあればクリーンアップ
+    // 既存チャネルがあればクリーンアップ。
+    //   先に realtimeChannel から外しておくと、片付けで届く CLOSED は下の「古いチャネル」判定で無視される。
+    //   片付けが終わる前に同じ名前で作ると、古いチャネルがそのまま返ってくるので await する。
     if (realtimeChannel) {
-      try { client.removeChannel(realtimeChannel); } catch (_) {}
+      const old = realtimeChannel;
       realtimeChannel = null;
+      connected = false;
+      try { await client.removeChannel(old); } catch (_) {}
     }
 
-    realtimeChannel = client
+    const channel = client
       .channel(`notifications:${currentUserId}`)
       .on(
         'postgres_changes',
@@ -158,39 +202,59 @@ async function subscribe() {
             detail: { id: row.id, user_id: row.user_id, created_at: row.created_at },
           }));
         }
-      )
-      .subscribe(status => {
-        // status は SUBSCRIBED / CLOSED / CHANNEL_ERROR / TIMED_OUT
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          scheduleReconnect();
-        } else if (status === 'SUBSCRIBED') {
-          console.log('[notification-realtime] 接続成立 user_id=', currentUserId);
-          // 接続できたタイミングで未読件数も同期（Realtime 切れ前後の取りこぼし救済）
-          if (window.notificationBell?.refreshUnreadCount) {
-            window.notificationBell.refreshUnreadCount();
-          }
-          // つぶやき未読も同期（切断中の取りこぼし救済・ADR 041）
-          if (typeof window.refreshTweetsUnread === 'function') window.refreshTweetsUnread();
-        }
-      });
+      );
+    realtimeChannel = channel;
+    channel.subscribe(status => {
+      if (channel !== realtimeChannel) return;   // 片付けた古いチャネルからの知らせ
+      // status は SUBSCRIBED / CLOSED / CHANNEL_ERROR / TIMED_OUT
+      if (status === 'SUBSCRIBED') {
+        console.log('[notification-realtime] 接続成立 user_id=', currentUserId);
+        connected = true;
+        // ライブラリが自力でつなぎ直せたときは、予約していた張り直しは要らない
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        clearTimeout(stableTimer);
+        stableTimer = setTimeout(() => { failures = 0; }, STABLE_AFTER_MS);
+        // 接続できたタイミングで未読件数も同期（切断中の取りこぼし救済・つぶやきは ADR 041）
+        syncUnread();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        connected = false;
+        clearTimeout(stableTimer);
+        scheduleReconnect();
+      }
+    });
   } catch (e) {
     console.warn('[notification-realtime] 接続失敗', e);
-    scheduleReconnect();
+    // ログインが切れたまま開きっぱなしのタブは、最長の間隔でだけ確かめる
+    if (e?.status === 401) scheduleReconnect(RECONNECT_MAX_DELAY_MS);
+    else scheduleReconnect();
   }
 }
 
-function scheduleReconnect() {
+function scheduleReconnect(fixedDelay) {
   if (reconnectTimer) return;
-  reconnectTimer = setTimeout(async () => {
+  failures += 1;
+  const base = fixedDelay || Math.min(RECONNECT_DELAY_MS * 2 ** (failures - 1), RECONNECT_MAX_DELAY_MS);
+  // 全員が同時につなぎ直さないよう、少しずらす
+  const delay = base * (1 + Math.random() * 0.2);
+  reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     console.log('[notification-realtime] 再接続を試みます');
-    // 念のため未読件数も整合性回復
-    if (window.notificationBell?.refreshUnreadCount) {
-      try { await window.notificationBell.refreshUnreadCount(); } catch (_) {}
-    }
     subscribe();
-  }, RECONNECT_DELAY_MS);
+  }, delay);
+  // つながらない状態が続く間も、未読件数だけは再接続のたびに取り直す
+  if (!fixedDelay && failures >= 2) syncUnread();
 }
+
+// 画面に戻ってきた・通信が戻ったときは、長い間隔を待たずにすぐつなぎ直す
+function reconnectNow() {
+  if (connected || !reconnectTimer) return;
+  if (document.visibilityState !== 'visible') return;
+  if (Date.now() - lastAttemptAt < RECONNECT_DELAY_MS) return;
+  subscribe();
+}
+document.addEventListener('visibilitychange', reconnectNow);
+window.addEventListener('online', reconnectNow);
 
 // 認証完了イベントを待ってから接続（DOMContentLoaded だと currentUser がまだ無い可能性）
 function bootstrap() {
