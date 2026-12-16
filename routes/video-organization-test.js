@@ -664,9 +664,11 @@ router.post('/register', requireRole('admin'), async (req, res) => {
 
 // ==================== AI 解析（要承認）====================
 // ADR 039: 手動「🤖 AI解析する」。実解析は自動解析と同じ triggerAutoAnalyzeIfEligible に集約し、
-//   - 件数／予算ガードは通さない（ignoreQuota: 管理者の明示操作＝自分で制御できる。
-//     本ルーター全体が requireRole('admin') 配下）
-//   - モデルは GEMINI_MODEL_MANUAL（D3: 手動再解析だけ Pro 系）
+//   - 管理者（実効ロール）だけ件数／予算ガードを通さない（ignoreQuota: 管理者の明示操作）。
+//     ルーター全体は requireAuth のみ（全ロール開放）なので、管理者以外は上限の内側でだけ動かし、
+//     モデルも自動と同じ（Pro 系は使わない）。以前は誰でも上限を無視できた（2026-12-16）。
+//     VIEW AS 中の管理者は表示中のロールとして扱う（ADR 015）
+//   - モデルは GEMINI_MODEL_MANUAL（D3: 手動再解析だけ Pro 系・管理者のみ）
 //   - approved_by に操作者、振り分けは manual-analyze として操作者の OAuth で実行
 //   の 3 点だけ自動と異なる。旧実装は 200 行の重複コードだった。
 router.post('/analyze', async (req, res) => {
@@ -688,11 +690,12 @@ router.post('/analyze', async (req, res) => {
       return res.status(409).json({ error: `現在の status (${item.status}) からは解析できません` });
     }
 
+    const isAdmin = rolesUtil.roleCodesMatchAny(await getEffectiveRoleCodes(req), ['admin']);
     const result = await triggerAutoAnalyzeIfEligible({
       rowId: item.id,
       ignoreFeatureFlag: true,
-      ignoreQuota: true,
-      modelName: guards.getManualModelName(),
+      ignoreQuota: isAdmin,
+      modelName: isAdmin ? guards.getManualModelName() : null,
       approvedBy: req.user?.id || null,
       applySource: 'manual-analyze',
       applyUserId: req.user?.id || null,
@@ -707,6 +710,14 @@ router.post('/analyze', async (req, res) => {
         return res.status(429).json({ error: `MAX_RETRY_COUNT (${guards.getMaxRetryCount()}) に到達しています`, reason: r });
       }
       if (r.startsWith('bad-status')) return res.status(409).json({ error: r, reason: r });
+      if (r === 'budget-exceeded' || r === 'daily-limit-exceeded') {
+        return res.status(429).json({ error: r === 'budget-exceeded'
+          ? '今月のAI解析の予算に達しているため解析できません（来月1日に回復します）。急ぎの場合は管理者に依頼してください'
+          : '本日のAI解析の上限に達しているため解析できません（翌0:00 に回復します）。急ぎの場合は管理者に依頼してください', reason: r });
+      }
+      if (r === 'budget-unknown' || r === 'daily-unknown') {
+        return res.status(503).json({ error: 'AI解析の使用額を確かめられないため、いまは解析できません。少し時間をおいてお試しください', reason: r });
+      }
       return res.status(422).json({ error: `解析を開始できませんでした (${r})`, reason: r });
     }
     if (!result.ok) {
@@ -739,6 +750,22 @@ router.post('/analyze', async (req, res) => {
 //   発生させるため、全ロール開放は危険。フロント側も isTopAdmin() でボタンを隠すが、
 //   API を直叩きされても弾けるよう requireRole('admin') を本エンドポイント単体に付ける
 //   （ルーター全体は requireAuth のみ＝全ロール開放のままにする）。
+const BATCH_CONCURRENCY = 3;
+function runBatchInBackground(rowIds, { concurrency = BATCH_CONCURRENCY, trigger = triggerAutoAnalyzeIfEligible } = {}) {
+  const queue = rowIds.slice();
+  const worker = async () => {
+    while (queue.length) {
+      const rowId = queue.shift();
+      try {
+        await trigger({ rowId, ignoreFeatureFlag: true });
+      } catch (err) {
+        console.error('[video-org] batch analyze error', rowId, err?.message || err);
+      }
+    }
+  };
+  return Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker));
+}
+
 router.post('/analyze-pending-batch', requireRole('admin'), async (req, res) => {
   try {
     if (guards.isStopAll()) {
@@ -768,12 +795,11 @@ router.post('/analyze-pending-batch', requireRole('admin'), async (req, res) => 
     const totalWaiting = (pending || []).length;
     const toRun = (pending || []).slice(0, remaining);
 
-    // fire-and-forget で一括キック。各レコードで全ガードを再度通す（重複起動は status ガードで弾かれる）。
+    // 裏で同時 BATCH_CONCURRENCY 件ずつ順に流す。各レコードで全ガードを再度通す（重複起動は status ガードで弾かれる）。
+    //   以前は全件を同時に起動していたため、予算の直前でも全件が上限確認を通っていた（2026-12-16）。
+    //   上限に達した以降の分は auto-analyze 側で待機（waiting_approval のまま）になる。
     // ignoreFeatureFlag=true: 明示操作なので ENABLE_AUTO_ANALYZE の値に関係なく実行する。
-    for (const row of toRun) {
-      triggerAutoAnalyzeIfEligible({ rowId: row.id, ignoreFeatureFlag: true })
-        .catch(err => console.error('[video-org] batch analyze error', row.id, err?.message || err));
-    }
+    runBatchInBackground(toRun.map(r => r.id));
 
     const remainingOut = remaining === Number.MAX_SAFE_INTEGER ? null : remaining;
     logCtx('analyze-batch', {
@@ -2156,3 +2182,4 @@ router.post('/upload-session/:sessionId/cancel', async (req, res) => {
 });
 
 module.exports = router;
+module.exports._runBatchInBackground = runBatchInBackground;
