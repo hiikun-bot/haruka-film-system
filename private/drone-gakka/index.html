@@ -224,6 +224,12 @@
 
   /* 模擬試験の上の帯 */
   .exambar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 6; background: var(--bg); display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .exambar { flex-wrap: wrap; }
+  .examtools { display: flex; gap: 8px; width: 100%; }
+  .examtools .homebtn { min-height: 44px; border-radius: 22px; padding: 0 16px; }
+  .paused { display: flex; flex-direction: column; gap: 14px; padding-top: 12vh; text-align: center; }
+  .paused-t { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 56px; font-weight: 600; line-height: 1.1; }
+  .paused-t span { font-size: 16px; color: var(--muted); margin-right: 10px; }
   .exambar .pos { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; }
   .exambar .pos small { font-size: 14px; color: var(--muted); font-weight: 500; }
   .clock { margin-left: auto; display: flex; align-items: baseline; gap: 6px; }
@@ -662,6 +668,8 @@
   function render(keep) {
     const name = (location.hash || '#home').slice(1);
     stopClock(); stopKyoScroll(); keyHandler = null; ctxNext = null;
+    if (name !== 'mock') pauseMock();                                    // 模擬試験の途中でほかの画面へ移ったら、時計を止めて控える
+    else if (!session || session.kind !== 'mock') session = loadMock();  // ページを開き直したときも、途中から再開できる
     shownReset = justReset; justReset = null;
     const y = window.scrollY;
     const prev = curName; curName = name;
@@ -676,7 +684,7 @@
     else requestAnimationFrame(() => window.scrollTo(0, y));
     document.querySelectorAll('.dock, .sheet-back').forEach((n) => n.remove());
     $app.replaceChildren();
-    if (name !== 'home' && name !== 'mock') queueMicrotask(addHomeButton);   // どの画面からでもトップに戻れるように（模擬試験中は「終了」から）
+    if (name !== 'home' && name !== 'mock') queueMicrotask(addHomeButton);   // どの画面からでもトップに戻れるように（模擬試験は上の帯に自前のボタンがある）
     if (name === 'units') return viewUnits();
     if (name === 'kyosoku' && KYO) return viewKyoIndex();
     if (/^k-\d+$/.test(name) && KYO) return viewKyoPages(Number(name.slice(2)));
@@ -716,6 +724,13 @@
         h('span', { class: 'resume-k' }, '⚡ 試験直前クイックリファレンス'),
         h('span', { class: 'resume-s' }, '数字・取りちがえやすい組み合わせ・図を、短い時間で見返す')),
       (() => {
+        const run = mockRun(); if (!run) return null;
+        return h('button', { class: 'btn btn--primary resume', id: 'resume-mock', onclick: resumeMock },
+          h('span', { class: 'resume-k' }, '⏸ 一時停止中'),
+          h('span', { class: 'resume-t' }, '模擬試験の続きから'),
+          h('span', { class: 'resume-s' }, '残り時間 ' + mmss(remain(run)) + '　回答 ' + run.items.filter((it) => it.picked != null).length + '/' + run.items.length + '問'));
+      })(),
+      (() => {
         const ru = resumeTarget(); if (!ru) return null;
         const rest = unanswered(ru).length; const s2 = unitStat(ru);
         return h('button', { class: 'btn btn--primary resume', id: 'resume-unit', onclick: () => startUnitRest(ru) },
@@ -735,7 +750,7 @@
         h('p', { class: 'small muted' }, full
           ? '本番と同じ50問・30分です。4つの科目（規則、システム、操縦者及び運航体制、リスク管理）から出題します。答え合わせは最後にまとめて行います。'
           : '本番は50問・30分。いまは問題が' + total + '問なので、同じペース（1問36秒）で' + n + '問を解きます。答え合わせは最後にまとめて行います。'),
-        h('button', { class: 'btn btn--primary', id: 'start-mock', disabled: n === 0, onclick: startMock }, '模擬試験をはじめる'),
+        h('button', { class: 'btn btn--primary', id: 'start-mock', disabled: n === 0, onclick: askStartMock }, '模擬試験をはじめる'),
         h('button', { class: 'btn', id: 'start-mock-learn', disabled: n === 0, style: 'margin-top:8px', onclick: () => startPractice(pickMock(), '本番形式（1問ずつ答え合わせ）', 'home') }, '同じ形で、1問ずつ答え合わせしながら解く')),
       h('section', { class: 'btn-row' },
         h('button', { class: 'btn', id: 'to-units', onclick: () => go('units') }, '分野ごとに練習する'),
@@ -762,7 +777,7 @@
     const ob = store.get('outbox', null); if (ob) store.set('outbox', Object.assign({}, ob, { deltas: keep(ob.deltas) }));
     if (ids) { for (const k of rkeys || []) store.del('last:' + k); return; }
     for (const k of store.keys('last:')) store.del(k);
-    store.del('lastmock'); store.del('lastunit'); lastResult = null;
+    store.del('lastmock'); store.del('lastunit'); lastResult = null; dropMock();
   }
   async function doReset(u) {
     const ids = u ? u.questions.map((q) => q.id) : null; const rkeys = u ? unitResultKeys(u) : null;
@@ -780,7 +795,7 @@
     const lm = !u && store.get('lastmock', null);
     const back = h('div', { class: 'sheet-back', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sheet-t', onclick: (e) => { if (e.target === back) back.remove(); } });
     const msg = h('p', { class: 'small reset-err', role: 'alert' });
-    const ok = h('button', { class: 'btn btn--danger', id: 'reset-ok', disabled: !done && !lm, onclick: async () => {
+    const ok = h('button', { class: 'btn btn--danger', id: 'reset-ok', disabled: !done && !lm && !(!u && mockRun()), onclick: async () => {
       ok.disabled = true; ok.textContent = 'リセットしています…';
       try {
         await doReset(u); back.remove();
@@ -791,7 +806,7 @@
     back.append(h('div', { class: 'sheet' },
       h('h2', { id: 'sheet-t' }, u ? 'この分野の記録をリセットしますか' : '学習記録をリセットしますか'),
       h('p', null, u ? u.label + '「' + u.title + '」の ' + qs.length + '問のうち、解いた ' + done + '問の記録と、この分野の練習の結果を消します。ほかの分野の記録は残ります。'
-        : '解いた ' + done + '問の記録、練習と模擬試験の結果（' + (lm ? '前回 ' + lm.ok + '/' + lm.total : 'なし') + '）、苦手分析、「前回ここ」の印を消します。教則の読んだ位置は残ります。'),
+        : '解いた ' + done + '問の記録、練習と模擬試験の結果（' + (lm ? '前回 ' + lm.ok + '/' + lm.total : 'なし') + '）、苦手分析、一時停止中の模擬試験、「前回ここ」の印を消します。教則の読んだ位置は残ります。'),
       h('p', { class: 'small muted' }, '1週間後・1か月後など、少し忘れたころに解き直すと記憶に定着しやすくなります。' + (syncOn ? 'スマホとパソコンの両方の記録が消え、元に戻せません。' : '消した記録は元に戻せません。')),
       !u ? h('p', { class: 'small muted' }, '分野ごとに消すときは、各分野のページのいちばん下から消せます。') : null,
       msg,
@@ -1352,16 +1367,68 @@
   const stopClock = () => { if (clockId) { clearInterval(clockId); clockId = null; } };
   function startMock() {
     const picked = pickMock(); if (!picked.length) return;
-    session = { kind: 'mock', title: '模擬試験', items: picked.map(makeItem), i: 0, flags: {}, limit: picked.length * SEC_PER_Q, startedAt: Date.now(), panel: false };
-    go('mock');
+    session = { kind: 'mock', title: '模擬試験', items: picked.map(makeItem), i: 0, flags: {}, limit: picked.length * SEC_PER_Q, used: 0, startedAt: Date.now(), panel: false };
+    saveMock(); go('mock');
   }
-  const remain = () => session.limit - (Date.now() - session.startedAt) / 1000;
+  // 一時停止：used＝止めるまでに使った秒数、startedAt＝いま動いている時計の始まり（null なら停止中）。
+  // 途中の状態は端末の 'mockrun' に控え、ホームやリファレンスへ移っても、ページを閉じても続きから解ける
+  const elapsed = (s) => s.used + (s.startedAt ? (Date.now() - s.startedAt) / 1000 : 0);
+  const remain = (s) => s.limit - elapsed(s);
+  function saveMock() {
+    const s = session; if (!s || s.kind !== 'mock') return;
+    store.set('mockrun', { items: s.items.map((it) => ({ id: it.q.id, order: it.order, picked: it.picked })), i: s.i, flags: s.flags, limit: s.limit, used: elapsed(s), at: Date.now() });
+  }
+  function loadMock() {
+    const r = store.get('mockrun', null); if (!r || !Array.isArray(r.items) || !r.items.length) return null;
+    if (r.items.some((x) => !QMAP[x.id])) { store.del('mockrun'); return null; }     // 問題の入れ替えで無くなった問題がある
+    return { kind: 'mock', title: '模擬試験', items: r.items.map((x) => ({ q: QMAP[x.id].q, order: x.order, picked: x.picked, ok: null })), i: r.i || 0, flags: r.flags || {}, limit: r.limit, used: r.used || 0, startedAt: null, panel: false };
+  }
+  const mockRun = () => (session && session.kind === 'mock' ? session : loadMock());
+  function pauseMock() {
+    const s = session; if (!s || s.kind !== 'mock' || !s.startedAt) return;
+    s.used = elapsed(s); s.startedAt = null; saveMock();
+  }
+  function resumeMock() {
+    const s = mockRun(); if (!s) return;
+    session = s; s.startedAt = Date.now(); go('mock');
+  }
+  function dropMock() { store.del('mockrun'); if (session && session.kind === 'mock') session = null; }
+  window.addEventListener('pagehide', saveMock);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveMock(); });
+  // 一時停止中の試験があるのに「はじめる」を押したとき、だまって消さない
+  function askStartMock() {
+    const run = mockRun(); if (!run) { startMock(); return; }
+    const back = h('div', { class: 'sheet-back', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sheet-t', onclick: (e) => { if (e.target === back) back.remove(); } },
+      h('div', { class: 'sheet' },
+        h('h2', { id: 'sheet-t' }, '一時停止中の模擬試験があります'),
+        h('p', null, '残り時間は ' + mmss(remain(run)) + ' です。新しくはじめると、途中の回答は消えます。'),
+        h('div', { class: 'btn-row' },
+          h('button', { class: 'btn', id: 'mock-new', onclick: () => { back.remove(); dropMock(); startMock(); } }, '新しくはじめる'),
+          h('button', { class: 'btn btn--primary', id: 'mock-cont', onclick: () => { back.remove(); resumeMock(); } }, '続きから'))));
+    document.body.append(back); back.querySelector('#mock-cont').focus();
+  }
+  function viewPaused(s) {
+    const n = s.items.filter((it) => it.picked != null).length;
+    put(h('section', { class: 'paused', id: 'paused' },
+      h('h1', null, '一時停止中'),
+      h('p', { class: 'paused-t' }, h('span', null, '残り'), mmss(remain(s))),
+      h('p', null, '問' + (s.i + 1) + 'で止めています。回答は ' + n + '/' + s.items.length + '問です。'),
+      h('button', { class: 'btn btn--primary', id: 'resume', onclick: resumeMock }, '▶ 再開する'),
+      h('button', { class: 'btn', id: 'paused-home', onclick: () => go('home') }, 'ホームに戻る'),
+      h('button', { class: 'btn btn--ghost', id: 'paused-finish', onclick: confirmFinish }, '試験を終了する'),
+      h('p', { class: 'small muted' }, 'ホームに戻っても、アプリを閉じても、続きから解けます。')));
+  }
   function viewMock() {
-    const s = session; const item = s.items[s.i]; const total = s.items.length;
+    const s = session; if (!s.startedAt) { viewPaused(s); return; }
+    saveMock();
+    const item = s.items[s.i]; const total = s.items.length;
     const answeredN = s.items.filter((it) => it.picked != null).length;
-    const clock = h('div', { class: 'clock' }, h('span', { class: 'k' }, '残り'), h('span', { class: 'v', id: 'clock' }, mmss(remain())));
-    const tick = () => { if (!session) return; const r = remain(); const v = document.getElementById('clock'); if (v) v.textContent = mmss(r); clock.classList.toggle('is-low', r <= 60); if (r <= 0) finish(); };
+    const clock = h('div', { class: 'clock' }, h('span', { class: 'k' }, '残り'), h('span', { class: 'v', id: 'clock' }, mmss(remain(s))));
+    const tick = () => { if (session !== s) return; const r = remain(s); const v = document.getElementById('clock'); if (v) v.textContent = mmss(r); clock.classList.toggle('is-low', r <= 60); if (r <= 0) finish(); };
     put(h('div', { class: 'exambar' },
+      h('div', { class: 'examtools' },
+        h('button', { class: 'homebtn', type: 'button', id: 'mock-home', 'aria-label': '一時停止してホームに戻る', onclick: () => go('home') }, h('span', { 'aria-hidden': 'true' }, '⌂'), 'ホーム'),
+        h('button', { class: 'homebtn', type: 'button', id: 'pause', onclick: () => { pauseMock(); render(); } }, h('span', { 'aria-hidden': 'true' }, '⏸'), '一時停止')),
       h('div', { class: 'pos' }, '問 ' + (s.i + 1) + ' ', h('small', null, '/ ' + total)),
       h('button', { class: 'flag', id: 'toggle-panel', type: 'button', 'aria-pressed': String(!!s.panel), onclick: () => { s.panel = !s.panel; render(); } }, s.panel ? '問題に戻る' : '一覧（回答 ' + answeredN + '/' + total + '）'),
       clock));
@@ -1406,14 +1473,14 @@
 
   // ---------- 結果 ----------
   function finish() {
-    const s = session; if (!s) return; stopClock();
+    const s = session; if (!s) return; stopClock(); if (s.kind === 'mock') store.del('mockrun');
     if (s.kind === 'mock') { for (const it of s.items) { it.ok = it.picked != null && isRight(it, it.picked); if (it.picked != null) record(it.q.id, it.ok); } }
     const done = s.kind === 'mock' ? s.items : s.items.filter((it) => it.picked != null);
     const ok = done.filter((it) => it.ok).length;
     // 前回の同じ種類の結果と比べる（模擬試験は前回の模擬試験、練習は同じ名前の練習）
     const key = s.kind === 'mock' ? 'lastmock' : 'last:' + s.title;
     const prev = store.get(key, null);
-    lastResult = { kind: s.kind, title: s.title, backTo: s.backTo || 'home', items: done, ok, total: done.length, used: s.kind === 'mock' ? Math.min(s.limit, (Date.now() - s.startedAt) / 1000) : null, limit: s.limit || null, prev, fresh: true };
+    lastResult = { kind: s.kind, title: s.title, backTo: s.backTo || 'home', items: done, ok, total: done.length, used: s.kind === 'mock' ? Math.min(s.limit, elapsed(s)) : null, limit: s.limit || null, prev, fresh: true };
     if (done.length) store.set(key, { ok, total: done.length, at: Date.now() });
     session = null; go('result');
   }
@@ -1444,7 +1511,7 @@
       cheer ? h('div', { class: 'cheer' + (party ? ' cheer--up' : '') + (fresh ? ' is-anim' : ''), id: 'cheer' }, h('b', null, cheer),
         prevRate != null ? h('span', { class: 'small' }, '前回 ' + r.prev.ok + ' / ' + r.prev.total + '（' + Math.round(prevRate * 100) + '％）→ 今回 ' + pct(r.ok, r.total) + '％') : null) : null,
       r.kind === 'mock' ? h('div', { class: 'judge ' + (rate >= PASS ? 'judge--ok' : 'judge--ng'), id: 'judge' }, rate >= PASS ? '合格ライン（80％程度）に届いています' : '合格ラインまで、あと ' + (need - r.ok) + '問') : null,
-      r.kind === 'mock' ? h('p', { class: 'small muted' }, 'かかった時間 ' + mmss(r.used) + '（制限 ' + mmss(r.limit) + '）。本番は50問・30分で、合格に必要な正答率は80％程度です。') : null,
+      r.kind === 'mock' ? h('p', { class: 'small muted' }, 'かかった時間 ' + mmss(r.used) + '（制限 ' + mmss(r.limit) + '。一時停止の時間は含みません）。本番は50問・30分で、合格に必要な正答率は80％程度です。') : null,
       h('section', { class: 'panel' }, h('h2', null, r.kind === 'mock' ? '科目ごとの正解数' : '単元ごとの正解数'), Object.values(groups).sort((a, b) => a.order - b.order).map((b) => h('div', { class: 'brk' + (r.kind === 'mock' ? ' brk--subj' : '') },
         h('span', null, b.k), h('div', { class: 'meter' }, h('i', { style: 'width:' + pct(b.ok, b.n) + '%' })), h('span', { class: 'r' }, b.ok + ' / ' + b.n)))),
       h('section', null, h('h2', { style: 'margin-bottom:6px' }, '答え合わせ'), h('div', { style: 'border-top:1px solid var(--line)' }, r.items.map((it, k) => {
@@ -1499,6 +1566,7 @@
       const ob0 = store.get('outbox', null); if (ob0) store.set('outbox', Object.assign({}, ob0, { deltas: fresh(ob0.deltas) }));
       for (const k of store.keys('last:')) { const r = store.get(k, null); if (!r || (r.at || 0) <= cr(k.slice(5))) store.del(k); }
       const m0 = store.get('lastmock', null); if (m0 && (m0.at || 0) <= (c.all || 0)) store.del('lastmock');
+      const r0 = store.get('mockrun', null); if (r0 && (r0.at || 0) <= (c.all || 0)) store.del('mockrun');
       if (c.all && (store.get('resetseen', 0) || 0) < c.all) { store.del('lastunit'); store.set('resetseen', c.all); }
     }
     const ob = store.get('outbox', null);
@@ -1542,13 +1610,14 @@
       if (!syncMe.id) return;
       // この画面を開いてから記録が分かるまでの回答（mem）は、いまログインしている本人のもの → 本人の保存先へ移す
       const early = store.get('pending', {}); const earlyRes = {}; for (const k of store.keys('last:')) earlyRes[k] = store.get(k, null);
-      const earlyLm = store.get('lastmock', null);
+      const earlyLm = store.get('lastmock', null); const earlyRun = store.get('mockrun', null);
       PFX = 'dgk1:u:' + syncMe.id + ':';
       // 以前の版（#1359）がアカウントを分けずに置いた記録は、誰のものか分からないので送らずに消す
       try { const old = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('dgk1:') === 0 && k.indexOf('dgk1:u:') !== 0) old.push(k); } old.forEach((k) => localStorage.removeItem(k)); } catch (e) { /* noop */ }
       store.set('pending', addDeltas(store.get('pending', {}), early));
       for (const [k, v] of Object.entries(earlyRes)) if (v) store.set(k, v);
       if (earlyLm) store.set('lastmock', earlyLm);
+      if (earlyRun) store.set('mockrun', earlyRun);
       applyServer(j.state);
       syncOn = true;
       if (store.get('outbox', null) || Object.keys(store.get('pending', {})).length || Object.keys(earlyRes).length || earlyLm) pushSync();
