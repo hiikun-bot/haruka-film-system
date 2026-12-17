@@ -266,6 +266,8 @@
   .mark--ng { background: var(--bad-soft); color: var(--bad); }
   details.rev > summary > span:last-child { font-size: 15px; line-height: 1.65; }
   .rev .inner { padding: 0 0 16px 38px; display: flex; flex-direction: column; gap: 8px; font-size: 15px; }
+  .rev-figs:empty { display: none; }
+  @media (max-width: 679px) { .rev-figs { margin-left: -38px; } }   /* スマホでは図を幅いっぱいに */
   .ans { display: grid; grid-template-columns: 5.5em 1fr; gap: 4px 10px; }
   .ans dt { color: var(--muted); font-size: 13px; padding-top: 2px; }
   .ans dd { margin: 0; }
@@ -1233,12 +1235,21 @@
       })),
       h('p', { class: 'where-legend small muted' }, [['ok', '●', 'できた'], ['half', '◐', '半分'], ['ng', '✕', 'まちがえた'], ['yet', '○', 'まだ']].map(([c, m, l]) => h('span', { class: 'wd--' + c }, h('i', null, m), ' ' + l + '　'))));
   }
+  // 同じ図を1つの画面に何度も出すと、図の中の部品の名前（id）が重なって矢印などが消えることがあるので、出すたびに番号を付ける
+  let figSeq = 0;
+  const figSvg = (id) => {
+    const n = '-f' + (++figSeq); const svg = FIG[id].svg; const ids = new Set([...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+    return svg.replace(/\bid="([^"]+)"/g, (m, x) => 'id="' + x + n + '"')
+      .replace(/url\(#([^)]+)\)/g, (m, x) => (ids.has(x) ? 'url(#' + x + n + ')' : m))
+      .replace(/href="#([^"]+)"/g, (m, x) => (ids.has(x) ? 'href="#' + x + n + '"' : m))
+      .replace(/aria-(labelledby|describedby)="([^"]+)"/g, (m, k, v) => 'aria-' + k + '="' + v.split(/\s+/).map((x) => (ids.has(x) ? x + n : x)).join(' ') + '"');
+  };
   // 答え合わせの下に、その論点の図を出す（図のある論点だけ）
   function topicFigs(q) {
     const t = TMAP[q.topic] && TMAP[q.topic].t; const ids = ((t && t.figures) || []).filter((id) => FIG[id]);
     if (!ids.length) return null;
     return h('div', { class: 'figs-box' }, h('div', { class: 'where-h' }, '🖼 図で見る'),
-      ids.map((id) => h('figure', { class: 'fig', style: 'margin:0', html: FIG[id].svg })));
+      ids.map((id) => h('figure', { class: 'fig', style: 'margin:0', html: figSvg(id) })));
   }
   function pointsMap(item) {
     const { q } = item; const t = TMAP[q.topic].t; const pts = t.points || [];
@@ -1516,12 +1527,15 @@
         h('span', null, b.k), h('div', { class: 'meter' }, h('i', { style: 'width:' + pct(b.ok, b.n) + '%' })), h('span', { class: 'r' }, b.ok + ' / ' + b.n)))),
       h('section', null, h('h2', { style: 'margin-bottom:6px' }, '答え合わせ'), h('div', { style: 'border-top:1px solid var(--line)' }, r.items.map((it, k) => {
         const u = QMAP[it.q.id].u;
-        return h('details', { class: 'rev', open: !it.ok && wrong.length <= 3 },
+        // 図は開いたときに入れる（50問ぶんを最初から並べると重くなるため）
+        const figSlot = h('div', { class: 'rev-figs' });
+        return h('details', { class: 'rev', ontoggle: (e) => { if (e.currentTarget.open && !figSlot.firstChild) { const f = topicFigs(it.q); if (f) figSlot.append(f); } }, open: !it.ok && wrong.length <= 3 },
           h('summary', null, h('span', { class: 'mark ' + (it.ok ? 'mark--ok' : 'mark--ng'), 'aria-label': it.ok ? '正解' : '不正解' }, it.ok ? '○' : '×'), h('span', null, h('span', { class: 'small muted' }, '問' + (k + 1) + '　' + u.subject), h('br'), stemText(it.q))),
           h('div', { class: 'inner' },
             h('dl', { class: 'ans', style: 'margin:0' }, h('dt', null, 'あなたの答え'), h('dd', null, pickedLabel(it)), h('dt', null, '正しい答え'), h('dd', null, rightLabel(it))),
             it.q.aim ? h('div', { class: 'aim' }, h('div', { class: 'where-h' }, '🎯 この問題のねらい'), h('p', null, it.q.aim)) : null,
             h('p', null, it.q.explanation),
+            figSlot,
             h('p', { class: 'note' }, '教則：' + TMAP[it.q.topic].t.kyosoku),
             qCrop(it.q) || h('div', { class: 'links' }, kyoChip(TMAP[it.q.topic].t, it.q)),
             h('div', { class: 'links' }, videoChip(it.q))));
