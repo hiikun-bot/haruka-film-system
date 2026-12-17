@@ -615,6 +615,13 @@
     return pool;
   };
   const mockSize = () => { const pool = examPool(); const total = EXAM_SUBJ.reduce((n, s) => n + pool[s].length, 0); return { n: total >= FULL_N ? FULL_N : Math.min(MINI_N, total), total }; };
+  // 出す順（2026-12-17 さとるさん指定）：まだ解いていない問題 → 前回まちがえた問題 → 正解した問題は、解いてから日がたったもの
+  const isNew = (q) => !(progress[q.id] && progress[q.id].n);
+  const mockTiers = (qs) => {
+    const old = (a, b) => (progress[a.id].at || 0) - (progress[b.id].at || 0); const seen = qs.filter((q) => !isNew(q));
+    return [shuffle(qs.filter(isNew)), seen.filter((q) => !progress[q.id].last).sort(old), ...seen.filter((q) => progress[q.id].last).sort(old).map((q) => [q])];
+  };
+  const mockNew = () => Object.values(examPool()).flat().filter(isNew).length;
   function pickMock() {
     const pool = examPool(); const { n } = mockSize();
     const want = {}; let sum = 0;
@@ -625,10 +632,13 @@
     while (sum > n && guard++ < 500) for (const s of EXAM_SUBJ) if (sum > n && want[s] > 0) { want[s]--; sum--; }
     const picked = [];
     for (const s of EXAM_SUBJ) {   // 単元に偏らないよう、単元ごとの山から順に1問ずつ取る
-      const byUnit = {};
-      for (const q of shuffle(pool[s])) { const id = QMAP[q.id].u.id; (byUnit[id] = byUnit[id] || []).push(q); }
-      const piles = shuffle(Object.values(byUnit)); let got = 0;
-      while (got < want[s]) { let took = false; for (const pile of piles) if (pile.length && got < want[s]) { picked.push(pile.pop()); got++; took = true; } if (!took) break; }
+      let got = 0;
+      for (const tier of mockTiers(pool[s])) {
+        if (got >= want[s]) break;
+        const byUnit = {}; for (const q of tier) { const id = QMAP[q.id].u.id; (byUnit[id] = byUnit[id] || []).push(q); }
+        const piles = shuffle(Object.values(byUnit));
+        while (got < want[s]) { let took = false; for (const pile of piles) if (pile.length && got < want[s]) { picked.push(pile.shift()); got++; took = true; } if (!took) break; }
+      }
     }
     return shuffle(picked);
   }
@@ -752,6 +762,7 @@
         h('p', { class: 'small muted' }, full
           ? '本番と同じ50問・30分です。4つの科目（規則、システム、操縦者及び運航体制、リスク管理）から出題します。答え合わせは最後にまとめて行います。'
           : '本番は50問・30分。いまは問題が' + total + '問なので、同じペース（1問36秒）で' + n + '問を解きます。答え合わせは最後にまとめて行います。'),
+        h('p', { class: 'small', id: 'mock-new-n' }, mockNew() ? 'まだ解いていない問題から先に出します（残り ' + mockNew() + '/' + total + '問）。足りない分は、まちがえた問題から出します。' : '全' + total + '問を一度は解きました。まちがえた問題と、しばらく解いていない問題から先に出します。'),
         h('button', { class: 'btn btn--primary', id: 'start-mock', disabled: n === 0, onclick: askStartMock }, '模擬試験をはじめる'),
         h('button', { class: 'btn', id: 'start-mock-learn', disabled: n === 0, style: 'margin-top:8px', onclick: () => startPractice(pickMock(), '本番形式（1問ずつ答え合わせ）', 'home') }, '同じ形で、1問ずつ答え合わせしながら解く')),
       h('section', { class: 'btn-row' },
