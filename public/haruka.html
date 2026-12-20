@@ -1788,6 +1788,9 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 .wh-tip-wrap:hover .wh-tip-pop{display:block}
 #cd-drop-zone.drag-over{border-color:var(--em-dark);background:var(--em-pale)!important;}
 #cd-drop-zone.drag-over div{color:var(--em-dark)!important;}
+/* アップロードできない人には、欄の中身の代わりに理由の一文だけ出す（.cd-upload-locked は updateCreativeCommentLabel が付ける） */
+#cd-upload-section:not(.cd-upload-locked) > #cd-upload-denied{display:none;}
+#cd-upload-section.cd-upload-locked > :not(#cd-upload-denied){display:none!important;}
 
 /* ハンバーガーボタン */
 .ham-btn{display:none;flex-direction:column;justify-content:center;gap:5px;background:transparent;border:none;cursor:pointer;padding:8px;z-index:1;flex-shrink:0}
@@ -10634,6 +10637,13 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <!-- アップロードセクション。タイトルはステータスに応じて updateCreativeCommentLabel() で
            「納品ファイルアップロード」/「修正版アップロード」を出し分ける。 -->
       <div id="cd-upload-section" style="background:var(--surface);border:0.5px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px">
+        <!-- アップロードできない人（このクリエイティブの担当に入っていない人）に、欄の中身の代わりに出す一文。
+             切り替えは updateCreativeCommentLabel() が付ける .cd-upload-locked（サーバーの perm.can_edit）。
+             欄の中に置くのは、2カラム表示で欄ごと右へ移るときに一緒に動くようにするため -->
+        <div id="cd-upload-denied" style="font-size:12px;color:var(--text-muted);line-height:1.7">
+          🔒 このクリエイティブの担当に入っていないため、ファイルのアップロードはできません。<br>
+          アップロードが必要なときは、案件の担当ディレクター・プロデューサーに担当へ追加してもらってください。
+        </div>
         <div id="cd-upload-section-title" style="font-size:12px;font-weight:600;color:var(--em-dark);letter-spacing:0.1em;margin-bottom:12px">納品ファイルアップロード</div>
 
 
@@ -50050,6 +50060,11 @@ function updateCreativeCommentLabel(status) {
     const _cdUploadTitle = document.getElementById('cd-upload-section-title');
     if (_cdUploadTitle) _cdUploadTitle.textContent = '納品ファイルアップロード';
   }
+
+  // アップロード欄の中身は、このクリエイティブを触れる人（サーバーの perm.can_edit）にだけ出す。
+  // 担当に入っていない人がファイルを選んでも、サーバーが 403 で断る（POST /creatives/:id/upload ほか）。
+  // 欄ごと消すと「なぜ無いのか」が分からないので、欄は残して中身を理由の一文（#cd-upload-denied）に差し替える（CSS）
+  if (uploadSection) uploadSection.classList.toggle('cd-upload-locked', !crCanEdit(currentCreativeDetail));
 }
 
 // 管理者によるステータス強制ジャンプ（戻し含む）

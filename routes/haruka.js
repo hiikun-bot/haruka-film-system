@@ -14714,6 +14714,37 @@ const creativeAssignSelfLeaderMessage = (role) =>
 const CREATIVE_EDIT_FORBIDDEN =
   'このクリエイティブを編集する権限がありません（編集できるのは 管理者・秘書・プロデューサー・PD、案件の担当ディレクター・プロデューサー、' +
   'チームのリーダー、そのクリエイティブの担当者です）';
+const CREATIVE_UPLOAD_FORBIDDEN =
+  'このクリエイティブの担当に入っていないため、ファイルのアップロード・取り消しはできません（できるのは 管理者・秘書・プロデューサー・PD、' +
+  '案件の担当ディレクター・プロデューサー、チームのリーダー、そのクリエイティブの担当者です）';
+
+// ファイルのアップロード・取り消しの前に「このクリエイティブを触ってよい人か」を確かめるミドルウェア。
+// 以前は確認が無く、ログインしていれば担当外のクリエイティブにもファイルを足したり取り消したりできた（2026-12-20 修正）。
+// 判定はクリエイティブの編集と同じ judgeCreativeEdit（実効ロールの集合判定・X-View-As 尊重。ADR 015 A）。
+// 画面は同じ判定の結果（perm.can_edit）でアップロード欄を出し分ける。
+// ファイル本体を受け取る multer より前に置くこと（担当外の人の大きなファイルを受け取らないため）
+//   paramName … クリエイティブ ID が入っている URL パラメータの名前
+function requireCreativeFileWrite(paramName = 'id') {
+  return async (req, res, next) => {
+    try {
+      const denied = await checkCreativeFileWrite(req, req.params[paramName]);
+      if (denied) return res.status(denied.status).json({ error: denied.error });
+      next();
+    } catch (e) {
+      res.status(500).json({ error: e?.message || String(e) });
+    }
+  };
+}
+// 上の判定の本体。不可なら { status, error } を返す（可なら null）。
+// URL にクリエイティブ ID が無いルート（ファイル ID から引くもの）はこちらを直接呼ぶ
+async function checkCreativeFileWrite(req, creativeId) {
+  const ctx = await loadCreativePermContext(req, creativeId);
+  if (!ctx.ok) return { status: ctx.status, error: ctx.error };
+  const j = CREATIVE_PERM.judgeCreativeEdit({
+    canManageAll: ctx.canManageAll, userId: ctx.userId, project: ctx.project, team: ctx.team, myRoles: ctx.myRoles,
+  });
+  return j.allowed ? null : { status: 403, error: CREATIVE_UPLOAD_FORBIDDEN };
+}
 
 // 担当者の変更を判定して、不可なら { status, error } を返す（可なら null）。
 //   selfAdds … この変更で自分が新しく入る役割
@@ -15067,7 +15098,8 @@ router.get('/creatives/:id/drive-folder', requireAuth, async (req, res) => {
 });
 
 // ファイルアップロード（Google Drive）
-router.post('/creatives/:id/upload', upload.single('file'), async (req, res) => {
+// 担当の確認（requireCreativeFileWrite）は、ファイル本体を受け取る upload.single より前に置く
+router.post('/creatives/:id/upload', requireCreativeFileWrite('id'), upload.single('file'), async (req, res) => {
   const creativeId = req.params.id;
   const { width, height } = req.body;
   let { generated_name } = req.body;
@@ -15253,7 +15285,7 @@ const CREATIVE_RESUMABLE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/
 
 // ----- 1) Resumable セッション発行 -----
 // Body: { filename, fileSize, mimeType, version? }
-router.post('/creatives/:id/upload-session/init', async (req, res) => {
+router.post('/creatives/:id/upload-session/init', requireCreativeFileWrite('id'), async (req, res) => {
   try {
     const creativeId = req.params.id;
     const filename = String(req.body?.filename || '').trim();
@@ -15354,7 +15386,7 @@ router.post('/creatives/:id/upload-session/init', async (req, res) => {
 
 // ----- 2) 完了登録（公開権限 + creative_files INSERT + faststart） -----
 // Body: { driveFileId, version, generated_name, original_name?, mimeType?, width?, height?, fileSize? }
-router.post('/creatives/:id/upload-session/complete', async (req, res) => {
+router.post('/creatives/:id/upload-session/complete', requireCreativeFileWrite('id'), async (req, res) => {
   try {
     const creativeId = req.params.id;
     const driveFileId = String(req.body?.driveFileId || '').trim();
@@ -15470,7 +15502,7 @@ router.post('/creatives/:id/upload-session/complete', async (req, res) => {
 //   - Drive 上の原本ファイル + faststart プレビュー版を best-effort で削除（失敗しても DB 削除は続行）
 //   - creative_files DELETE → 関連する creative_file_comments / likes / checklist は ON DELETE CASCADE 想定。
 //     CASCADE 未設定のレガシー DB でもメイン取り消しは成功させたいので、子テーブル削除は best-effort。
-router.delete('/creatives/:cid/files/:fid', requireAuth, async (req, res) => {
+router.delete('/creatives/:cid/files/:fid', requireAuth, requireCreativeFileWrite('cid'), async (req, res) => {
   const { cid, fid } = req.params;
   try {
     // 1) 対象ファイルを取得
@@ -16062,15 +16094,18 @@ router.get('/files/:fileId/stream/transcode', async (req, res) => {
 });
 
 // 特例請求可能フラグ（管理者のみ）
-router.post('/creatives/:id/special-payable', async (req, res) => {
-  const { reason, approved_by } = req.body;
+// このフラグが立つと、納品前のクリエイティブが請求明細の候補に入る。
+// 以前は権限の確認が無く、ログインしていれば誰でも立てられた（2026-12-20 修正）。
+// 承認者はログイン中の本人で記録する（body の approved_by は使わない。他人の名前で記録できてしまうため）
+router.post('/creatives/:id/special-payable', requireAuth, requireRole('admin'), async (req, res) => {
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
   if (!reason) return res.status(400).json({ error: '理由は必須です' });
   const { data, error } = await supabase
     .from('creatives')
     .update({
       special_payable: true,
       special_payable_reason: reason,
-      special_payable_by: approved_by,
+      special_payable_by: req.user.id,
       special_payable_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
     })
@@ -26537,15 +26572,26 @@ alert("マーカーを " + added + " 件追加しました");
 });
 
 // Premiere紐づけ登録
+// ファイルの行を書き換えるので、そのファイルのクリエイティブを触ってよい人だけ（アップロード・取り消しと同じ判定）
 router.post('/creative-files/:fid/link-premiere', requireAuth, async (req, res) => {
-  const { premiere_project_id } = req.body;
+  const { premiere_project_id } = req.body || {};
   if (!premiere_project_id) return res.status(400).json({ error: 'premiere_project_id is required' });
-  const { error } = await supabase
-    .from('creative_files')
-    .update({ premiere_project_id })
-    .eq('id', req.params.fid);
-  if (error) return res.status(500).json({ error: error.message });
-  res.json({ ok: true });
+  try {
+    const { data: file, error: fErr } = await supabase
+      .from('creative_files').select('id, creative_id').eq('id', req.params.fid).maybeSingle();
+    if (fErr) return res.status(500).json({ error: fErr.message });
+    if (!file) return res.status(404).json({ error: '対象ファイルが見つかりません' });
+    const denied = await checkCreativeFileWrite(req, file.creative_id);
+    if (denied) return res.status(denied.status).json({ error: denied.error });
+    const { error } = await supabase
+      .from('creative_files')
+      .update({ premiere_project_id })
+      .eq('id', req.params.fid);
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || String(e) });
+  }
 });
 
 // Premiere用マーカーJSON（UXPパネルから呼ばれる）
@@ -26867,6 +26913,13 @@ router.post('/users/:id/reset-password', requireAuth, async (req, res) => {
 // 一覧取得
 //   ?category=video|design  カテゴリ絞り込み（未指定=全件）
 //   ?active_only=true|false  アクティブのみ（既定 true）
+// 既定単価（default_unit_price）は見積の標準単価＝請求側の金額なので、見てよい人にだけ返す:
+//   請求単価を見られる人（project.client_price）・マスター画面を開ける人（master.page）・
+//   品目マスターを書き換えられる人（project.create_edit。下の POST / PUT と同じ権限。
+//   書ける人に隠すと、編集欄が空のまま保存されて単価が消えるため）。
+//   それ以外の人には品目名などはそのまま、既定単価だけ外して返す（ADR 015 B）。
+//   キャッシュは役割で分かれないので、外すのは必ずキャッシュから取り出したあと
+const ITEM_NAME_MASTER_PRICE_KEYS = ['project.client_price', 'master.page', 'project.create_edit'];
 router.get('/item-name-master', async (req, res) => {
   const { category, active_only } = req.query;
   if (category && !['video', 'design'].includes(category)) {
@@ -26885,7 +26938,10 @@ router.get('/item-name-master', async (req, res) => {
       if (error) throw new Error(error.message);
       return data || [];
     });
-    res.json(out);
+    const codes = await getEffectiveRoleCodes(req);
+    const allowed = await Promise.all(ITEM_NAME_MASTER_PRICE_KEYS.map(key => roleCodesHavePermission(codes, key)));
+    if (allowed.some(v => v === true)) return res.json(out);
+    res.json(out.map(({ default_unit_price: _price, ...rest }) => rest));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
