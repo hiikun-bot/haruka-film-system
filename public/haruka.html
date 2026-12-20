@@ -21258,7 +21258,13 @@ function setPreviewRole(role) {
       loadMasterPage();
     }
   }
+  // クリエイティブ: 一覧（allCreatives）と詳細（_cdFetchPayload のキャッシュ・3分）は、取ったときの役割の中身
+  // （perm＝編集・担当変更・削除・アップロードの可否、単価の項目）を持っている。切り替え前の役割の中身が
+  // 残ると「サーバーは断るのに、画面にはアップロード欄や削除ボタンが出たまま」になるので、
+  // 詳細のキャッシュを捨てて一覧を取り直す（ADR 015）。取り直しが終わるまでは、いまの一覧を新しい役割の出し分けで描き直しておく
+  try { if (typeof _cdInvalidateCache === 'function') _cdInvalidateCache(); } catch (_) {}
   renderCreatives();
+  if (typeof loadCreatives === 'function') loadCreatives();
 }
 
 // ロールに応じたUI全体の適用
