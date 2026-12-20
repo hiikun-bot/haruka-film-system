@@ -32,6 +32,8 @@ const SAFE_IMAGE = require('../utils/safe-image');
 const JOIN_REQ = require('../utils/project-join-request');
 // クリエイティブの削除・担当者の変更・編集の権限判定（純関数・jest）
 const CREATIVE_PERM = require('../utils/creative-permissions');
+// 単価・請求額を見てよい人にだけ返すための絞り込み（純関数・jest）
+const PRICE_VIS = require('../utils/price-visibility');
 // 請求書番号の採番（JST の年月・番号の重複は取り直し）。メンバー請求書・クライアント請求書で共用
 const INVOICE_NO = require('../utils/invoice-number');
 // クライアント請求書の明細・金額のサーバー計算と照合
@@ -61,6 +63,15 @@ const {
   isBuiltinField,
   isAllowedCustomType,
 } = require('../utils/category-fields');
+
+// 単価・請求額をどこまで返してよいか（実効ロールで判定・ADR 015 B）
+async function priceVisibilityOf(req) {
+  return PRICE_VIS.resolvePriceVisibility(await getEffectiveRoleCodes(req), roleCodesHavePermission);
+}
+// creatives の行をそのまま返す所で、請求額の列（override_client_amount / client_fee）を権限の無い人に返さない
+async function withoutClientPrices(req, body) {
+  return (await priceVisibilityOf(req)).canViewClientPrice ? body : PRICE_VIS.stripClientPrices(body);
+}
 
 // ==================== ロール判定ヘルパー（dual-read 期間用） ====================
 // Stage 0 / Step 2 (ADR 003): authorization 経路の role 判定はこのヘルパー経由で行う。
@@ -1268,7 +1279,9 @@ router.get('/projects/:id', async (req, res) => {
       .maybeSingle();
     if (!catRes.error) primary_category = catRes.data || null;
   }
-  res.json({ ...(data || {}), primary_category });
+  // 成果物グループの請求単価・支払単価は、見てよい人にだけ返す
+  const project_estimate_lines = await visibleLineFor(req, data?.project_estimate_lines || []);
+  res.json({ ...(data || {}), project_estimate_lines, primary_category });
 });
 
 // タグ配列を正規化: 文字列化 → trim → 空除去 → 重複除去 → 長さ上限 32
@@ -3187,25 +3200,17 @@ router.get('/projects/:project_id/lines', requireAuth, async (req, res) => {
   // クライアント請求単価は権限 project.client_price を持つロールのみ閲覧可。
   // 持たないロールにはレスポンスから列ごと除外する（ADR 015 B-4）。
   // 既定: admin / producer / producer兼director / secretary は可、director単独・editor・designer は不可。
-  const codes = await getEffectiveRoleCodes(req);
-  const canViewClientPrice = await roleCodesHavePermission(codes, 'project.client_price');
-  let rows = data || [];
+  // 承認前の控え（pricing_prev_snapshot）に入っている支払単価も、単価を編集できる人だけ（ADR 037）。
+  const rows = data || [];
   await attachPricingRequesters(rows);
-  if (!canViewClientPrice) {
-    rows = rows.map(stripClientPriceFromLine);
-  }
-  res.json(rows);
+  res.json(await visibleLineFor(req, rows));
 });
 
-// project.client_price を持たないロール向けに client_unit_price を落とす（ADR 037: スナップショット内も同様）
-function stripClientPriceFromLine(row) {
-  if (!row) return row;
-  const { client_unit_price, ...rest } = row;
-  if (rest.pricing_prev_snapshot && typeof rest.pricing_prev_snapshot === 'object') {
-    const { client_unit_price: _c, installments: _i, ...snapRest } = rest.pricing_prev_snapshot;
-    rest.pricing_prev_snapshot = snapRest;
-  }
-  return rest;
+// 成果物グループの行（1 行でも配列でも）を、見てよい金額だけにして返す。保存系の返事も必ずここを通す
+async function visibleLineFor(req, lineOrRows) {
+  const vis = await priceVisibilityOf(req);
+  const one = (l) => PRICE_VIS.visibleLine(l, vis, req.user?.id);
+  return Array.isArray(lineOrRows) ? lineOrRows.map(one) : one(lineOrRows);
 }
 
 // カテゴリの制作ロール（render_kind が video→editor / それ以外→designer）の role_id を返す。
@@ -3683,7 +3688,7 @@ router.post('/projects/:project_id/lines', requireAuth, requireAnyPermission('pr
     if (!refetched.error && refetched.data) data = refetched.data;
   }
 
-  res.json(data);
+  res.json(await visibleLineFor(req, data));
 });
 
 // PUT /api/projects/:project_id/lines/:line_id  部分更新
@@ -3830,7 +3835,7 @@ router.put('/projects/:project_id/lines/:line_id', requireAuth, requireAnyPermis
     if (pricingTouched) await applyPricingApprovalAfterWrite(req, [lineId], { projectId, snapshots: pricingSnapshots });
     // no-op: 既存をそのまま返す（フロントの fetch 再実行と整合性を保つ）
     const { data: row } = await selectLineRowById(lineId);
-    return res.json(pricingSplit ? { ...row, pricing_split: pricingSplit } : row);
+    return res.json(await visibleLineFor(req, pricingSplit ? { ...row, pricing_split: pricingSplit } : row));
   }
 
   const { error: updErr } = await supabase
@@ -3850,7 +3855,7 @@ router.put('/projects/:project_id/lines/:line_id', requireAuth, requireAnyPermis
   if (pricingTouched) await applyPricingApprovalAfterWrite(req, [lineId], { projectId, snapshots: pricingSnapshots });
   const { data, error } = await selectLineRowById(lineId);
   if (error) return res.status(500).json({ error: error.message });
-  res.json(pricingSplit ? { ...data, pricing_split: pricingSplit } : data);
+  res.json(await visibleLineFor(req, pricingSplit ? { ...data, pricing_split: pricingSplit } : data));
 });
 
 // DELETE /api/projects/:project_id/lines/:line_id  削除
@@ -3992,7 +3997,7 @@ router.post('/projects/:project_id/lines/:line_id/duplicate', requireAuth, requi
 
   const { data, error } = await selectLineRowById(newLineId);
   if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
+  res.json(await visibleLineFor(req, data));
 });
 
 // GET /api/projects/:project_id/lines/:line_id/creatives  紐付くクリエイティブ一覧
@@ -4048,7 +4053,7 @@ router.patch('/projects/:project_id/lines/reorder', requireAuth, requireAnyPermi
   const { data: updated, error: refErr } = await runLineSelectWithFallback(refQuery);
   if (refErr) return res.status(500).json({ error: refErr.message });
   await attachPricingRequesters(updated || []);
-  res.json(updated || []);
+  res.json(await visibleLineFor(req, updated || []));
 });
 
 // ==================== 単価の承認 / 差し戻し（ADR 037 Decision 4） ====================
@@ -4411,7 +4416,8 @@ router.get('/projects/:project_id/fixed-items', requireAuth, async (req, res) =>
     const bT = b.created_at ? Date.parse(b.created_at) : 0;
     return aT - bT;
   });
-  res.json(rows);
+  // 追加収入はクライアントへの請求額、経費は支払額。それぞれ見てよい人にだけ返す
+  res.json(PRICE_VIS.visibleFixedItems(rows, await priceVisibilityOf(req), req.user?.id));
 });
 
 // POST /api/projects/:project_id/fixed-items  新規作成
@@ -5566,7 +5572,8 @@ router.get('/projects/:project_id/lines/:line_id/costs', requireAuth, async (req
     }
     return res.status(500).json({ error: error.message });
   }
-  res.json(data || []);
+  // ほかのメンバーの支払単価は、単価を編集できる人だけ。それ以外の人には自分あての行だけ返す
+  res.json(PRICE_VIS.visibleCostRows(data, await priceVisibilityOf(req), req.user?.id));
 });
 
 // POST /api/projects/:project_id/lines/:line_id/costs  新規作成
@@ -6290,14 +6297,10 @@ router.get('/projects/:project_id/lines/:line_id/installments', requireAuth, asy
     }
     return res.status(500).json({ error: error.message });
   }
-  let rows = data || [];
-  // クライアント請求額は project.client_price 権限のみ閲覧可（lines GET の client_unit_price と同じ絞り込み・ADR 015）
-  const codes = await getEffectiveRoleCodes(req);
-  const canViewClientPrice = await roleCodesHavePermission(codes, 'project.client_price');
-  if (!canViewClientPrice) {
-    rows = rows.map(({ client_amount, ...rest }) => rest);
-  }
-  res.json(rows);
+  // クライアント請求額は project.client_price、ほかの人への支払額は単価を編集できる人だけ（lines GET と同じ絞り込み・ADR 015）
+  const vis = await priceVisibilityOf(req);
+  const rows = PRICE_VIS.visibleCostRows(data, vis, req.user?.id, 'payee_user_id');
+  res.json(vis.canViewClientPrice ? rows : PRICE_VIS.stripClientPrices(rows));
 });
 
 // 共通: installments の body バリデーション（partial=true は PUT 用）
@@ -6533,9 +6536,11 @@ async function loadMonthlyFeeLines(projectId) {
 //   → [{ line_id, payee_user_id, payee_name, payment_amount, client_amount?, start_month, end_month, months }]
 router.get('/projects/:project_id/monthly-fees', requireAuth, async (req, res) => {
   try {
-    const lines = await loadMonthlyFeeLines(req.params.project_id);
-    const codes = await getEffectiveRoleCodes(req);
-    const canViewClientPrice = await roleCodesHavePermission(codes, 'project.client_price');
+    const vis = await priceVisibilityOf(req);
+    const { canViewClientPrice } = vis;
+    // ほかの人の月額は、単価を編集できる人だけ
+    const lines = (await loadMonthlyFeeLines(req.params.project_id))
+      .filter(l => PRICE_VIS.visibleCostRows([l.cost], vis, req.user?.id).length > 0);
     const payeeIds = [...new Set(lines.map(l => l.cost.user_id))];
     const { data: users } = payeeIds.length
       ? await supabase.from('users').select('id, full_name, nickname').in('id', payeeIds)
@@ -6742,7 +6747,8 @@ router.put('/projects/:project_id/monthly-fee', requireAuth, requireAnyPermissio
 //                      （line 単位でカウント。creative 単位ではない）
 //   totalCreatives   = 今月納期の creatives 件数（line_id を問わず）
 //   completedCreatives = 同上 status='納品' の件数
-router.get('/dashboard/revenue-summary', async (req, res) => {
+// 売上の数字なので、請求単価を見てよい人だけ（画面で使うのは管理者のホームだけ）
+router.get('/dashboard/revenue-summary', requireAuth, requirePermission('project.client_price'), async (req, res) => {
   // JST 基準で「今月」を決める（Railway は UTC 動作。getFullYear()/getMonth() の
   // サーバーローカル依存だと JST 月初 0:00〜8:59 に前月扱いになる）
   const [jstYear, jstMonth] = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }).split('-').map(Number);
@@ -11309,7 +11315,7 @@ router.get('/creatives/:id', async (req, res) => {
   // 読めなかったときは出さない側に倒す（押してもサーバーが止めるが、押せないボタンを見せない）
   data.perm = await creativeUiPermissionsFor(req, data, permBase, permTeamPromise);
 
-  res.json(data);
+  res.json(await withoutClientPrices(req, data));
 });
 
 // 結果を使う場所より前で読み出しを走らせておくための印。
@@ -11676,7 +11682,7 @@ router.post('/creatives/bulk', async (req, res) => {
     console.warn('[bulk] advance serial failed:', e?.message || e);
   }
 
-  res.json({ ok: true, count: data.length, creatives: data, next_serial_after: advancedTo, serial_digits: serialDigits, serial_source: serialSource });
+  res.json({ ok: true, count: data.length, creatives: await withoutClientPrices(req, data), next_serial_after: advancedTo, serial_digits: serialDigits, serial_source: serialSource });
 });
 
 // 個別登録
@@ -11820,7 +11826,7 @@ router.post('/creatives', async (req, res) => {
     }
   })();
 
-  res.json(data);
+  res.json(await withoutClientPrices(req, data));
 });
 
 // クリエイティブ更新
@@ -12653,10 +12659,10 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
     return res.status(500).json({
       error: '担当者の保存に失敗しました（他の項目は保存済みです）。画面を開き直して担当者を確かめ、もう一度保存してください',
       partial: true,
-      creative: data,
+      creative: await withoutClientPrices(req, data),
     });
   }
-  res.json(data);
+  res.json(await withoutClientPrices(req, data));
 });
 
 // ============================================================
@@ -13463,7 +13469,7 @@ router.put('/creatives/:id/edit-mode', requireAuth, async (req, res) => {
     syncCreativeLineId(creativeId).catch(e => console.warn('[line_id] sync failed:', e.message));
   }
 
-  res.json({ ok: true, creative: updated, log_count: logRows.length });
+  res.json({ ok: true, creative: await withoutClientPrices(req, updated), log_count: logRows.length });
 });
 
 // GET /api/creatives/:id/edit-logs
@@ -13485,14 +13491,15 @@ router.get('/creatives/:id/edit-logs', requireAuth, async (req, res) => {
   }
   const avatarMap = await avatarMapPromise;
   (data || []).forEach(l => applyAvatarRef(l.editor, avatarMap));
-  res.json(data || []);
+  // 単価の上書きの記録は旧値・新値が金額なので、見てよい人にだけ返す
+  res.json(PRICE_VIS.visibleEditLogs(data, await priceVisibilityOf(req)));
 });
 
 // ==================== ADR 013: クリエイティブ単価上書き ====================
 // 詳細: docs/design/decisions/012-creative-level-rate-overrides.md
 // migrations: 2026-05-10_creative_rate_overrides.sql
 //
-// - GET /api/creatives/:id/rate-overrides   読み取り（誰でも）
+// - GET /api/creatives/:id/rate-overrides   admin のみ（請求単価と全員の支払単価が入るため。画面も admin だけ）
 // - PUT /api/creatives/:id/rate-overrides   admin のみ
 //
 // creatives.override_client_amount: クライアント請求額の上書き（NULL=line 継承）
@@ -13510,7 +13517,7 @@ function _isMissingCostOverridesTable(err) {
 }
 
 // GET /api/creatives/:id/rate-overrides
-router.get('/creatives/:id/rate-overrides', requireAuth, async (req, res) => {
+router.get('/creatives/:id/rate-overrides', requireAuth, requireRole('admin'), async (req, res) => {
   const creativeId = req.params.id;
 
   const { data: creative, error: cErr } = await supabase
@@ -14118,7 +14125,7 @@ router.post('/creatives/:id/admin-status', requireAuth, async (req, res) => {
     to: newStatus,
     deleted_invoice_items: deletedItemIds.length,
     affected_invoices: affectedInvoiceIds.length,
-    creative: updated,
+    creative: await withoutClientPrices(req, updated),
     warning: adminStatusWarnings.length ? adminStatusWarnings.join('\n') : null,
   });
 });
@@ -14410,7 +14417,7 @@ router.post('/creatives/:id/delivery-revert', requireAuth, async (req, res) => {
       deleted_invoice_items: deletedItemIds.length,
       affected_invoices: Object.keys(removedByInvoice).length,
       warning: draftWarning,
-      creative: updated,
+      creative: await withoutClientPrices(req, updated),
     });
   } catch (e) {
     console.error('[delivery-revert]', e);
@@ -16071,7 +16078,7 @@ router.post('/creatives/:id/special-payable', async (req, res) => {
     .select()
     .single();
   if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
+  res.json(await withoutClientPrices(req, data));
 });
 
 // ==================== アサイン ====================
@@ -24654,7 +24661,8 @@ router.delete('/master/items/:id', requireAuth, requirePermission('master.page')
 //     - project_fixed_items(item_type='revenue', not cancelled) を加算
 //   実績は cycle に紐付く creatives の本数 × line.client_unit_price で近似する
 //   （line ベースに移行する過渡期のため、本数集計は creative_type の文字列マッチを継続）
-router.get('/dashboard/monthly-forecast', async (req, res) => {
+// 案件ごとの請求単価・売上を返すので、請求単価を見てよい人だけ（画面で使うのは管理者のホームだけ）
+router.get('/dashboard/monthly-forecast', requireAuth, requirePermission('project.client_price'), async (req, res) => {
   const year = parseInt(req.query.year) || new Date().getFullYear();
   const month = parseInt(req.query.month) || (new Date().getMonth() + 1);
 
