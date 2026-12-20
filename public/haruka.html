@@ -2757,6 +2757,8 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 <script src="/js/drive-folder-url.js"></script>
 <!-- 🧾 請求書の「提出後に直すためのロック解除」（utils/invoice-unlock.js を server.js が配信・ADR 046 追補 2026-11-22）。ロック解除／差し戻しの見分けと理由の検証をサーバーと共有。インラインJSが参照するため defer なし -->
 <script src="/js/invoice-unlock.js"></script>
+<!-- アップロードに続けてチェック依頼まで送る: 出してよい場面の判定と文面の下書き（utils/upload-submit.js・jest あり） -->
+<script src="/js/upload-submit.js"></script>
 </head>
 <body>
 <div id="toast-container"></div>
@@ -10702,6 +10704,9 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
             </div>
           </div>
         </div>
+        <!-- アップロードに続けてチェック依頼まで送るパネル（public/js/cd-auto-submit.js が描く）。
+             cd-upload-preview はアップロード完了時に隠れるので、その外に置く。 -->
+        <div id="cd-autosubmit-panel" style="display:none;background:var(--em-pale);border:1.5px solid var(--em-dark);border-radius:10px;padding:14px 18px;margin-top:14px"></div>
       </div>
 
       <!-- アップロード済みファイル一覧 -->
@@ -49360,6 +49365,8 @@ async function openCreativeDetail(id) {
   document.getElementById('cd-upload-confirm').style.display = 'none';
   document.getElementById('cd-manual-upload-btn').style.display = '';
   uploadFileData = null;
+  // 前に出していた「終わったら送りますか？」パネルを残さない（アップロード中の同じクリエイティブなら出し直す）
+  try { if (typeof cdAutoSubmitOnOpen === 'function') cdAutoSubmitOnOpen(); } catch (_) {}
   // ドロップゾーンのラベルを初期表示に戻す。これを怠ると前回選択したファイル名が
   // 残骸として残り、ユーザーが「ファイルが入っている＝アップロード済み」と誤認したまま
   // 未送信で「Wチェックへ回す」等を押してしまう（バグ報告: 修正版を上げたのに未アップ判定）。
@@ -50303,6 +50310,11 @@ async function advanceCreativeStatus() {
   if (!currentCreativeDetail) return;
   const target = document.getElementById('cd-next-step-btn')?.dataset?.target;
   if (!target) return;
+  // アップロードに続けてチェック依頼を送っている最中は、二重に送らない（cd-auto-submit.js）
+  if (typeof cdAutoSubmitIsSending === 'function' && cdAutoSubmitIsSending()) {
+    showToast('チェック依頼を送っています。少しお待ちください', 'warn');
+    return;
+  }
 
   // 未着手→制作中 は担当者必須
   if (currentCreativeDetail.status === '未着手') {
@@ -58106,6 +58118,9 @@ async function cdHandleUploadSuccess(data, version, statusEl) {
   // 次工程への送信は下部フッターのボタン（Wチェックへ回す / Dチェックへ / CL直行 等）に
   // 一本化する。Wチェック対象なのに「Dチェック」と固定表示される誤りも併せて解消。
   // 次工程の判定・コメント必須チェックは各送信ボタンのハンドラ側で行う。
+  // （2026-12-20）代わりに、アップロードの途中から出す「終わったら送りますか？」パネルを追加した。
+  // 行き先は下部フッターのボタンと同じ判定を使うので、上の誤りは起きない（cd-auto-submit.js）。
+  try { if (typeof cdAutoSubmitMarkUploaded === 'function') cdAutoSubmitMarkUploaded(); } catch (_) {}
 }
 
 // ===== 大容量クリエイティブ: Railway を経由しない Resumable 直送（HTTP 502 回避） =====
@@ -58523,12 +58538,18 @@ async function executeUpload() {
     showToast('アップロード中です。完了までお待ちください', 'warn');
     return _cdUploadInFlight;
   }
-  _cdUploadInFlight = _executeUploadInner().finally(() => { _cdUploadInFlight = null; });
-  return _cdUploadInFlight;
+  const run = _executeUploadInner().finally(() => { _cdUploadInFlight = null; });
+  _cdUploadInFlight = run;
+  // アップロードに続けてチェック依頼まで送る予約（cd-auto-submit.js）。成否が決まってから動かす。失敗・キャンセルなら送らない
+  const settled = () => { try { if (typeof cdAutoSubmitOnUploadSettled === 'function') cdAutoSubmitOnUploadSettled(); } catch (_) {} };
+  run.then(settled, settled);
+  return run;
 }
 
 async function _executeUploadInner() {
   if (!uploadFileData || !currentCreativeDetail) return;
+  // 「終わったら ◯◯さんへ送りますか？」のパネル（出してよい場面のときだけ・cd-auto-submit.js）
+  try { if (typeof cdAutoSubmitOnUploadStart === 'function') cdAutoSubmitOnUploadStart(); } catch (_) {}
   const { file, width, height } = uploadFileData;
   const version   = parseInt(document.getElementById('cd-version-num').value) || 1;
   const ext       = file.name.split('.').pop().toLowerCase();
@@ -58794,6 +58815,8 @@ async function cancelLatestUpload(creativeId, fileId, version) {
     // (d) 「Dチェックを行いますか？」バーを必ず閉じる（提出前に取り消したので意味を失う）
     const dcheckBar = document.getElementById('cd-dcheck-confirm');
     if (dcheckBar) dcheckBar.style.display = 'none';
+    // 取り消したファイルについての「チェック依頼を送りますか？」パネルも閉じる（ファイル無しで送らせない）
+    try { if (typeof cdAutoSubmitReset === 'function') cdAutoSubmitReset(); } catch (_) {}
 
     // (e) ファイル一覧を強制再取得（cache-busting で 304/メモリキャッシュを回避）
     //     loadCreativeFiles() 内で _cdFilesCache 再代入 + cdRenderRoundCompare() が走る
@@ -59797,16 +59820,18 @@ async function saveCreativeDetail(overrideStatus, extraBody) {
       try { __cdInitialSnapshot = __cdSnapshotCurrent(); } catch (_) {}
       try { await refreshCreativeInList(_refreshId); } catch (_) {} // 一覧の表示も最新化（モーダルDOMには触れない）
       showToast('下書きを保存しました（このまま作業を続けられます）', 'success');
-      return;
+      return true;
     }
 
     // ステータス遷移を伴う保存 → 従来どおり dirty チェックをバイパスしてモーダルを閉じ、一覧を1件差し替え
     __cdSkipDirtyCheck = true;
     closeModal('modal-creative-detail');
     await refreshCreativeInList(_refreshId); // 全件再フェッチせず1件だけ差し替え
+    return true; // 保存できたかどうかを呼び出し側（cd-auto-submit.js）が知るための戻り値。ほかの呼び出しは見ていない
   } else {
     const e = await res.json();
     showToast('保存エラー: ' + translateError(e?.error), 'error');
+    return false;
   }
 }
 
@@ -65419,6 +65444,8 @@ function votStatusBadge(status) {
 <!-- 📝 契約管理（ADR 035）— 順序重要: wizard（共有ヘルパー HFSContract を定義）→ admin -->
 <script src="/js/contract-wizard.js"></script>
 <script src="/js/contract-admin.js"></script>
+<!-- クリエイティブ詳細: アップロードに続けてチェック依頼まで送るパネル -->
+<script src="/js/cd-auto-submit.js"></script>
 <script src="/js/memories.js"></script>
 <!-- 🤝 営業・名刺（ADR 056） -->
 <script src="/js/sales.js"></script>

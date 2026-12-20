@@ -468,6 +468,9 @@ app.use('/js/drive-folder-url.js', express.static(path.join(__dirname, 'utils/dr
 // 🧾 請求書の「提出後に直すためのロック解除」（utils/invoice-unlock.js・UMD形式・ADR 046 追補 2026-11-22）。
 // ロック解除／差し戻しの見分け（rejection_reason の先頭の固定文言）と理由の検証を画面とサーバーで共有する
 app.use('/js/invoice-unlock.js', express.static(path.join(__dirname, 'utils/invoice-unlock.js')));
+// 📨 アップロードに続けてチェック依頼まで送る: 出してよい場面の判定と文面の下書き（utils/upload-submit.js・UMD形式）。
+// 画面（public/js/cd-auto-submit.js）と jest で同じロジックを使う
+app.use('/js/upload-submit.js', express.static(path.join(__dirname, 'utils/upload-submit.js')));
 // haruka.html は認証後のみ配信（ミニファイ + 事前圧縮 + ETag/304 の最適化配信）
 app.get('/haruka.html', requireAuth, (req, res) => {
   harukaHtmlDelivery.serve(req, res);
