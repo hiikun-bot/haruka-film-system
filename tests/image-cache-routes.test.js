@@ -177,6 +177,8 @@ function addCreativeFile({ mime = 'image/png', thumb = GOOD, hasLink = true } = 
 beforeEach(() => {
   mockDb.tables = {
     creatives: [{ id: 'cr1' }],
+    // u1 は cr1 の担当編集者（アップロードの取り消しは担当の人だけ。requireCreativeFileWrite）
+    creative_assignments: [{ id: 'as1', creative_id: 'cr1', user_id: 'u1', role: 'editor' }],
     creative_files: [],
     tweets: [
       { id: 't-new', user_id: 'u1', image_data: null },

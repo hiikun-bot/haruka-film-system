@@ -142,3 +142,29 @@ if (req.user.role === 'admin') { ... }
 - [utils/roles.js](../../../utils/roles.js)
 - [public/haruka.html#effectiveRole](../../../public/haruka.html) （`function effectiveRole()` で grep）
 - [ADR 003: ロールはマスタテーブルで管理する](003-roles-as-master-data.md)
+
+## 追補 2026-12-20: VIEW AS で受け付ける役割は roles マスタに合わせる
+
+- 画面の VIEW AS の一覧は roles マスタから作る（`renderRolePreviewPopover`）。一方サーバーは基本の 7 つ（admin / secretary / producer / producer_director / director / editor / designer）しか受け付けず、
+  サブディレクター・サブプロデューサー・外部ディレクターを選ぶと「画面は切り替わるのに、API は管理者のまま返す」ずれがあった（PR #1420 の本番確認で判明）。
+- 受け付けるかどうかは `utils/roles.js#isValidPreviewRole` に一本化した。基本の 7 つ、または roles マスタにある（廃止していない）役割を受け付ける。
+  - 非同期の `getEffectiveRoleCodes` は、基本の 7 つ以外のときマスタを読んでから判定する。
+  - 同期の `getEffectiveRole` は読み込み済みのマスタを見る。まだ読んでいなければ実ロールのまま返し、読み込みを始めておく（画面は開いた時点で roles マスタを取りにいくので、ふつうは読み込み済み）。
+- 尊重するのは今までどおり最高管理者のリクエストだけ。受け付ける役割が増えても、権限が上がることはない。
+- D の確認で回す役割は、該当機能に関係があればこの 3 つも含める。
+
+## 追補 2026-12-20（2）: 権限の確認が抜けていたルートを塞いだ
+
+PR #1420（単価の出し分け）の調査で、B の「権限制御が必要な API ルートには確認を必ず付ける」が抜けているルートが見つかった。ルーター全体に `requireAuth` が掛かっているので、個別の確認が無いルートは「ログインしていれば誰でも」になる。
+
+| ルート | 以前 | いま |
+|---|---|---|
+| `POST /creatives/:id/special-payable`（特例請求可能フラグ） | 確認なし。承認者は body の `approved_by` をそのまま記録 | `requireRole('admin')`。承認者は `req.user.id` で記録 |
+| `GET /item-name-master`（品目マスター） | 既定単価（`default_unit_price`）を全員に返す | `project.client_price`・`master.page`・`project.create_edit` のどれかを持つ人にだけ返す。ほかの人には既定単価だけ外す（キャッシュから取り出したあとで外す） |
+| `POST /creatives/:id/upload`・`upload-session/init`・`upload-session/complete`・`DELETE /creatives/:cid/files/:fid` | 確認なし（担当外のクリエイティブにもファイルを足す・取り消すができた） | `requireCreativeFileWrite`（`loadCreativePermContext` → `judgeCreativeEdit`。クリエイティブの編集と同じ判定） |
+| `POST /creative-files/:fid/link-premiere`（Premiere の紐づけ） | 確認なし（どのファイルの行でも書き換えられた） | ファイルからクリエイティブを引いて、同じ判定（`checkCreativeFileWrite`） |
+
+- アップロードの判定を編集と同じにしたのは、画面がすでに同じ判定の結果（`perm.can_edit`）を受け取っていて、欄の出し分けとサーバーの判定を 1 つの決まりで説明できるため。窓口担当（`projects.liaison_user_id`）の特別扱いは入れていない。
+- 入れる前に本番で確かめた: 一覧に出ている 175 件のクリエイティブで直近 60 日にアップロードされた 319 本は、すべて新しい判定でも通る（担当本人 313・`project.create_edit` を持つ人 6・断られるもの 0）。
+- 既定単価を「品目マスターを書き換えられる人」にも返すのは、隠すと編集欄が空のまま保存されて単価が消えるため（書ける人に隠しても守れるものが無い）。
+- 新しいルートを足すときは、`router.<method>(path, async (req, res) => …)` のようにミドルウェア無しで書いていないかを見る。読むだけのルートでも、金額・個人の情報・ほかの人の持ち物が返るなら確認が要る。

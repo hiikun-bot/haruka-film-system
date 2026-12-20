@@ -188,12 +188,8 @@ function requireSuperAdmin(req, res, next) {
 }
 
 // ==================== VIEW AS（X-View-As ヘッダ）解決 ====================
-// 受け取れる preview ロール一覧。ここに無い文字列は無視（実ロールにフォールバック）。
-//
-// Stage 0 / Step 2 (ADR 003): roles マスタ参照に揃えるため utils/roles.js の
-// VALID_PREVIEW_ROLES と同一集合を保つ。ここはハードコードのまま残すが、
-// utils/roles.js 側と同期している前提（差分が出たら片方を更新したら両方を見直す）。
-const VALID_PREVIEW_ROLES = rolesUtil.VALID_PREVIEW_ROLES;
+// 受け取れる preview ロールは utils/roles.js#isValidPreviewRole が決める
+// （基本の 7 つ ＋ roles マスタにある役割）。そこに無い文字列は無視（実ロールにフォールバック）。
 
 /**
  * リクエストの "実効ロール" を **単一文字列で** 返す（同期API、互換用）。
@@ -201,7 +197,7 @@ const VALID_PREVIEW_ROLES = rolesUtil.VALID_PREVIEW_ROLES;
  * セキュリティ仕様:
  *   - X-View-As ヘッダはリクエスト元が **最高管理者 (isSuperAdminUser)** の場合に限り尊重する。
  *   - それ以外（一般ユーザーが偽造）は完全に無視し、実ユーザーのロールを返す。
- *   - ヘッダ値が VALID_PREVIEW_ROLES に含まれない場合も無視。
+ *   - ヘッダ値が isValidPreviewRole を満たさない場合も無視。
  *
  * 注意:
  *   - これは **同期版** で、互換のため `req.user.role` (旧 TEXT 列) をそのまま返す。
@@ -212,8 +208,10 @@ const VALID_PREVIEW_ROLES = rolesUtil.VALID_PREVIEW_ROLES;
 function getEffectiveRole(req) {
   if (!req || !req.user) return null;
   const headerRole = String((req.headers && req.headers['x-view-as']) || '').trim().toLowerCase();
-  if (headerRole && VALID_PREVIEW_ROLES.has(headerRole) && isSuperAdminUser(req.user)) {
-    return headerRole;
+  if (headerRole && isSuperAdminUser(req.user)) {
+    if (rolesUtil.isValidPreviewRole(headerRole)) return headerRole;
+    // roles マスタにだけある役割で、まだマスタを読んでいないとき。読み込みを始めておく（次のリクエストから効く）
+    rolesUtil.warmRoles();
   }
   return req.user.role;
 }
@@ -222,7 +220,7 @@ function getEffectiveRole(req) {
  * リクエストの "実効ロール" を **単一プライマリコード** で返す（async版）。
  *
  * - user_roles 経由で実ロール集合を取り、`pickPrimaryRoleCode` で互換用の単一値に畳む。
- * - X-View-As ヘッダは最高管理者のみ尊重（VALID_PREVIEW_ROLES 内のみ）。
+ * - X-View-As ヘッダは最高管理者のみ尊重（isValidPreviewRole を満たす役割のみ）。
  *   producer_director プレビュー時は ['producer','director'] に展開された後、
  *   pickPrimaryRoleCode で再度 'producer_director' に戻る（合成値の互換挙動）。
  *
