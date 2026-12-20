@@ -23027,6 +23027,8 @@ function renderProjectLines() {
     const catColor = cat?.color || '#9CA3AF';
     const clientUnit = Number(line.client_unit_price) || 0;
     const producerUnit = getProducerUnitPrice(line.id);
+    // サーバーは、単価を編集できない人には自分あての行しか返さない。0円と誤解されないよう、無いときは金額を出さない
+    const canSeeCosts = canEdit || !!(_projectLineCostsCache[line.id] || []).length;
     // ADR 028: ロール固定 director の hourly コストを持つ line は時間制グループ（単価は円/h と解釈）
     const lineCostsForRow = _projectLineCostsCache[line.id];
     const hourlyDirectorCost = Array.isArray(lineCostsForRow)
@@ -23072,7 +23074,7 @@ function renderProjectLines() {
             <div style="font-size:13px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${nameLabel}</div>
             <div style="font-size:11px;color:var(--text-muted)">${hourlyDirectorCost
               ? `${hasPermission('project.client_price') ? `クライアント <strong style="color:var(--text)">¥${clientUnit.toLocaleString()}</strong>/h ／ ` : ''}ディレクター <strong style="color:var(--text)">¥${(Number(hourlyDirectorCost.unit_price) || 0).toLocaleString()}</strong>/h（作業時間報告に自動適用）`
-              : `${hasPermission('project.client_price') ? `クライアント <strong style="color:var(--text)">¥${clientUnit.toLocaleString()}</strong>/本 ／ ` : ''}制作者 <strong style="color:var(--text)">¥${producerUnit.toLocaleString()}</strong>/本`}</div>
+              : `${hasPermission('project.client_price') ? `クライアント <strong style="color:var(--text)">¥${clientUnit.toLocaleString()}</strong>/本 ／ ` : ''}${canSeeCosts ? `制作者 <strong style="color:var(--text)">¥${producerUnit.toLocaleString()}</strong>/本` : '支払単価は、単価を編集できる人だけに表示されます'}`}</div>
             ${prevSnapLabel}
             ${appliesLabel}
           </div>
@@ -23399,6 +23401,7 @@ function renderLineCostsBody(line) {
   }
 
   if (lineCosts.length === 0) {
+    if (!canEdit) return `<div style="font-size:11px;color:var(--text-muted);padding:6px 0">支払単価は、単価を編集できる人だけに表示されます。</div>${installmentsBlock}`;
     return `
       <div style="font-size:11px;color:var(--text-muted);padding:6px 0">コストが未登録です。ディレクター費（時間単価）などロール別の支払単価をここから登録できます。</div>
       ${canEdit ? `<button type="button" class="btn" onclick="addProjectLineCost('${esc(lineId)}')" style="padding:4px 10px;font-size:11px;margin-top:4px">+ コスト追加</button>` : ''}
