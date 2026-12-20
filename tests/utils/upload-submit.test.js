@@ -49,6 +49,36 @@ describe('extractPoints: 修正指示から指摘を拾う', () => {
       '冒頭のテロップを大きく', 'BGMの音量を下げる', 'ラストのロゴを差し替え', '色味を明るく', 'カットを詰める', '0:12 誤字があります',
     ]);
   });
+  test('時間だけの行は、すぐ下の行とあわせて 1 件にする（下の行を別の 1 件として数えない）', () => {
+    const text = [
+      '00:00:31:27',
+      'テロップの誤字を直してください',
+      '',
+      '00:07:04:00',
+      '・BGMを少し下げる',
+      '補足です。全体の音量はそのままで大丈夫です',
+      '',
+      '０：１２',
+      'ロゴを差し替え',
+    ].join('\n');
+    expect(U.extractPoints(text)).toEqual([
+      '00:00:31:27 テロップの誤字を直してください', '00:07:04:00 BGMを少し下げる', '０：１２ ロゴを差し替え',
+    ]);
+  });
+  test('時間だけの行でも、下が空行・次の時間の行ならつなげない', () => {
+    expect(U.extractPoints('0:12\n\nここは別の段落です')).toEqual(['0:12']);
+    expect(U.extractPoints('0:12\n0:30 誤字があります')).toEqual(['0:12', '0:30 誤字があります']);
+    expect(U.extractPoints('0:12〜0:20:\nカットを詰める')).toEqual(['0:12〜0:20 カットを詰める']);
+  });
+  test('時間と中身が同じ行にあれば、下の行はつなげない', () => {
+    expect(U.extractPoints('0:12 誤字があります\nよろしくお願いします')).toEqual(['0:12 誤字があります']);
+  });
+  test('つなげたあとも 60 文字で切る', () => {
+    const [p] = U.extractPoints('00:00:31:27\n' + 'あ'.repeat(200));
+    expect(Array.from(p).length).toBe(60);
+    expect(p.startsWith('00:00:31:27 あ')).toBe(true);
+    expect(p.endsWith('…')).toBe(true);
+  });
   test('ふつうの文章だけなら 1 件も拾わない（あいさつに「修正しました」を付けない）', () => {
     expect(U.extractPoints('テロップをもう少し大きくしてください。\nあとBGMも下げてほしいです。')).toEqual([]);
     expect(U.extractPoints('')).toEqual([]);

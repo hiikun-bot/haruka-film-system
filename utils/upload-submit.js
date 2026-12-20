@@ -56,6 +56,8 @@
   }
 
   const TIMECODE_RE = /^[0-9０-９]{1,2}[:：][0-9０-９]{2}/;
+  // 時間だけの行（00:07:04:00 / 0:12 / 0:12〜0:20）。指摘の中身は次の行に書かれている
+  const TIMECODE_ONLY_RE = /^[0-9０-９]{1,2}(?:[:：][0-9０-９]{2}){1,3}(?:\s*[-~〜～–—]\s*[0-9０-９]{1,2}(?:[:：][0-9０-９]{2}){1,3})?\s*[:：]?$/;
   // 行頭の箇条書きの印。「1.5倍速」のような小数を番号と読まないよう、番号の直後が数字のものは除く
   const MARKER_RE = /^(?:[・･\-*•●○■□◆◇▶▷✔✓☑]|[0-9０-９]{1,2}[.．)）、:：](?![0-9０-９])|[(（][0-9０-９]{1,2}[)）]|[①-⑳])\s*/;
 
@@ -67,17 +69,27 @@
   /**
    * 修正指示の文章から「指摘 1 件ずつ」を拾う。
    * 拾うのは箇条書きの行（・ - 1. ① など）と、時間で始まる行（0:12 …）だけ。
+   * 時間だけの行は、すぐ下の行とあわせて 1 件にする（「00:07:04:00」の次の行に中身がある書き方）。
    * ふつうの文章の行は拾わない（あいさつや補足に「修正しました」を付けてしまわないため）。
    * @returns {string[]}
    */
   function extractPoints(text) {
+    const lines = String(text || '').split(/\r?\n/).map(s => s.trim());
     const out = [];
-    for (const raw of String(text || '').split(/\r?\n/)) {
-      const line = raw.trim();
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       if (!line) continue;
       let body = null;
-      if (TIMECODE_RE.test(line)) body = line;
-      else if (MARKER_RE.test(line)) body = line.replace(MARKER_RE, '').trim();
+      if (TIMECODE_RE.test(line)) {
+        body = line;
+        // 時間だけの行は、すぐ下の行（指摘の中身）をつなげて 1 件にする（動画の時間つきコメントはこの書き方）。
+        // 空行をはさんだ先・次の時間の行はつなげない。つなげた行は、もう 1 件として数えない
+        const next = lines[i + 1];
+        if (TIMECODE_ONLY_RE.test(line) && next && !TIMECODE_RE.test(next)) {
+          const detail = next.replace(MARKER_RE, '').trim();
+          if (detail) { body = `${line.replace(/\s*[:：]$/, '')} ${detail}`; i++; }
+        }
+      } else if (MARKER_RE.test(line)) body = line.replace(MARKER_RE, '').trim();
       if (!body) continue;
       out.push(clip(body.replace(/\s+/g, ' '), POINT_LEN_MAX));
     }
