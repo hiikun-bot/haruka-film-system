@@ -14,11 +14,16 @@
 //   ・document.addEventListener('notification:read')      — バッジ -1
 //   ・document.addEventListener('notification:readAll')   — バッジ 0
 //   ・document.addEventListener('notification:incoming')  — バッジ +1 + pulse
+//
+// 件数の取り直し（ベル・Verup情報の両方）:
+//   ・タブに戻ってきたとき / 表示中は 10 分ごと（つぶやき・作品・単価承認のバッジと同じ流儀）
+//   ・同じブラウザの別タブで既読にしたとき（BroadcastChannel で「取り直して」とだけ伝える）
 // ============================================================= */
 
 const STATE = {
   unreadCount: 0,
   initialized: false,
+  localChanges: 0,   // この画面で件数を増減した回数（取得中の古い件数で上書きしないための目印）
 };
 
 // 通知認証エラー（401）でひっそりログイン画面に戻すか、コンソールに残すかは init() が判断
@@ -63,6 +68,7 @@ export function setBadgeCount(n) {
 
 // 差分加算
 export function incrementBadge(delta = 1) {
+  STATE.localChanges += 1;
   setBadgeCount(STATE.unreadCount + delta);
 }
 
@@ -81,9 +87,28 @@ export function pulseBadge() {
 
 // Realtime再接続時の整合性回復
 export async function refreshUnreadCount() {
-  const n = await fetchUnreadCount();
+  const before = STATE.localChanges;
+  let n = await fetchUnreadCount();
+  // 取得中に既読・新着があったら、返ってきた件数は古いかもしれないので 1 回だけ取り直す
+  if (before !== STATE.localChanges) n = await fetchUnreadCount();
   if (n != null) setBadgeCount(n);
 }
+
+// ベルと Verup情報の件数をまとめて取り直す（見えていないタブでは何もしない。戻ってきたときに取り直す）
+function syncUnreadBadges() {
+  if (document.visibilityState !== 'visible' || !window.currentUser?.id) return;
+  refreshUnreadCount();
+  window.loadVerupUnreadCount?.();
+}
+
+// 同じブラウザの別タブへ「既読が変わった」と伝える（自分のタブには届かない）。非対応ブラウザでは何もしない
+const unreadChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('hfs-unread') : null;
+function announceRead() {
+  unreadChannel?.postMessage('read');
+}
+unreadChannel?.addEventListener('message', syncUnreadBadges);
+document.addEventListener('visibilitychange', syncUnreadBadges);
+setInterval(syncUnreadBadges, 10 * 60 * 1000);
 
 // 現在の未読件数を取得
 export function getUnreadCount() {
@@ -112,6 +137,7 @@ window.notificationBell = {
   pulseBadge,
   refreshUnreadCount,
   getUnreadCount,
+  announceRead,
 };
 
 // イベント駆動で他モジュールから操作される
@@ -119,8 +145,13 @@ window.notificationBell = {
 document.addEventListener('notification:read', (e) => {
   const c = Number(e?.detail?.count);
   incrementBadge(Number.isFinite(c) && c > 0 ? -c : -1);
+  announceRead();
 });
-document.addEventListener('notification:readAll', () => setBadgeCount(0));
+document.addEventListener('notification:readAll', () => {
+  STATE.localChanges += 1;
+  setBadgeCount(0);
+  announceRead();
+});
 document.addEventListener('notification:incoming', () => {
   incrementBadge(1);
   pulseBadge();

@@ -61250,6 +61250,7 @@ async function markVerupRead(id) {
     if (row) row.is_read = true;
     renderVerupList();
     loadVerupUnreadCount();
+    window.notificationBell?.announceRead();   // 開いている別タブの件数も合わせる
   } catch (_) {}
 }
 
@@ -61260,6 +61261,7 @@ async function markAllVerupRead() {
     _verupCache.forEach(r => { r.is_read = true; });
     renderVerupList();
     loadVerupUnreadCount();
+    window.notificationBell?.announceRead();
   } catch (_) {}
 }
 
