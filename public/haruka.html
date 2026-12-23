@@ -8070,6 +8070,98 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
   .cd-round-col-footer{ margin-top:0; }
 }
 
+/* ===== クリエイティブ詳細モーダル: スマホ表示 =====
+   - 高さは 100vh だと Safari の上下バーの分だけはみ出し、× と下のボタンが切れる → 100dvh
+   - 固定するのは「ステータス＋ファイル名＋×」と「下のボタン」だけ。基本情報も本文と一緒にスクロールさせる
+     （全部固定だと本文が画面の 1/3 しか残らない。ファイル名とステータスは bug-report b9c7c60c のため残す） */
+.cd-m-title{ display:none; }
+.cd-m-name-edit{ background:none; border:none; color:var(--em-dark); cursor:pointer; }
+@media (max-width:768px){
+  #modal-creative-detail{ overflow:hidden; }
+  #modal-creative-detail #cd-modal-body{
+    width:100% !important; max-width:100% !important; min-width:0;
+    height:100vh !important; height:100dvh !important; min-height:0 !important; max-height:none !important;
+    overflow-x:hidden !important; overflow-y:auto !important;
+    scroll-padding:76px 0 132px;
+  }
+  #modal-creative-detail .cd-loading-overlay{ position:fixed; border-radius:0; }
+
+  /* 見出し: .cd-head の箱を消して、中の 1 行目だけを画面上端に貼り付ける */
+  #modal-creative-detail .cd-head{ display:contents !important; }
+  #modal-creative-detail .cd-titlebar{
+    position:sticky; top:0; z-index:20; flex-shrink:0; gap:8px;
+    margin:0 !important; padding:8px 6px 8px 14px; background:var(--white); border-bottom:1px solid var(--border);
+  }
+  #modal-creative-detail .cd-titlebar-text{ display:none; }
+  #modal-creative-detail .cd-m-title{ display:flex; flex-direction:column; align-items:flex-start; gap:4px; flex:1; min-width:0; }
+  #modal-creative-detail .cd-m-name{ display:flex; align-items:center; width:100%; min-width:0; }
+  #cd-m-name{
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; min-width:0;
+    font-size:13px; font-weight:600; line-height:1.4; color:var(--text); overflow-wrap:anywhere;
+  }
+  .cd-m-name-edit{ flex-shrink:0; width:36px; height:32px; font-size:15px; }
+  #modal-creative-detail .cd-titlebar .modal-close{ flex-shrink:0; width:44px; height:44px; font-size:26px; line-height:1; }
+
+  /* 基本情報: ボタンは折り返す。ファイル名の入力欄は ✎ を押したときだけ出す（見出しと二重になるため） */
+  #modal-creative-detail .cd-banner{ margin:12px 12px 12px !important; padding:10px 12px !important; flex-shrink:0; }
+  #modal-creative-detail .cd-banner-top{ flex-wrap:wrap; justify-content:flex-start !important; gap:6px 5px !important; }
+  #modal-creative-detail .cd-banner-top > button,
+  #modal-creative-detail .cd-banner-top > .cd-field-group{ margin:0 !important; }
+  #modal-creative-detail .cd-banner-top > button,
+  #cd-regulation-icon-btn{ min-height:36px; padding:6px 7px !important; font-size:12px !important; box-sizing:border-box; }
+  #modal-creative-detail .cd-filename-wrap{ display:none; }
+  #cd-modal-body.cd-name-editing .cd-filename-wrap{ display:block; flex:1 0 100% !important; }
+  #cd-modal-body.cd-name-editing #cd-filename{ font-size:16px !important; background:#fff !important; padding:8px 10px !important; }
+  #cd-status-chip{ display:none; }
+  #modal-creative-detail .cd-memo-group{ flex:1 0 100% !important; min-width:0 !important; }
+  #cd-deadline-bar{ flex:1 1 100% !important; min-width:0; gap:10px 12px !important; }
+  #cd-deadline-bar > span{ max-width:100%; padding-left:0 !important; border-left:none !important; }
+  #cd-deadline-bar > span:nth-child(2){ padding-left:12px !important; border-left:1px solid var(--border-light) !important; }
+  #cd-deadline-bar .cd-dl-date{ font-size:22px !important; }
+  #cd-deadline-bar .cd-dl-date + span{ padding:3px 8px !important; }
+
+  /* 進行バー */
+  #cd-step-indicator{ height:34px !important; width:auto !important; margin:0 12px 12px; flex-shrink:0; }
+  #cd-step-indicator .cd-step{ height:34px !important; min-width:0; box-sizing:border-box; }
+  #cd-step-indicator .cd-step:not(:first-child){ padding-left:6px; } /* 左の矢印の分だけ文字を右へ */
+  #cd-step-indicator .cd-step span{ font-size:10px !important; letter-spacing:-0.02em; padding:0 !important; }
+  #cd-step-indicator .cd-step svg{ display:none; }
+  #cd-step-indicator .cd-step.is-active{ flex:1.25 !important; }
+  /* 7 工程（Wチェックあり）は 1 マスが細いので、文字をもう少し小さくして頭が欠けないようにする */
+  #cd-step-indicator.cd-steps-7 .cd-step span{ font-size:9px !important; letter-spacing:-0.05em; }
+  #cd-step-indicator.cd-steps-7 .cd-step:not(:first-child){ padding-left:9px; }
+  #cd-step-indicator.cd-steps-7 .cd-step.is-active{ flex:1.1 !important; }
+  /* 工程が多いとき（LP など）は名前が入りきらないので、いまの工程だけ名前を出す */
+  #cd-step-indicator.cd-steps-many .cd-step:not(.is-active) span{ display:none !important; }
+  #cd-step-indicator.cd-steps-many .cd-step.is-active{ flex:0 0 auto !important; padding:0 20px; }
+  #cd-wcheck-toggle-row{ margin:0 12px 12px !important; flex-shrink:0; }
+
+  /* 本文: モーダル全体でスクロールするので、ここではスクロールさせない */
+  #modal-creative-detail #cd-scroll-area{
+    flex:1 0 auto !important; overflow:visible !important; min-width:0; padding:14px 12px 20px !important;
+    border-top:1px solid var(--border);
+  }
+  #modal-creative-detail .cd-note-image-hint{ display:none; } /* Ctrl+V・ドラッグはスマホでは使えない */
+
+  /* 下のボタン: 1 段目＝修正依頼・承認（次へ）、2 段目＝それ以外 */
+  #modal-creative-detail .cd-footer{
+    position:sticky; bottom:0; z-index:20; flex-wrap:wrap; gap:8px !important;
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px)) !important;
+  }
+  #modal-creative-detail .cd-footer > button{
+    order:2; flex:1 1 auto; margin:0 !important; min-width:0; min-height:40px;
+    padding:6px 8px !important; font-size:12.5px !important; line-height:1.3; white-space:nowrap; text-align:center;
+  }
+  #modal-creative-detail .cd-footer > .cd-foot-save{ order:3; background:#fff; color:var(--em-dark); border:1px solid var(--em); }
+  #modal-creative-detail .cd-footer > .cd-foot-close{ order:4; }
+  #modal-creative-detail .cd-footer > #cd-revision-btn{ order:1; flex:1 1 32%; min-height:48px; font-size:14px !important; }
+  #modal-creative-detail .cd-footer > #cd-next-step-btn{
+    order:1; flex:1 1 60%; min-height:48px; font-size:14px !important; font-weight:700; white-space:normal;
+  }
+  /* 修正依頼が無いときは「次へ」を横いっぱいに（下の段のボタンが上がってこないように） */
+  #modal-creative-detail .cd-footer > #cd-revision-btn[style*="none"] ~ #cd-next-step-btn{ flex-basis:100%; }
+}
+
 /* bug-report b9c7c60c: 左カラムのタブ（📺 前回(クリエイティブ) / 💬 前回(コメント)）。
    active 時は em color の下線でマーク。disabled は preview ファイルが解決できない時だけ。 */
 .cd-round-left-tab.is-active{ color:var(--em-dark); border-bottom-color:var(--em) !important; }
@@ -10357,17 +10449,23 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <!-- bug-report b9c7c60c: スクロール時にファイル名・ステータス・案件名が見えなくなる問題への対応として、
          基本情報バナー（cd-filename / cd-status-chip / cd-project-name / cd-assignee / cd-ball-holder /
          cd-revision-count-badge / cd-postedit-btn）をヘッダー固定領域へ移動。 -->
-    <div style="padding:20px 24px 16px;flex-shrink:0;border-bottom:1px solid var(--border)">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-        <div style="font-size:15px;font-weight:700;color:var(--text)">クリエイティブ詳細</div>
-        <button class="modal-close" onclick="closeModal('modal-creative-detail')">×</button>
+    <div class="cd-head" style="padding:20px 24px 16px;flex-shrink:0;border-bottom:1px solid var(--border)">
+      <div class="cd-titlebar" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <div class="cd-titlebar-text" style="font-size:15px;font-weight:700;color:var(--text)">クリエイティブ詳細</div>
+        <!-- スマホ専用の見出し（PC は CSS で非表示）。ステータスとファイル名をスクロールしても残す。
+             中身は cdSyncMobileTitle() が #cd-status-chip / #cd-filename から写す。 -->
+        <div class="cd-m-title" id="cd-m-title">
+          <span id="cd-m-status"></span>
+          <span class="cd-m-name"><span id="cd-m-name"></span><button type="button" class="cd-m-name-edit" onclick="cdMobileEditName()" aria-label="ファイル名を編集">✎</button></span>
+        </div>
+        <button class="modal-close" aria-label="閉じる" onclick="closeModal('modal-creative-detail')">×</button>
       </div>
 
       <!-- 基本情報バナー（ヘッダー固定・スクロールしても常時表示） -->
-      <div style="background:var(--em-pale);border-radius:10px;padding:10px 14px;margin-bottom:14px">
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+      <div class="cd-banner" style="background:var(--em-pale);border-radius:10px;padding:10px 14px;margin-bottom:14px">
+        <div class="cd-banner-top" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
           <!-- ADR 008 Phase 4: file_name は編集可能 input。focusout で PUT。変更時 Slack 通知。 -->
-          <div style="flex:1;min-width:0">
+          <div class="cd-filename-wrap" style="flex:1;min-width:0">
             <input type="text" id="cd-filename"
                    data-original=""
                    onfocus="this.dataset.editing='1';this.style.borderColor='var(--em)'"
@@ -10470,7 +10568,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
                表示モードでは cdRenderMemo() が #cd-memo の値を linkifyText() で <a> 化して #cd-memo-rendered に出す。
                編集は ✎ ボタン（または空メモ時の表示エリア）で cdMemoEnterEdit() を呼んで切り替える。
                #cd-memo textarea 自体は dirty/下書き追跡（CD_DRAFT_FIELDS）の互換のため DOM から外さず display で切替える。 -->
-          <div class="form-group" style="margin-bottom:0;flex:1;min-width:300px">
+          <div class="form-group cd-memo-group" style="margin-bottom:0;flex:1;min-width:300px">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
               <span style="color:var(--text-muted);white-space:nowrap;font-weight:600">📝 メモ</span>
               <span style="font-size:11px;color:var(--text-muted)">（チーム全体で共有）</span>
@@ -10753,9 +10851,9 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     </div>
 
     <!-- フッター（固定） -->
-    <div style="padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:10px;flex-shrink:0;background:var(--white)">
-      <button class="btn-primary" onclick="saveCreativeDetail()" style="margin-right:auto">下書き保存</button>
-      <button class="btn" onclick="closeModal('modal-creative-detail')">閉じる</button>
+    <div class="cd-footer" style="padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:10px;flex-shrink:0;background:var(--white)">
+      <button class="btn-primary cd-foot-save" onclick="saveCreativeDetail()" style="margin-right:auto">下書き保存</button>
+      <button class="btn cd-foot-close" onclick="closeModal('modal-creative-detail')">閉じる</button>
       <!-- チェック段階用: 修正依頼 -->
       <button id="cd-revision-btn" onclick="requestRevision()" style="display:none;background:#fff;color:#d97706;border:1.5px solid #d97706;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">修正依頼</button>
       <!-- 制作中: CL直行（DもPもスキップ） -->
@@ -48526,7 +48624,30 @@ function cdRoundJump(idx) {
 
 // ADR 008 Phase 4: ファイル名 input の focusout 時に PUT /api/creatives/:id 送信。
 //   変更前後の値が異なる場合のみ送信。サーバ側で Slack 通知（fire-and-forget）が走る。
+// スマホ用の見出し（#cd-m-title）へ、ステータスとファイル名を写す。PC では CSS で非表示なので影響なし。
+function cdSyncMobileTitle() {
+  const st = document.getElementById('cd-m-status');
+  const nm = document.getElementById('cd-m-name');
+  if (st) st.innerHTML = document.getElementById('cd-status-chip')?.innerHTML || '';
+  if (nm) nm.textContent = document.getElementById('cd-filename')?.value || '';
+}
+
+// スマホ: 見出しの ✎ → ファイル名の入力欄を出してそのまま入力できるようにする（保存は従来どおり blur）
+function cdMobileEditName() {
+  const body  = document.getElementById('cd-modal-body');
+  const input = document.getElementById('cd-filename');
+  if (!body || !input) return;
+  body.classList.add('cd-name-editing');
+  body.scrollTop = 0;
+  input.focus();
+}
+
 async function onCreativeFileNameBlur(el) {
+  document.getElementById('cd-modal-body')?.classList.remove('cd-name-editing');
+  try { await _cdSaveFileNameOnBlur(el); } finally { cdSyncMobileTitle(); }
+}
+
+async function _cdSaveFileNameOnBlur(el) {
   if (!el) return;
   el.dataset.editing = '';
   el.style.borderColor = 'transparent';
@@ -49107,6 +49228,9 @@ async function openCreativeDetail(id) {
     const db = document.getElementById('cd-delete-btn');   if (db) db.style.display = 'none';
     // ↩️ 納品を取り消す も同様（再表示は refreshCreativeDeliveryRevertButton）
     const drb = document.getElementById('cd-delivery-revert-btn'); if (drb) drb.style.display = 'none';
+    cdSyncMobileTitle();
+    // スマホはモーダル全体がスクロールする。別のクリエイティブを開いたときだけ先頭へ戻す（同じものの再描画では動かさない）
+    if (currentCreativeDetail?.id !== id) document.getElementById('cd-modal-body').scrollTop = 0;
   } catch (_) {}
 
   // 1.5) extras（files / rounds / custom-fields値）の fetch を payload と同時に発射する。
@@ -49156,6 +49280,7 @@ async function openCreativeDetail(id) {
   }
   const editor = c.creative_assignments?.find(a => ['editor','designer','director_as_editor'].includes(a.role));
   document.getElementById('cd-status-chip').innerHTML = `<span class="status-chip ${statusClass(c.status)}">${c.status}</span>`;
+  cdSyncMobileTitle();
   document.getElementById('cd-project-name').textContent = c.projects?.name || '-';
   const cdAssigneeEl = document.getElementById('cd-assignee');
   if (editor?.users?.full_name) {
@@ -49274,7 +49399,7 @@ async function openCreativeDetail(id) {
       else                { badge = `あと ${diff}日`;            color = '#059669'; }
       return `<span style="${blockStyle}">${labelHtml}` +
         `<span style="display:inline-flex;align-items:center;gap:8px">` +
-          `<span style="font-size:26px;font-weight:800;line-height:1;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;color:var(--text)">${fmt}</span>` +
+          `<span class="cd-dl-date" style="font-size:26px;font-weight:800;line-height:1;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;color:var(--text)">${fmt}</span>` +
           `<span style="font-size:12px;background:${color}14;color:${color};border:0.5px solid ${color}40;border-radius:999px;padding:3px 10px;font-weight:700;white-space:nowrap">${badge}</span>` +
         `</span></span>`;
     }
@@ -49542,6 +49667,8 @@ function renderTemplateChevron(c) {
   const currentIdx = items.findIndex(i => i.code === currentCode);
 
   el.style.cssText = 'display:flex;align-items:stretch;width:100%;height:40px';
+  el.classList.toggle('cd-steps-7', items.length === 7);
+  el.classList.toggle('cd-steps-many', items.length > 7);
   el.innerHTML = items.map((it, i) => {
     const done   = currentIdx >= 0 && i < currentIdx;
     const active = i === currentIdx;
@@ -49575,7 +49702,7 @@ function renderTemplateChevron(c) {
       ? `<span style="display:inline-flex;align-items:center;gap:2px;white-space:nowrap;padding:0 4px"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0"><path d="M3 8.5l3.5 3.5 6.5-7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span style="font-size:11px;font-weight:400;color:${tc}">${milestoneMark}${esc(it.label || it.code)}</span></span>`
       : `<span style="font-size:11px;font-weight:${active ? '700' : '400'};white-space:nowrap;padding:0 4px;color:${tc}">${milestoneMark}${esc(it.label || it.code)}</span>`;
 
-    return `<div title="${esc(it.label || it.code)}${it.is_milestone ? '（マイルストーン）' : ''}" style="flex:1;height:40px;background:${bg};clip-path:${clip};display:flex;align-items:center;justify-content:center;margin-left:${ml};position:relative;z-index:${zIdx}">${inner}</div>`;
+    return `<div title="${esc(it.label || it.code)}${it.is_milestone ? '（マイルストーン）' : ''}" class="cd-step${active ? ' is-active' : ''}" style="flex:1;height:40px;background:${bg};clip-path:${clip};display:flex;align-items:center;justify-content:center;margin-left:${ml};position:relative;z-index:${zIdx}">${inner}</div>`;
   }).join('');
 
   // status chip も template ラベルに揃える
@@ -49585,6 +49712,7 @@ function renderTemplateChevron(c) {
     const label = cur?.label || c.status || '-';
     const tone = cur?.is_milestone ? 'background:#0F7C78;color:#fff' : 'background:#E5F4F3;color:#0F7C78';
     chip.innerHTML = `<span class="status-chip" style="${tone};padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600">${esc(label)}</span>`;
+    cdSyncMobileTitle();
   }
 
   _renderTemplateChevronButtons(c, items, currentIdx);
@@ -49749,6 +49877,8 @@ function updateCreativeStepIndicator(status) {
   const A = 14; // arrow depth px
 
   el.style.cssText = 'display:flex;align-items:stretch;width:100%;height:40px';
+  el.classList.toggle('cd-steps-7', STEPS.length === 7);
+  el.classList.remove('cd-steps-many');
   // 管理者だけステッパーのセグメントをクリック可能にする（戻し・前倒し）
   const adminClickable = isTopAdmin();
   el.innerHTML = STEPS.map((s, i) => {
@@ -49773,7 +49903,7 @@ function updateCreativeStepIndicator(status) {
     // 完了済みは「✓ + ステップ名」を併記（どの工程か分かるように）。現在/未到達はラベルのみ。
     const inner = done
       ? `<span style="display:inline-flex;align-items:center;gap:2px;white-space:nowrap;padding:0 2px"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0"><path d="M3 8.5l3.5 3.5 6.5-7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span style="font-size:11px;font-weight:400;color:${tc}">${s.label}</span></span>`
-      : `<span style="font-size:11px;font-weight:${active ? '700' : '400'};white-space:nowrap;padding:0 2px">${s.label}</span>`;
+      : `<span style="font-size:11px;font-weight:${active ? '700' : '400'};white-space:nowrap;padding:0 2px;color:${tc}">${s.label}</span>`;
 
     // admin かつ「現在以外」のセグメントだけクリック可能（強制ジャンプ用）
     const canClick = adminClickable && !active;
@@ -49781,7 +49911,7 @@ function updateCreativeStepIndicator(status) {
       ? ` onclick="adminJumpStatus('${s.statuses[0]}','${s.label}')" title="管理者: ここまで強制的に戻す/進める（理由必須・統計整合性チェック）" style="flex:1;height:40px;background:${bg};clip-path:${clip};display:flex;align-items:center;justify-content:center;margin-left:${ml};position:relative;z-index:${zIdx};cursor:pointer"`
       : ` style="flex:1;height:40px;background:${bg};clip-path:${clip};display:flex;align-items:center;justify-content:center;margin-left:${ml};position:relative;z-index:${zIdx}"`;
 
-    return `<div${clickAttr}>${inner}</div>`;
+    return `<div class="cd-step${active ? ' is-active' : ''}"${clickAttr}>${inner}</div>`;
   }).join('');
 
   // 次のステップボタン更新（プロデューサーなし案件はPチェックをスキップ）
@@ -56691,6 +56821,7 @@ async function doDCheckTransition() {
         updateCreativeStepIndicator('Dチェック');
         updateCreativeCommentLabel('Dチェック');
         document.getElementById('cd-status-chip').innerHTML = `<span class="status-chip ${statusClass('Dチェック')}">Dチェック</span>`;
+        cdSyncMobileTitle();
         if (statusEl) { statusEl.textContent = '→ Dチェックに移行しました'; statusEl.style.color = 'var(--em-dark)'; }
         // 詳細を再読み込みしてassignmentsを最新化（次回のラベル等に反映）
         // PUT で status / assignments / rounds が変わっているため、payload + extras の
