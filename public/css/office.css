@@ -1,0 +1,74 @@
+/* 🏝 ハルカ島オフィス（ADR 065）— 描画は public/js/office.js */
+#page-office.active { padding: 12px; }
+#office-root {
+  --of-ink: #17403e; --of-teal: #1b7f7a; --of-deep: #0f5a56; --of-paper: #fffdf6; --of-soft: #e3f5f1; --of-pink: #e8557f;
+  position: relative; height: calc(100vh - 100px); height: calc(100dvh - 100px); min-height: 480px;
+  border-radius: 18px; overflow: hidden; background: #5fc4c6; color: var(--of-ink); font-size: 15px; line-height: 1.6;
+}
+#office-root [hidden] { display: none !important; }
+#of-game { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: pointer; }
+#office-root button { min-height: 44px; border: 0; border-radius: 22px; padding: 6px 18px; font-size: 15px; font-weight: 700; background: var(--of-teal); color: #fff; cursor: pointer; }
+#office-root button:hover { background: var(--of-deep); }
+#office-root button:disabled { opacity: .6; cursor: default; }
+#office-root button.of-sub { background: var(--of-soft); color: var(--of-deep); }
+#office-root button.of-sub:hover { background: #cdebe5; }
+#office-root button.of-link { min-height: 32px; padding: 0; background: none; color: var(--of-teal); text-decoration: underline; text-align: left; font-size: 14px; }
+#office-root :focus-visible { outline: 3px solid var(--of-pink); outline-offset: 2px; }
+#of-game:focus-visible { outline-offset: -4px; }
+#of-top { position: absolute; inset: 12px 12px auto; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none; }
+.of-card { pointer-events: auto; background: var(--of-paper); border-radius: 18px; padding: 9px 16px; box-shadow: 0 4px 0 #0f5a5633; font-size: 14px; font-weight: 700; }
+.of-card h1 { font-size: 17px; font-weight: 700; line-height: 1.3; }
+#office-root .of-card button { display: block; margin-top: 6px; }
+#of-dock { position: absolute; inset: auto 0 14px; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 0 10px; pointer-events: none; }
+#of-dock button { pointer-events: auto; box-shadow: 0 4px 0 #0f5a5655; }
+#office-root #of-dock .of-sub { background: var(--of-paper); }
+.of-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.of-small { font-size: 13px; }
+
+#of-show { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; align-items: center; pointer-events: none; }
+#of-screen { pointer-events: auto; width: min(100% - 24px, 860px); height: 44%; margin-top: 12px; background: #0b2321; border: 8px solid var(--of-ink); border-radius: 16px; overflow: hidden; display: grid; place-items: center; }
+#of-screen > * { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+#of-panel { pointer-events: auto; display: grid; gap: 6px; width: min(100% - 24px, 600px); margin-bottom: 12px; background: var(--of-paper); border-radius: 22px; padding: 12px 18px; box-shadow: 0 6px 0 #0f5a5644; }
+#of-cue { overflow-wrap: anywhere; }
+.of-bar { height: 8px; border-radius: 4px; background: var(--of-soft); overflow: hidden; }
+.of-bar i { display: block; height: 100%; background: var(--of-pink); }
+
+#of-dlg { margin: auto; border: 0; border-radius: 26px; background: var(--of-paper); color: var(--of-ink); width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+#of-dlg::backdrop { background: #0f5a5688; }
+#of-body { padding: 24px; }
+#of-body h2 { font-size: 24px; font-weight: 700; line-height: 1.3; margin-bottom: 8px; }
+#of-body h3 { font-size: 16px; margin: 18px 0 8px; }
+#of-body p, #of-body ul { margin-bottom: 12px; }
+#of-body ul { padding-left: 20px; }
+.of-work { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px; align-items: center; padding: 12px 0; border-top: 2px solid var(--of-soft); }
+.of-work img { width: 100%; height: 84px; object-fit: contain; background: #0b2321; border-radius: 10px; }
+.of-work b, .of-work span { display: block; overflow-wrap: anywhere; }
+.of-work button { margin-top: 6px; }
+.of-fl { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 2px solid var(--of-soft); margin-top: 10px; }
+.of-fl p { overflow-wrap: anywhere; white-space: pre-wrap; margin-bottom: 4px !important; }
+.of-fl span { display: block; font-size: 14px; }
+.of-none { padding: 24px 0; }
+#of-body form { display: flex; gap: 8px; margin: 14px 0; }
+#of-body input { flex: 1; min-width: 0; min-height: 46px; border: 2px solid #bfe3dd; border-radius: 16px; padding: 6px 14px; font-size: 16px; background: #fff; color: var(--of-ink); }
+#of-pre { display: block; margin: 0 auto; width: 150px; height: 150px; background: var(--of-soft); border-radius: 50%; }
+#office-root button.of-sw { width: 44px; padding: 0; border: 4px solid var(--of-paper); box-shadow: 0 0 0 2px #bfe3dd; }
+#office-root [aria-pressed=true] { box-shadow: 0 0 0 3px var(--of-pink) !important; }
+.of-end { margin-top: 18px; text-align: right; }
+.of-msg { padding: 48px 24px; text-align: center; font-weight: 700; }
+@media (min-width: 769px) {
+  #of-panel { width: min(100% - 24px, 860px); grid-template-columns: minmax(0, 1fr) auto; column-gap: 18px; }
+  #of-panel > .of-bar, #of-panel > .of-small { grid-column: 1 / -1; }
+  #of-panel > .of-row { grid-column: 2; grid-row: 2 / 4; align-items: center; }
+}
+@media (max-width: 768px) {
+  #page-office.active { padding: 0; }
+  #office-root { border-radius: 0; }
+  #of-top { inset: 8px 8px auto; }
+  .of-card { padding: 7px 12px; font-size: 13px; }
+  .of-card h1 { font-size: 15px; }
+  #of-dock button { padding: 4px 14px; font-size: 14px; }
+  #of-screen { height: 38%; border-width: 5px; }
+  #of-panel button { padding: 4px 13px; font-size: 14px; }
+  #of-body { padding: 20px 16px; }
+  .of-work { grid-template-columns: 92px minmax(0, 1fr); }
+}

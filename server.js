@@ -343,6 +343,8 @@ app.use('/api/haruka/contracts', require('./routes/contracts'));
 app.use('/api/haruka/admin/withholding', require('./routes/withholding'));
 // 🎞 思い出アルバム API（ADR 052）。保存先は Drive のみ・DB テーブルなし
 app.use('/api/haruka/memories', require('./routes/memories'));
+// 🏝 ハルカ島オフィス API（ADR 065）。入れるのは在籍中のメンバーだけ（社外の人は 403）
+app.use('/api/haruka/office', require('./routes/office'));
 // 🤝 営業・名刺管理 API（ADR 056）。メール送信は本人か代理のみ・AI は ENABLE_SALES_AI=true のときだけ
 app.use('/api/haruka/sales', require('./routes/sales'));
 // 🏦 あおぞら銀行 API 総合振込（ADR 054）。/admin/bank/* と /admin/payouts/transfer/* だけを受け、
@@ -456,6 +458,8 @@ app.use('/js/vendor/chart.umd.js', express.static(
   path.join(__dirname, 'node_modules/chart.js/dist/chart.umd.js'),
   { maxAge: '1h' }
 ));
+// 🏝 ハルカ島オフィスの上映の順番・時刻・姿の計算（utils/office.js・UMD形式。ADR 065）
+app.use('/js/office-utils.js', express.static(path.join(__dirname, 'utils/office.js')));
 // リアクションの定義（基本 5 種 👍 ❤️ 👏 😊 😳 ＋ つぶやき用の拡張パレット。utils/reactions.js・UMD形式）。
 // つぶやきと作品ギャラリーのフロント・サーバーで同じ定義を使う（二重定義しない）
 app.use('/js/reactions.js', express.static(path.join(__dirname, 'utils/reactions.js')));

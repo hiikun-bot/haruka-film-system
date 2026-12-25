@@ -25,6 +25,7 @@
 <!-- 🧾 請求書エディタ（ADR 046 Stage 3） -->
 <link rel="stylesheet" href="/css/invoice-editor.css?v=20261208a">
 <link rel="stylesheet" href="/css/memories.css">
+<link rel="stylesheet" href="/css/office.css">
 <link rel="stylesheet" href="/css/sales.css">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Noto Sans JP',sans-serif}
@@ -4360,6 +4361,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <button class="nav-btn" data-page="tweets" onclick="showPage('tweets',this)">つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
     <!-- 🎞 思い出アルバム: 全ロール（requireAuth のみ）。ADR 052 -->
     <button class="nav-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出</button>
+    <!-- 🏝 ハルカ島オフィス: 全ロール（社外の人はサーバーが弾く）。ADR 065 -->
+    <button class="nav-btn" data-page="office" onclick="showPage('office',this)">🏝 オフィス</button>
     <!-- 🚁 ドローン学科: 全ロール。別ページ /drone-gakka/（学習記録は本人だけ）。ADR 061 -->
     <button class="nav-btn" type="button" data-nav-link="drone-gakka" onclick="location.href='/drone-gakka/'" title="ドローン二等 学科トレーニング（記録はあなただけのもの）">🚁 ドローン学科</button>
     <!-- 🤝 営業・名刺: 全ロール（requireAuth のみ）。ADR 056 -->
@@ -4504,6 +4507,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <button class="nav-drawer-btn" data-page="knowledge" onclick="showPage('knowledge',this)">📚 学び広場</button>
     <button class="nav-drawer-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
     <button class="nav-drawer-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出アルバム</button>
+    <button class="nav-drawer-btn" data-page="office" onclick="showPage('office',this)">🏝 ハルカ島オフィス</button>
     <button class="nav-drawer-btn" type="button" onclick="location.href='/drone-gakka/'">🚁 ドローン学科トレーニング</button>
     <button class="nav-drawer-btn" data-page="sales" onclick="showPage('sales',this)">🤝 営業・名刺</button>
     <button class="nav-drawer-btn" data-page="contract" onclick="showPage('contract',this)">📝 契約・登録手続き</button>
@@ -10081,6 +10085,9 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
 <!-- 🎞 思い出アルバム（ADR 052）: 描画は public/js/memories.js の loadMemoriesPage() -->
 <div id="page-memories" class="page"></div>
 
+<!-- 🏝 ハルカ島オフィス（ADR 065）: 描画は public/js/office.js の loadOfficePage() -->
+<div id="page-office" class="page"><div id="office-root"></div></div>
+
 <!-- 🤝 営業・名刺（ADR 056）: 描画は public/js/sales.js の loadSalesPage() -->
 <div id="page-sales" class="page"></div>
 
@@ -12225,6 +12232,12 @@ async function applyDeepLinkOnLoad() {
     if (pageParam === 'memories') {
       stripQueryParam('page');
       try { showPage('memories', document.querySelector('.nav-btn[data-page="memories"]')); } catch (e) { console.warn('[deepLink memories]', e); }
+      return;
+    }
+    // ?page=office : 上映会のお知らせなどで共有するハルカ島オフィスへのリンク（全ロール。ADR 065）
+    if (pageParam === 'office') {
+      stripQueryParam('page');
+      try { showPage('office', document.querySelector('.nav-btn[data-page="office"]')); } catch (e) { console.warn('[deepLink office]', e); }
       return;
     }
     // ?page=invoices（&invoice=<id> / &invoice_unlock=<id>）: 請求書のロック解除・差し戻しの通知、
@@ -27318,6 +27331,7 @@ function showPage(name, btn) {
   if(name==='contract' && typeof loadContractPage === 'function') loadContractPage();
   if(name==='contract-admin' && typeof loadContractAdminPage === 'function') loadContractAdminPage();
   if(name==='memories' && typeof loadMemoriesPage === 'function') loadMemoriesPage();
+  if(name==='office' && typeof loadOfficePage === 'function') loadOfficePage();
   if(name==='sales' && typeof loadSalesPage === 'function') loadSalesPage();
   if(name==='material-square') loadMaterialSquarePage();
   else { try { if (typeof msStopListPolling === 'function') msStopListPolling(); } catch (_) {} }
@@ -65604,6 +65618,9 @@ function votStatusBadge(status) {
 <!-- クリエイティブ詳細: アップロードに続けてチェック依頼まで送るパネル -->
 <script src="/js/cd-auto-submit.js"></script>
 <script src="/js/memories.js"></script>
+<!-- 🏝 ハルカ島オフィス（ADR 065）: 計算はサーバーと同じ utils/office.js を server.js が配信 → 画面 -->
+<script src="/js/office-utils.js"></script>
+<script src="/js/office.js"></script>
 <!-- 🤝 営業・名刺（ADR 056） -->
 <script src="/js/sales.js"></script>
 <!-- 🧾 源泉徴収（ADR 054 §5）: 振込管理の「🧾 源泉徴収」モーダル（集計・スプレッドシート出力） -->
