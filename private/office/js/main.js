@@ -240,7 +240,7 @@
   $('#rc-del').onclick = () => { delete links[callZone.id]; store.set('calls', JSON.stringify(links)); drawCall(); };
   $('#rc-copy').onclick = async () => { const s = `${callWith ? callWith + '\n' : ''}いま${callZone.name}で話しませんか？\nこのURLを開いて、名前を入れるだけで入れます！\n${links[callZone.id]}`; try { await navigator.clipboard.writeText(s); toast('さそう文章をコピーしました'); } catch { toast('コピーできませんでした。もう一度押してください'); } };
 
-  /* ---- 3Dのキャラ選び：26体が輪になって並ぶステージ ---- */
+  /* ---- 3Dのキャラ選び：みんなが輪になって並ぶステージ ---- */
   const stage = new THREE.Scene(); stage.background = new THREE.Color(0x17706c); stage.fog = new THREE.Fog(0x17706c, 11, 27);
   const pcam = new THREE.PerspectiveCamera(32, 1, .1, 80), RING = 9.5, pickUI = $('#pick'), wish = [null, null];
   let picking = false, cur = 25, ringA = 0, spin = 0, spinV = 0, saved = null;
