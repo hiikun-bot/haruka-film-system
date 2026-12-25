@@ -64,3 +64,23 @@ self.addEventListener('fetch', event => {
     caches.match(event.request).then(cached => cached || fetch(event.request))
   );
 });
+
+// お知らせ（バーチャルオフィス・ADR 065）: 画面を開いていなくても、スマホ・PC に出す
+self.addEventListener('push', event => {
+  let d = {};
+  try { d = event.data.json(); } catch (_) { /* 中身が読めないときは既定の文 */ }
+  event.waitUntil(self.registration.showNotification(d.title || 'HARUKA バーチャルオフィス', {
+    body: d.body || '', tag: d.tag || 'office', icon: '/icon-192.png', badge: '/icon-192.png', data: { url: d.url || '/office/' },
+  }));
+});
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/office/', self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const open = list.find(c => new URL(c.url).pathname === '/office/');
+    if (!open) return self.clients.openWindow(url.href);
+    open.postMessage({ type: 'office-chat', peer: url.searchParams.get('chat') });
+    return open.focus();
+  }));
+});

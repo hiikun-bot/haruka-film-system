@@ -1,0 +1,113 @@
+/* チャットと在室とお知らせ：HFS の中（/office/）で開いたときだけ動く。保存先は HFS（/api/haruka/office） */
+(() => {
+  if (!window.HFS_OFFICE || !window.__office) return;
+  const $ = s => document.querySelector(s), O = window.__office, box = $('#chat'), log = $('#ch-log'), input = $('#ch-in');
+  let me, people = new Map(), unread = {}, on = new Set(), last, peer = null, key = '', entered = false, busy = false, shown = [], seq = 0; // peer: null=相手の一覧 / 'all' / 相手の id
+  const api = async (path, body) => {
+    const r = await fetch('/api/haruka/office' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(d.error || '通信に失敗しました'), { status: r.status }); return d;
+  };
+  const san = n => /(さん|ちゃん|くん)$/.test(n) ? n : n + 'さん', nameOf = id => people.get(id)?.name ?? 'メンバー';
+  const el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s != null) e.textContent = s; return e; };
+  const when = s => { const o = { timeZone: 'Asia/Tokyo' }, d = new Date(s), day = x => x.toLocaleDateString('ja-JP', { ...o, month: 'numeric', day: 'numeric' }), h = d.toLocaleTimeString('ja-JP', { ...o, hour: '2-digit', minute: '2-digit' }); return day(d) === day(new Date()) ? h : `${day(d)} ${h}`; };
+
+  function badges() {
+    const all = unread.all || 0, dm = Object.entries(unread).reduce((a, [k, v]) => k === 'all' ? a : a + v, 0), put = (e, n) => { e.hidden = !n; e.textContent = n > 99 ? '99+' : n; };
+    put($('#chat-n'), all + dm); put($('#ch-all em'), all); put($('#ch-dm em'), dm);
+  }
+  function drawPeople() {
+    const sorted = [...people.values()].filter(p => p.id !== me).sort((a, b) => (unread[b.id] || 0) - (unread[a.id] || 0) || on.has(b.id) - on.has(a.id) || a.name.localeCompare(b.name, 'ja'));
+    $('#ch-people').replaceChildren(...sorted.map(p => {
+      const li = el('li'), b = el('button'), i = el('img'); i.alt = ''; i.src = `img/${/^\d\d$/.test(p.char) ? p.char : '26'}.png`; if (!p.char) i.style.visibility = 'hidden';
+      b.append(i, el('b', '', san(p.name))); if (on.has(p.id)) b.append(el('small', '', 'オフィスにいます')); if (unread[p.id]) b.append(el('em', '', unread[p.id])); b.onclick = () => open(p.id); li.append(b); return li;
+    }));
+  }
+  const line = m => { const d = el('div', 'msg' + (m.sender_id === me ? ' mine' : '')); d.append(el('small', '', (m.sender_id === me ? '' : san(nameOf(m.sender_id)) + '　') + when(m.created_at)), el('p', '', m.body)); return d; };
+  function read() {
+    const id = shown.at(-1)?.id; if (!peer || !id || box.hidden || document.hidden || !unread[peer]) return;
+    delete unread[peer]; badges(); api('/read', { peer, id }).catch(() => { /* 次に開いたときに付け直す */ });
+  }
+  function drawLog(more) {
+    const top = more ? [el('button', 'more', '前のメッセージを見る')] : []; if (more) top[0].onclick = () => load(shown[0].id);
+    log.replaceChildren(...top, ...(shown.length ? shown.map(line) : [el('p', '', peer === 'all' ? 'まだメッセージはありません。最初のひとことをどうぞ！' : `${san(nameOf(peer))}に、最初のメッセージを送ってみましょう！`)]));
+  }
+  async function load(before) {
+    const n = ++seq, h = log.scrollHeight;
+    try {
+      const d = await api(`/messages?peer=${peer}${before ? `&before=${before}` : ''}`); if (n !== seq) return;
+      const newer = before ? shown : shown.filter(m => !d.messages.some(x => x.id === m.id)); shown = [...d.messages, ...newer].sort((a, b) => a.id - b.id);
+      drawLog(d.more); log.scrollTop = before ? log.scrollHeight - h : log.scrollHeight; read();
+    } catch (e) { if (n === seq) log.replaceChildren(el('p', '', e.message)); }
+  }
+  function open(p) {
+    if (!me) { O.toast('チャットを準備しています'); return; }
+    const list = p === null; if (!list && p !== 'all' && !people.has(p)) p = 'all';
+    $('#list-x').click(); box.hidden = false; $('#chat-btn').setAttribute('aria-expanded', true); if (p !== peer) input.value = ''; peer = p; shown = []; seq++;
+    $('#ch-all').setAttribute('aria-pressed', p === 'all'); $('#ch-dm').setAttribute('aria-pressed', p !== 'all');
+    $('#ch-title').textContent = list ? 'だれと話す？' : p === 'all' ? '全体チャット' : san(nameOf(p));
+    $('#ch-note').textContent = list ? '相手を選んでください。' : p === 'all' ? 'メンバー全員が読めます。' : 'ふたりだけのチャットです。ほかの人の画面には出ません。';
+    $('#ch-people').hidden = !list; log.hidden = $('#ch-form').hidden = list; input.placeholder = p === 'all' ? 'みんなに話しかける' : 'メッセージを書く';
+    if (list) drawPeople(); else { log.replaceChildren(el('p', '', '読み込んでいます')); load(); if (matchMedia('(pointer:fine)').matches) input.focus(); } grow(); pushUi();
+  }
+  const close = () => { box.hidden = true; $('#chat-btn').setAttribute('aria-expanded', false); };
+  $('#chat-btn').onclick = () => { if (!box.hidden) return close(); const dm = Object.keys(unread).filter(k => k !== 'all'); open(dm.length === 1 && !unread.all ? dm[0] : dm.length && !unread.all ? null : 'all'); };
+  $('#ch-x').onclick = close; $('#ch-all').onclick = () => open('all'); $('#ch-dm').onclick = () => open(null);
+  $('#who-btn').addEventListener('click', () => { if (!$('#list').hidden) close(); });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !e.isComposing) close(); });
+  const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(130, input.scrollHeight + 4) + 'px'; }; input.oninput = grow;
+  // PC は Enter で送る（変換の確定では送らない・Shift+Enter は改行）。スマホは「送る」ボタン
+  input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && matchMedia('(pointer:fine)').matches) { e.preventDefault(); $('#ch-form').requestSubmit(); } };
+  $('#ch-form').onsubmit = async e => {
+    e.preventDefault(); const body = input.value.trim(), to = peer; if (!body || busy || !to) return; busy = $('#ch-send').disabled = true;
+    try { const { message } = await api('/messages', { to: to === 'all' ? null : to, body }); if (peer === to) { input.value = ''; grow(); } take([message]); if (peer === to) log.scrollTop = log.scrollHeight; }
+    catch (x) { O.toast(x.message); } finally { busy = $('#ch-send').disabled = false; }
+  };
+
+  const seen = new Set();
+  function take(rows) {
+    for (const m of rows) {
+      if (seen.has(m.id)) continue; seen.add(m.id); const mine = m.sender_id === me, p = !m.recipient_id ? 'all' : mine ? m.recipient_id : m.sender_id, here = !box.hidden && peer === p;
+      if (!m.recipient_id) O.say(mine ? null : m.sender_id, m.body); if (!mine) unread[p] = (unread[p] || 0) + 1;
+      if (here && !shown.some(x => x.id === m.id)) { const end = log.scrollHeight - log.scrollTop - log.clientHeight < 80; if (!shown.length) log.replaceChildren(); shown.push(m); log.append(line(m)); if (end) log.scrollTop = log.scrollHeight; read(); }
+      else if (!here && !mine) O.toast(m.recipient_id ? `${san(nameOf(m.sender_id))}からメッセージが届きました` : `${san(nameOf(m.sender_id))}が全体チャットに書きました`);
+    }
+    badges(); if (!box.hidden && peer === null) drawPeople();
+  }
+  async function sync() {
+    if (document.hidden || O.picking()) return;
+    const s = O.state(); if (!entered) { await api('/enter', s); entered = true; }
+    const d = await api('/sync', { ...s, after: last }); last = d.last; const was = [...on].sort().join(); on = new Set(d.online.map(x => x.id));
+    O.setGuests(d.online.filter(x => people.has(x.id)).map(x => ({ ...x, name: nameOf(x.id) }))); take(d.messages); if (!box.hidden && peer === null && was !== [...on].sort().join()) drawPeople();
+  }
+  let fails = 0; const loop = async () => { try { await sync(); fails = 0; } catch (e) { fails++; if (e.status === 401) { O.setGuests([]); O.toast('ログインが切れました。開き直してください'); return; } if (fails === 3) O.toast('通信が切れています。つなぎ直しています'); } setTimeout(loop, Math.min(30000, 3000 * 2 ** Math.min(fails, 4))); };
+  addEventListener('pagehide', () => { if (entered) navigator.sendBeacon('/api/haruka/office/leave', new Blob(['{}'], { type: 'application/json' })); });
+  document.addEventListener('visibilitychange', read);
+
+  /* ---- お知らせ：この端末で受け取る／やめる ---- */
+  const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window, ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const reg = () => navigator.serviceWorker.register('/service-worker.js').then(() => navigator.serviceWorker.ready);
+  const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  async function pushUi() {
+    const t = $('#ch-push-t'), b = $('#ch-push-b'); b.hidden = false;
+    if (!can) { b.hidden = true; t.textContent = ios ? 'iPhoneでお知らせを受け取るには、Safariの共有ボタンから「ホーム画面に追加」して、そのアイコンから開いてください。' : 'このブラウザは、お知らせに対応していません。'; return; }
+    if (Notification.permission === 'denied') { b.hidden = true; t.textContent = 'お知らせが止められています。端末の設定で、このサイトの通知を許可してください。'; return; }
+    const s = await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription(); b.dataset.on = s ? 1 : '';
+    t.textContent = s ? 'この端末にお知らせが届きます。' : 'だれかが来たときや、メッセージが届いたときに知らせます。'; b.textContent = s ? 'お知らせを止める' : 'お知らせを受け取る';
+  }
+  $('#ch-push-b').onclick = async () => {
+    const b = $('#ch-push-b'); b.disabled = true;
+    try {
+      if (b.dataset.on) { const s = await (await reg()).pushManager.getSubscription(); if (s) { await api('/push/off', { endpoint: s.endpoint }); await s.unsubscribe(); } O.toast('お知らせを止めました'); }
+      else if (await Notification.requestPermission() === 'granted') { const s = await (await reg()).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) }); try { await api('/push', s.toJSON()); } catch (e) { await s.unsubscribe(); throw e; } O.toast('この端末にお知らせが届くようになりました'); }
+    } catch (e) { O.toast(e.status ? e.message : 'お知らせを設定できませんでした'); } finally { b.disabled = false; pushUi(); }
+  };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'office-chat' && e.data.peer) open(e.data.peer); });
+
+  window.officeChat = { open, close };
+  api('/state').then(d => {
+    me = d.me; last = d.last; unread = d.unread; key = d.push_key; people = new Map(d.members.map(m => [m.id, m])); $('#chat-btn').hidden = false; badges(); loop();
+    const q = new URLSearchParams(location.search).get('chat'); if (q) { history.replaceState(null, '', location.pathname); open(q); }
+    // 前に許可した端末は、ログインした人に付け直しておく（人が入れかわったとき、別の人あてのお知らせを出さない）
+    if (can && Notification.permission === 'granted') navigator.serviceWorker.getRegistration('/').then(r => r?.pushManager.getSubscription()).then(s => s && api('/push', s.toJSON())).catch(() => {});
+  }).catch(e => { if (e.status !== 503) O.toast('チャットを読み込めませんでした。開き直してください'); });
+})();

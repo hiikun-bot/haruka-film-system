@@ -62,9 +62,10 @@ function resolveCallbackUrl(host, env = process.env) {
 /**
  * ログイン後に戻ってよい URL か。オープンリダイレクトを防ぐため、決まった相対 URL だけ許可する（login.html も同条件）。
  *   /haruka.html … 本体（通知のディープリンク ?creative=… など）
+ *   /office/ … バーチャルオフィス（ログインした人だけに配信）
  *   /drone-gakka/ … ドローン二等 学科トレーニング（ログインした人だけに配信する学習アプリ）
  */
-const SAFE_NEXT_RE = /^\/(?:haruka\.html|drone-gakka\/)(?:\?|$)/;
+const SAFE_NEXT_RE = /^\/(?:haruka\.html|drone-gakka\/|office\/)(?:\?|$)/;
 function isSafeNextPath(next) {
   return SAFE_NEXT_RE.test(String(next || ''));
 }

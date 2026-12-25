@@ -353,6 +353,8 @@ app.use('/api/haruka/admin', require('./routes/bank-transfer'));
 app.use('/api/haruka/passkeys', require('./routes/passkeys'));
 // 🚁 ドローン二等 学科トレーニングの人ごとの学習記録（ADR 061）。本人の記録だけを読み書き
 app.use('/api/haruka/drone-gakka', require('./routes/drone-gakka'));
+// 🏢 バーチャルオフィスの在室・チャット・お知らせ（ADR 065）。個別チャットは当人どうしだけ
+app.use('/api/haruka/office', require('./routes/office'));
 
 // HARUKA FILM SYSTEM API
 app.use('/api/haruka', harukaRouter);
@@ -483,6 +485,12 @@ app.get('/drone-gakka', (req, res, next) => (req.originalUrl.split('?')[0] === '
 // 問題データは動画の ID（限定公開・DB にだけある）を足して配る（routes/drone-gakka.js。ADR 061）
 app.get('/drone-gakka/data.json', requireAuth, require('./routes/drone-gakka').serveData);
 app.use('/drone-gakka', requireAuth, express.static(path.join(__dirname, 'private/drone-gakka'), {
+  setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
+}));
+// バーチャルオフィス（3D・メンバーのキャラ選択）。ログインした人だけに配信し、名前とニックネームは画面が /auth/me から読む。
+// 中身は別フォルダ haruka-virtual-office で組み立てて private/office/ に置く（README 参照）。
+app.get('/office', (req, res, next) => (req.originalUrl.split('?')[0] === '/office' ? res.redirect('/office/') : next()));
+app.use('/office', requireAuth, express.static(path.join(__dirname, 'private/office'), {
   setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
 }));
 // その他の静的ファイル（ロゴ・/js・/css 等）
