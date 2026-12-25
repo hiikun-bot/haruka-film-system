@@ -1,0 +1,156 @@
+// routes/office.js — 🏢 バーチャルオフィスの在室・チャット・お知らせ（ADR 065）
+//
+// mount: server.js で app.use('/api/haruka/office', …) を harukaRouter より前に置く。
+//   GET  /state            … メンバー一覧・未読の数・お知らせの公開鍵
+//   POST /enter            … 入室。キャラを保存し、1 人 1 日 1 回だけ、許可した人の端末へ知らせる
+//   POST /sync             … 3 秒ごと。自分の位置を伝え、在室の人と after より新しいチャットを受け取る
+//   POST /leave            … 退室
+//   GET  /messages?peer=   … all（全体）か相手の id。before で古い方へ 50 件ずつ
+//   POST /messages         … {to: null|id, body}
+//   POST /read             … {peer, id} ここまで読んだ
+//   GET  /unread           … 未読の合計（HFS のメニューの赤い数字）
+//   POST /push, /push/off  … この端末でお知らせを受け取る／やめる
+//
+// 個別チャットは、送った人と受け取った人だけが読める。管理者も読めない（req.user.id で絞る。VIEW AS の影響なし）。
+// テーブルがまだ無いときは 503 を返し、画面はチャットを出さずに動く。
+const express = require('express');
+const supabase = require('../supabase');
+const { requireAuth } = require('../auth');
+const U = require('../utils/office');
+const push = require('../utils/office-push');
+
+const router = express.Router();
+router.use(requireAuth);
+
+const COLS = 'id, sender_id, recipient_id, body, created_at';
+const online = new Map();     // user_id → {at, char, code, x, z, face, emote}。サーバーが再起動したら数秒で戻る
+const sent = new Map();       // user_id → 直近 1 分の送信時刻（連投の歯止め）
+let lastAllPush = 0;
+
+const isOnline = (id) => { const s = online.get(id); return !!s && Date.now() - s.at < U.ONLINE_MS; };
+const notReady = (e) => e.code === '42P01' || e.code === 'PGRST205';
+const ok = ({ data, error }) => { if (error) throw error; return data; };
+const wrap = (fn) => async (req, res) => {
+  try { res.set('Cache-Control', 'no-store'); await fn(req, res, req.user.id); } catch (e) {
+    if (notReady(e)) return res.status(503).json({ error: 'not_ready' });
+    console.error('[office]', req.method, req.path, e.message);
+    res.status(500).json({ error: '通信に失敗しました。少し待ってからもう一度お試しください' });
+  }
+};
+const members = async () => ok(await supabase.from('users').select('id, full_name, nickname').eq('is_active', true));
+
+async function unread(me) {
+  const reads = {};
+  for (const r of ok(await supabase.from('office_reads').select('peer, last_id').eq('user_id', me))) reads[r.peer] = Number(r.last_id);
+  const q = () => supabase.from('office_messages').select('id, sender_id, recipient_id').order('id', { ascending: false });
+  const [dm, all] = await Promise.all([
+    q().eq('recipient_id', me).limit(500),
+    // 一度もオフィスに入っていない人には、全体チャットの未読を出さない
+    reads.all == null ? { data: [] } : q().is('recipient_id', null).gt('id', reads.all).limit(100),
+  ]);
+  return U.countUnread([...ok(dm), ...ok(all)], reads, me);
+}
+
+router.get('/state', wrap(async (req, res, me) => {
+  // 先に最後の番号を取る。このあと届いた分は /sync で受け取るので、取りこぼさない
+  const last = ok(await supabase.from('office_messages').select('id').order('id', { ascending: false }).limit(1))[0]?.id || 0;
+  const [users, profiles, counts, keys] = await Promise.all([
+    members(), supabase.from('office_profiles').select('user_id, char_id, char_code').then(ok), unread(me), push.getKeys(),
+  ]);
+  const by = new Map(profiles.map((p) => [p.user_id, p]));
+  res.json({
+    me, last, unread: counts, push_key: keys.public_key,
+    members: users.map((u) => ({ id: u.id, name: U.callName(u), char: by.get(u.id)?.char_id || null, code: by.get(u.id)?.char_code || '' })),
+  });
+}));
+
+router.post('/enter', wrap(async (req, res, me) => {
+  const s = U.cleanState(req.body); const now = Date.now();
+  online.set(me, { ...s, at: now });
+  ok(await supabase.from('office_profiles').upsert({ user_id: me, char_id: s.char, char_code: s.code, updated_at: new Date(now).toISOString() }));
+  // はじめての人は、これまでの全体チャットを既読にしておく
+  const last = ok(await supabase.from('office_messages').select('id').is('recipient_id', null).order('id', { ascending: false }).limit(1));
+  ok(await supabase.from('office_reads').upsert({ user_id: me, peer: 'all', last_id: last[0]?.id || 0 }, { onConflict: 'user_id,peer', ignoreDuplicates: true }));
+  let announced = false;
+  if (U.canAnnounce(now)) {
+    // 「今日まだ出していない」ときだけ日付を書けた 1 回が、お知らせを出す（同時に来ても 1 回）
+    const { date } = U.jst(now);
+    announced = ok(await supabase.from('office_profiles').update({ announced_on: date }).eq('user_id', me).or(`announced_on.is.null,announced_on.lt.${date}`).select('user_id')).length > 0;
+  }
+  res.json({ ok: true });
+  if (announced) {
+    const to = (await members()).map((u) => u.id).filter((id) => id !== me && !isOnline(id));
+    push.pushTo(to, { title: `${U.withSan(U.callName(req.user))}がオフィスに来ました`, body: 'バーチャルオフィスで話しかけてみましょう！', tag: 'office-enter', url: '/office/' });
+  }
+}));
+
+router.post('/sync', wrap(async (req, res, me) => {
+  const after = Number(req.body.after);
+  if (!Number.isSafeInteger(after) || after < 0) return res.status(400).json({ error: '形が正しくありません' });
+  online.set(me, { ...U.cleanState(req.body), at: Date.now() });
+  const rows = ok(await supabase.from('office_messages').select(COLS).or(`recipient_id.is.null,recipient_id.eq.${me},sender_id.eq.${me}`).gt('id', after).order('id').limit(100));
+  for (const id of online.keys()) if (!isOnline(id)) online.delete(id);
+  res.json({
+    online: [...online].filter(([id]) => id !== me).map(([id, { at, ...s }]) => ({ id, ...s })),
+    messages: rows, last: rows.length ? rows[rows.length - 1].id : after,
+  });
+}));
+
+router.post('/leave', wrap(async (req, res, me) => { online.delete(me); res.json({ ok: true }); }));
+
+router.get('/messages', wrap(async (req, res, me) => {
+  const { peer } = req.query; const before = Number(req.query.before);
+  if (peer !== 'all' && !U.isUuid(peer)) return res.status(400).json({ error: '相手が正しくありません' });
+  let q = supabase.from('office_messages').select(COLS);
+  q = peer === 'all' ? q.is('recipient_id', null) : q.or(`and(sender_id.eq.${me},recipient_id.eq.${peer}),and(sender_id.eq.${peer},recipient_id.eq.${me})`);
+  if (Number.isSafeInteger(before) && before > 0) q = q.lt('id', before);
+  const rows = ok(await q.order('id', { ascending: false }).limit(50));
+  res.json({ messages: rows.reverse(), more: rows.length === 50 });
+}));
+
+router.post('/messages', wrap(async (req, res, me) => {
+  const body = U.cleanBody(req.body.body); const to = req.body.to ?? null;
+  if (!body) return res.status(400).json({ error: `メッセージは1〜${U.MAX_BODY}文字で入れてください` });
+  if (to !== null && (!U.isUuid(to) || to === me)) return res.status(400).json({ error: '相手が正しくありません' });
+  const now = Date.now(); const recent = (sent.get(me) || []).filter((t) => now - t < 60000);
+  if (recent.length >= 20) return res.status(429).json({ error: '続けて送りすぎです。1分ほど待ってください' });
+  sent.set(me, [...recent, now]);
+  if (to && !ok(await supabase.from('users').select('id').eq('id', to).eq('is_active', true).maybeSingle())) return res.status(404).json({ error: '相手が見つかりませんでした' });
+  const m = ok(await supabase.from('office_messages').insert({ sender_id: me, recipient_id: to, body }).select(COLS).single());
+  res.json({ message: m });
+  const name = U.withSan(U.callName(req.user));
+  // 個別の中身は、待ち受け画面に出さない（聞きにくい相談もあるため）
+  if (to) { if (!isOnline(to)) push.pushTo([to], { title: `${name}からメッセージ`, body: '個別チャットに届いています', tag: `office-dm-${me}`, url: `/office/?chat=${me}` }); }
+  else if (now - lastAllPush > 10 * 60000) {   // 全体は 10 分に 1 回まで
+    lastAllPush = now;
+    push.pushTo((await members()).map((u) => u.id).filter((id) => id !== me && !isOnline(id)), { title: `${name}（全体チャット）`, body: body.slice(0, 80), tag: 'office-all', url: '/office/?chat=all' });
+  }
+}));
+
+router.post('/read', wrap(async (req, res, me) => {
+  const { peer } = req.body; const id = Number(req.body.id);
+  if ((peer !== 'all' && !U.isUuid(peer)) || !Number.isSafeInteger(id) || id < 0) return res.status(400).json({ error: '形が正しくありません' });
+  // 古い番号で上書きしない（別の端末が先に進んでいることがある）
+  const row = { user_id: me, peer, last_id: id };
+  ok(await supabase.from('office_reads').upsert(row, { onConflict: 'user_id,peer', ignoreDuplicates: true }));
+  ok(await supabase.from('office_reads').update({ last_id: id }).eq('user_id', me).eq('peer', peer).lt('last_id', id));
+  res.json({ ok: true });
+}));
+
+router.get('/unread', wrap(async (req, res, me) => {
+  res.json({ total: Object.values(await unread(me)).reduce((a, b) => a + b, 0) });
+}));
+
+router.post('/push', wrap(async (req, res, me) => {
+  const s = U.cleanSubscription(req.body);
+  if (!s) return res.status(400).json({ error: 'このブラウザのお知らせには対応していません' });
+  // 同じ端末を別の人が使い始めたら、いまログインしている人の端末に付け替える
+  ok(await supabase.from('office_push_subscriptions').upsert({ ...s, user_id: me }));
+  res.json({ ok: true });
+}));
+router.post('/push/off', wrap(async (req, res, me) => {
+  ok(await supabase.from('office_push_subscriptions').delete().eq('user_id', me).eq('endpoint', String(req.body.endpoint || '')));
+  res.json({ ok: true });
+}));
+
+module.exports = router;

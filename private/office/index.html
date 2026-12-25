@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>HARUKA バーチャルオフィス</title>
+<meta name="claude:search" content="HARUKA FILM の3Dバーチャルオフィス。羊毛フェルト風のオリジナル動物キャラクター26体が働く、模型のようなオフィスを歩き回り、話しかけたり、全員を集めたりできる。ブラウザで動く3D空間、社内紹介、メンバー紹介。">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap">
+<style>
+:root{--teal:#1f8580;--deep:#14615d;--navy:#22315a;--cream:#fffaf0;--line:#ead9bd;--sun:#ffcb1f;color-scheme:light}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#bfe6ee;color:var(--navy);font:500 16px/1.6 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}#view:active{cursor:grabbing}
+button{font:700 15px/1.2 inherit;font-family:inherit;color:inherit;border:0;cursor:pointer;min-height:44px;border-radius:14px;background:var(--cream);padding:0 16px;box-shadow:0 3px 0 var(--line)}
+button:hover{background:#fff}button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--line)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+button[aria-pressed=true]{background:var(--sun);box-shadow:0 3px 0 #d79f00}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:#1f8580;color:#fffaf0;font-weight:800;font-size:20px;text-align:center;padding:24px;z-index:50}
+header{position:fixed;top:14px;left:14px;right:14px;display:flex;gap:10px;align-items:flex-start;pointer-events:none;z-index:20}header>*{pointer-events:auto}
+h1{margin:0;background:var(--teal);color:var(--cream);border-radius:16px;padding:8px 18px 9px;font-size:19px;line-height:1.2;font-weight:800;box-shadow:0 3px 0 var(--deep);outline:2px dashed #ffffff70;outline-offset:-6px}h1 small{display:block;font-size:13px;font-weight:700}
+.time{display:flex;align-items:center;background:var(--cream);border-radius:14px;box-shadow:0 3px 0 var(--line);font-weight:800;font-size:18px;padding-left:14px;font-variant-numeric:tabular-nums}.time button{background:none;box-shadow:none;color:var(--deep);padding:0 14px}
+.sp{flex:1;pointer-events:none!important}
+#tags{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:5}
+.tag{position:absolute;left:0;top:0;text-align:center;white-space:nowrap;will-change:transform}.tag b{display:inline-block;font-size:13px;line-height:1;font-weight:800;background:#fffaf0e8;border-radius:20px;padding:5px 10px}.tag.me b{background:var(--sun)}
+.tag p{margin:0 auto 6px;width:max-content;background:#fff;border-radius:14px;padding:7px 13px;font-weight:700;font-size:15px;line-height:1.3;box-shadow:0 2px 8px #22315a33}
+#dock{position:fixed;left:14px;right:14px;bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;gap:10px;z-index:18;pointer-events:none}#dock>*{pointer-events:auto}
+#mine{display:flex;align-items:center;gap:8px;background:var(--cream);border-radius:18px;padding:5px 16px 5px 8px;box-shadow:0 3px 0 var(--line);font-weight:800;line-height:1.2}#mine img{width:52px;height:52px;object-fit:contain}#mine small{display:block;font-size:13px;font-weight:500}
+#acts{display:flex;gap:8px}
+#keys{position:fixed;left:14px;bottom:88px;margin:0;font-size:13px;line-height:1.5;background:#fffaf0d9;border-radius:12px;padding:7px 13px;z-index:4;pointer-events:none}
+#hint{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--navy);color:var(--cream);box-shadow:0 3px 0 #121c38;z-index:19}#hint:hover{background:#2c3f73}
+#talk{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);width:min(760px,calc(100vw - 28px));background:var(--cream);border-radius:26px;padding:18px 22px 18px 200px;min-height:190px;z-index:25;box-shadow:0 5px 0 var(--line),0 14px 34px #22315a40}
+#face{position:absolute;left:10px;bottom:10px;width:184px;height:214px;object-fit:contain;object-position:bottom}
+#talk h2{margin:0;font-size:23px;line-height:1.2;font-weight:800}#role{margin:1px 0 6px;font-size:14px;font-weight:700;color:var(--deep)}#words{margin:0;font-size:18px;font-weight:700;line-height:1.55;min-height:3.1em}#facts{margin:6px 0 12px;font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{background:#fff}#become{background:var(--sun)!important;box-shadow:0 3px 0 #d79f00}
+#list,#cast{position:fixed;top:74px;right:14px;bottom:86px;width:min(420px,calc(100vw - 28px));background:var(--cream);border-radius:24px;box-shadow:0 5px 0 var(--line),0 14px 34px #22315a40;z-index:30;display:flex;flex-direction:column;padding:16px}
+#list header,#cast header{position:static;align-items:center;justify-content:space-between}#list h2,#cast h2{margin:0;font-size:20px;font-weight:800}#list-x,#cast-x{background:#fff}
+#find{width:100%;height:46px;border:2px solid var(--line);border-radius:14px;font:500 16px inherit;font-family:inherit;padding:0 14px;background:#fff;color:inherit;margin:12px 0 10px;flex:none}
+#rooms{display:flex;gap:7px;overflow-x:auto;padding:2px 2px 10px;flex:none}#rooms button{flex:none;font-size:14px;padding:0 13px;background:#d9efec;box-shadow:none}
+#rows{list-style:none;margin:0;padding:0 2px 6px;overflow-y:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;align-content:start}
+#rows button{width:100%;height:100%;padding:8px 6px 10px;background:#fff;display:flex;flex-direction:column;align-items:center}#rows button:disabled{background:var(--sun);cursor:default}#rows img{width:78px;height:78px;object-fit:contain}#rows b{font-weight:800;margin-top:4px}#rows span{font-size:13px;font-weight:500;line-height:1.3;margin-top:2px}
+#cast{width:min(500px,calc(100vw - 28px))}.note{margin:8px 0 10px;font-size:14px;line-height:1.5}
+#cast-rows{list-style:none;margin:0;padding:0 2px 8px;overflow-y:auto;flex:1;display:grid;gap:8px;align-content:start}
+#cast-rows li{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:12px;align-items:center;background:#fff;border-radius:16px;padding:8px 12px 8px 8px}
+#cast-rows img,#cast-rows i{width:76px;height:76px;object-fit:contain}#cast-rows i{display:grid;place-items:center;font:800 28px/1 inherit;color:#a89878;border:2px dashed var(--line);border-radius:16px}
+#cast-rows b{font-weight:800;font-size:17px;line-height:1.3}#cast-rows small{display:block;font-size:13px;line-height:1.4;margin-bottom:5px}
+#cast-rows select,#cast-name{width:100%;height:44px;border:2px solid var(--line);border-radius:12px;background:var(--cream);color:inherit;font:700 16px/1.2 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif;padding:0 8px}select:focus-visible{outline:3px solid var(--sun)}
+#cast-rows label{display:grid;justify-items:center;gap:2px;font-size:13px;font-weight:700;min-width:44px;min-height:44px;align-content:center;cursor:pointer}#cast-rows input{width:24px;height:24px;margin:0;accent-color:var(--teal)}
+#cast-add{display:flex;gap:8px;padding-top:10px}#cast-add button{flex:none;background:#fff}#cast-copy{background:var(--sun)!important;box-shadow:0 3px 0 #d79f00}
+#none{margin:12px;font-size:15px}
+#toast{position:fixed;top:84px;left:50%;transform:translate(-50%,-14px);background:var(--navy);color:var(--cream);font-weight:700;border-radius:14px;padding:10px 18px;opacity:0;transition:.25s;pointer-events:none;z-index:40;text-align:center}#toast.on{opacity:1;transform:translate(-50%,0)}
+.picking>header,.picking #dock,.picking #keys,.picking #hint,.picking #call-btn,.picking #tags{display:none!important}
+#pick{position:fixed;inset:0;z-index:35;pointer-events:none}#pick button,#pick input,#pick textarea,#strip{pointer-events:auto}
+.ptop{position:absolute;top:16px;left:20px;right:20px;display:flex;justify-content:space-between;align-items:center;gap:12px}.ptop h2{margin:0;color:var(--cream);font-size:clamp(20px,3.2vw,34px);line-height:1.15;font-weight:800}
+.arrow{position:absolute;top:36%;width:58px;height:58px;border-radius:50%;padding:0 0 5px;font-size:36px}#p-prev{left:max(16px,calc(50% - 330px))}#p-next{right:max(16px,calc(50% - 330px))}
+.pcard{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:min(780px,calc(100vw - 24px));background:var(--cream);border-radius:26px;padding:16px 20px;box-shadow:0 5px 0 #0f514e}
+.pcard h3{margin:0;font-size:27px;line-height:1.15;font-weight:800}.pcard p{margin:0}.pinfo{display:grid;grid-template-columns:auto 1fr;gap:2px 22px;align-items:center;margin-bottom:10px}.pinfo>div{grid-row:span 2}#p-role{font-size:14px;font-weight:700;color:var(--deep)}#p-say{font-size:19px;font-weight:800;line-height:1.3}#p-facts{font-size:14px}#p-own{grid-column:1/-1;font-weight:700;font-size:14px;color:#a3402e}
+#pick button:disabled{opacity:.45;cursor:default}#pick .row button[aria-pressed=true],#p-go,#p-copy{background:var(--sun)!important;box-shadow:0 3px 0 #d79f00}
+#strip{display:flex;gap:6px;overflow-x:auto;padding:10px 2px 8px;position:relative}#strip button{flex:none;width:58px;height:58px;padding:3px;background:#fff;position:relative;box-shadow:none;border:3px solid transparent}#strip button[aria-current=true]{border-color:var(--teal)}#strip img{width:100%;height:100%;object-fit:contain}#strip em{position:absolute;top:-4px;right:-3px;font:800 13px/20px inherit;font-style:normal;background:var(--sun);border-radius:10px;min-width:20px}#strip em:empty{display:none}
+#pick-form{display:flex;gap:8px}#p-me,#p-text{flex:1;width:100%;border:2px solid var(--line);border-radius:14px;background:#fff;color:inherit;font:700 16px/1.6 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif;padding:8px 14px}#p-text{display:block;margin:10px 0;resize:none}#p-go{flex:none}
+@media(max-width:600px){.pcard{padding:12px 14px;border-radius:22px;bottom:10px}.pinfo{grid-template-columns:1fr;gap:1px}.pinfo>div{grid-row:auto;display:flex;gap:10px;align-items:baseline}#p-say{font-size:17px}#p-facts{font-size:13px}#pick .row{gap:6px}#pick .row button{padding:0 11px;font-size:14px}.arrow{width:50px;height:50px;top:28%}.ptop{left:14px;right:14px;top:12px}.ptop h2{font-size:15px}.ptop button{padding:0 9px;font-size:13px;white-space:nowrap;flex:none}.ptop{gap:6px}.ptop .sp{display:none}}
+#call-btn{position:fixed;right:14px;bottom:88px;z-index:17;background:var(--teal);color:var(--cream);box-shadow:0 3px 0 var(--deep)}#call-btn:hover{background:#258f89}
+#room-call{position:fixed;right:14px;bottom:146px;width:min(420px,calc(100vw - 28px));background:var(--cream);border-radius:24px;padding:16px 18px;z-index:28;box-shadow:0 5px 0 var(--line),0 14px 34px #22315a40}#room-call header{position:static;align-items:center;justify-content:space-between}#room-call h2{margin:0;font-size:20px;font-weight:800;line-height:1.3}#room-call p{margin:8px 0 12px;font-size:15px}#room-call button{background:#fff}
+#rc-on{display:flex;flex-wrap:wrap;gap:8px}#rc-go{flex:1 0 100%;display:grid;place-items:center;min-height:52px;border-radius:14px;background:var(--sun);box-shadow:0 3px 0 #d79f00;color:inherit;text-decoration:none;font-weight:800;font-size:18px}#rc-off{display:flex;flex-wrap:wrap;gap:8px}#rc-off p{margin:0;flex:1 0 100%}#rc-in{flex:1;height:44px;border:2px solid var(--line);border-radius:12px;background:#fff;color:inherit;font:500 16px inherit;font-family:inherit;padding:0 10px}
+@media(max-width:820px){#call-btn{right:auto;left:10px;bottom:78px;padding:0 12px;font-size:14px}#hint{left:auto;right:10px;bottom:78px;transform:none}}
+#code-form{display:flex;gap:8px;padding-top:8px}#code-form button{flex:none;background:#fff}#code-in{flex:1;height:44px;border:2px solid var(--line);border-radius:12px;background:#fff;color:inherit;font:500 16px inherit;font-family:inherit;padding:0 10px}
+.making #toast{left:27vw;max-width:50vw}@media(max-aspect-ratio:9/10){.making #toast{left:50%;top:14px;max-width:92vw;width:max-content}}
+#p-quick{display:none}.hfs #p-quick{display:block;margin-left:auto;background:var(--teal)!important;color:var(--cream);box-shadow:0 3px 0 var(--deep)}#p-user{font-size:14px;font-weight:700;background:#d9efec;border-radius:12px;padding:6px 12px;margin-bottom:10px!important;overflow-wrap:anywhere}
+.making .pcard,.making .arrow,.making .ptop{display:none!important}
+#make{pointer-events:auto;position:absolute;top:16px;right:16px;bottom:16px;width:min(480px,44vw);background:var(--cream);border-radius:26px;padding:16px 18px;box-shadow:0 5px 0 #0f514e}#make h3{margin:0;flex:1;font-size:23px;line-height:1.2;font-weight:800}#make p{margin:8px 0;font-size:15px}
+#m-edit{height:100%;display:flex;flex-direction:column}#make header{position:static;flex:none;align-items:center;flex-wrap:nowrap}#make header button,#make .row button{background:#fff}#m-form{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;margin-top:10px}#m-scroll{flex:1;min-height:0;overflow-y:auto;padding:2px 4px}
+#m-scroll label{display:grid;grid-template-columns:98px 1fr;align-items:center;font-size:15px;font-weight:700;margin-bottom:7px}#m-scroll input:not([type=range]){height:44px;border:2px solid var(--line);border-radius:12px;background:#fff;color:inherit;font:500 16px inherit;font-family:inherit;padding:0 11px}#m-cm{height:44px;accent-color:var(--teal)}
+.call{background:#d9efec;border-radius:16px;padding:11px 12px;margin-bottom:12px}#m-scroll .call label{display:block;font-size:17px;font-weight:800;margin-bottom:6px}.call>div{display:flex;gap:8px}.call input{flex:1}#m-call{flex:none;background:var(--sun);box-shadow:0 3px 0 #d79f00}#m-ideas{margin-top:9px;gap:6px}
+#m-parts fieldset{border:0;margin:0 0 10px;padding:0}#m-parts legend{padding:0;font-size:15px;font-weight:800;margin-bottom:5px}.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{padding:0 12px;font-size:14px;background:#fff;box-shadow:none}.chips .sw{width:44px;padding:0;background:var(--c)!important;border:4px solid #fff;border-radius:50%}
+.chips button[aria-pressed=true]{background:var(--sun)}.chips .sw[aria-pressed=true]{border-color:var(--navy)}#m-save,#m-copy{background:var(--sun)!important;box-shadow:0 3px 0 #d79f00}
+#m-text{width:100%;border:2px solid var(--line);border-radius:14px;background:#fff;color:inherit;font:500 14px/1.6 inherit;font-family:inherit;padding:10px;resize:none;overflow-wrap:anywhere;margin-bottom:10px}
+@media(max-aspect-ratio:9/10){#make{top:auto;left:10px;right:10px;bottom:10px;width:auto;height:49vh;padding:12px 14px;border-radius:22px;overflow-y:auto}}
+@media(max-width:1340px){#keys{display:none}}
+@media(max-width:820px){header{flex-wrap:wrap;gap:8px}.sp{flex-basis:0}h1{font-size:15px;padding:7px 14px}h1 small{display:none}.time{font-size:16px}header button{padding:0 9px;font-size:13px}#dock{gap:6px;left:10px;right:10px}#mine{padding:4px}#mine span{display:none}#mine img{width:44px;height:44px}#acts{gap:6px}#acts button{padding:0 11px;font-size:14px}#list,#cast{top:122px}#toast{top:130px}
+#talk{padding:14px 16px 14px 122px;min-height:0;border-radius:20px}#face{width:112px;height:140px;left:6px}#words{font-size:16px}#talk h2{font-size:20px}}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+.tag.guest b{background:var(--teal);color:var(--cream)}
+#chat-btn em,#chat em{font:800 13px/20px inherit;font-family:inherit;background:#d6402b;color:#fff;border-radius:10px;min-width:20px;padding:0 6px;display:inline-block;margin-left:6px;text-align:center}
+#chat{position:fixed;top:74px;right:14px;bottom:86px;width:min(420px,calc(100vw - 28px));background:var(--cream);border-radius:24px;box-shadow:0 5px 0 var(--line),0 14px 34px #22315a40;z-index:31;display:flex;flex-direction:column;padding:16px;gap:10px}
+#chat header{position:static;align-items:center;justify-content:space-between}#chat h2{margin:0;font-size:20px;font-weight:800;line-height:1.3;overflow-wrap:anywhere}#ch-x,#ch-push-b{background:#fff;flex:none}
+#ch-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}#ch-tabs button{background:#fff}#ch-tabs button[aria-pressed=true]{background:var(--sun)}#ch-note{margin:0;font-size:14px;line-height:1.5}
+#ch-people{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1;display:grid;gap:6px;align-content:start}#ch-people button{width:100%;background:#fff;box-shadow:none;display:flex;align-items:center;gap:10px;min-height:56px;padding:4px 12px;text-align:left}#ch-people img{width:46px;height:46px;object-fit:contain}#ch-people b{flex:1;font-weight:800;overflow-wrap:anywhere}#ch-people small{font-size:13px;color:var(--deep);font-weight:700}
+#ch-log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:2px}#ch-log>*{flex:none}#ch-log .msg{max-width:86%;align-self:flex-start}#ch-log .mine{align-self:flex-end}#ch-log small{display:block;font-size:13px;line-height:1.4}#ch-log .mine small{text-align:right}#ch-log p{margin:2px 0 0;background:#fff;border-radius:4px 16px 16px 16px;padding:8px 13px;white-space:pre-wrap;overflow-wrap:anywhere}#ch-log .mine p{background:#d9efec;border-radius:16px 4px 16px 16px}#ch-log .more{align-self:center;background:#fff}
+#ch-form{display:flex;gap:8px;align-items:flex-end}#ch-in{flex:1;border:2px solid var(--line);border-radius:14px;background:#fff;color:inherit;font:500 16px/1.5 inherit;font-family:inherit;padding:8px 12px;resize:none;max-height:130px;min-height:44px}#ch-in:focus-visible{outline:3px solid var(--sun)}#ch-send{flex:none;background:var(--teal);color:var(--cream);box-shadow:0 3px 0 var(--deep)}#ch-send:disabled{opacity:.5}
+#ch-push{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:2px dashed var(--line);padding-top:10px;font-size:14px;line-height:1.45}
+.picking #chat{display:none!important}@media(max-width:820px){#chat{top:10px;bottom:10px;left:10px;right:10px;width:auto}#ch-push{font-size:13px}}
+#cast-btn,#cast,#call-btn,#t-call,#room-call{display:none!important}
+h1 a{color:inherit;text-decoration:none}
+</style>
+</head>
+<body>
+<div id="load">オフィスを準備しています</div>
+<canvas id="view" aria-label="HARUKAの3Dオフィス"></canvas>
+<div id="tags" aria-hidden="true"></div>
+<header>
+  <h1><a href="/haruka.html" title="HARUKA FILM SYSTEM にもどる">HARUKA FILM</a><small>バーチャルオフィス</small></h1>
+  <div class="time"><span id="clock" title="日本時間"></span><button id="sky" title="昼・夕方・夜を切りかえる"></button></div>
+  <i class="sp"></i>
+  <button id="call" aria-pressed="false"><span>みんな集合</span></button>
+  <button id="all" aria-pressed="false"><span>全体を見る</span></button>
+  <button id="pick-btn">キャラを選ぶ</button>
+  <button id="cast-btn" aria-expanded="false">割り当て</button>
+  <button id="chat-btn" hidden aria-expanded="false">チャット<em id="chat-n" hidden></em></button>
+  <button id="who-btn" aria-expanded="false">仲間と部屋</button>
+</header>
+<p id="keys">床をクリック・WASD：歩く　ドラッグ：見まわす　ホイール：近づく・はなれる　E：話す</p>
+<button id="hint" hidden><span id="hint-n"></span>と話す</button>
+<section id="talk" hidden aria-live="polite">
+  <img id="face" alt="">
+  <h2 id="who"></h2><p id="role"></p><p id="words"></p><p id="facts"></p>
+  <div class="row"><button id="become">このキャラになる</button><button id="t-call">ビデオ通話</button><button id="bye">またね</button></div>
+</section>
+<aside id="list" hidden>
+  <header><h2>仲間と部屋</h2><button id="list-x">閉じる</button></header>
+  <input id="find" type="search" placeholder="名前・役割でさがす" aria-label="名前・役割でさがす">
+  <div id="rooms"></div>
+  <p id="none" hidden>見つかりませんでした。別の言葉でさがしてください。</p>
+  <ul id="rows"></ul>
+</aside>
+<aside id="cast" hidden>
+  <header><h2>キャラの割り当て</h2><button id="cast-x">閉じる</button></header>
+  <p class="note"><b id="cast-n"></b>　最初の割り当ては担当をもとにした案です。選び直すと自動で保存されます。</p>
+  <ul id="cast-rows"></ul>
+  <form id="cast-add"><input id="cast-name" placeholder="メンバーを追加" aria-label="追加するメンバーの名前" autocomplete="off"><button>追加</button><button type="button" id="cast-copy">結果をコピー</button></form>
+  <form id="code-form"><input id="code-in" placeholder="届いたキャラのコードを貼る" aria-label="届いたキャラのコード" autocomplete="off"><button>入れる</button></form>
+</aside>
+<button id="call-btn">この部屋で通話</button>
+<section id="room-call" hidden>
+  <header><h2 id="rc-title"></h2><button id="rc-x">閉じる</button></header><p id="rc-lead"></p>
+  <div id="rc-on"><a id="rc-go" target="_blank" rel="noopener">通話に入る</a><button id="rc-copy">さそう文章をコピー</button><button id="rc-del">つなぎ直す</button></div>
+  <form id="rc-off"><p>この部屋には、まだ通話がつながっていません。HARUKA TALKの参加URLを貼ってください。</p><input id="rc-in" placeholder="https://…/r/…" aria-label="HARUKA TALKの参加URL" autocomplete="off"><button>つなぐ</button></form>
+</section>
+<div id="dock">
+  <div id="mine"><img id="me-img" alt=""><span><small>いまの自分</small><b id="me-name"></b></span></div>
+  <div id="acts"><button data-a="wave">手を振る</button><button data-a="bow">お辞儀</button><button data-a="cheer">ガッツ</button><button data-a="think">考える</button></div>
+</div>
+<section id="pick" hidden aria-label="キャラを選ぶ">
+  <div class="ptop"><h2>あなたのキャラを選ぼう</h2><i class="sp"></i><button id="p-make">自分で作る</button><button id="pick-x">オフィスにもどる</button></div>
+  <button id="p-prev" class="arrow" aria-label="前のキャラ">‹</button><button id="p-next" class="arrow" aria-label="次のキャラ">›</button>
+  <div class="pcard">
+    <p id="p-user" hidden></p>
+    <div id="pick-main">
+      <div class="pinfo"><div><h3 id="p-name"></h3><p id="p-role"></p></div><p id="p-say"></p><p id="p-facts"></p><p id="p-own" hidden></p></div>
+      <div class="row"><button id="wish-0" aria-pressed="false"></button><button id="wish-1" aria-pressed="false"></button><button id="p-pose" type="button">ポーズ</button><button id="p-quick" type="button">このキャラで入る</button></div>
+      <div id="strip"></div>
+      <form id="pick-form"><input id="p-me" placeholder="あなたの名前" aria-label="あなたの名前" autocomplete="off"><button id="p-go" disabled>これで決める</button></form>
+    </div>
+    <div id="pick-done" hidden>
+      <h3>選んでくれてありがとう！</h3><p>この文章をコピーして、ひーくんに送ってください。</p>
+      <textarea id="p-text" rows="3" readonly aria-label="送る文章"></textarea>
+      <div class="row"><button id="p-copy">コピーする</button><button id="p-enter">このキャラでオフィスに入る</button><button id="p-back">選び直す</button></div>
+    </div>
+  </div>
+  <div id="make" hidden>
+    <div id="m-edit">
+      <header><h3 id="m-title"></h3><button id="m-rand" type="button">おまかせ</button><button id="m-x" type="button">やめる</button></header>
+      <form id="m-form"><div id="m-scroll">
+        <div class="call"><label for="m-animal">どんな動物にする？</label><div><input id="m-animal" placeholder="例：ピンクのパンダ" autocomplete="off"><button type="button" id="m-call">作る</button></div><div class="chips" id="m-ideas"></div></div>
+        <label>キャラの名前<input id="m-name" maxlength="10" autocomplete="off"></label><label>役割<input id="m-role" maxlength="16" placeholder="例：動画編集" autocomplete="off"></label><label>口癖<input id="m-phrase" maxlength="20" placeholder="例：やってみよう！" autocomplete="off"></label>
+        <label>身長<input id="m-cm" type="range" min="65" max="120"></label><div id="m-parts"></div></div>
+        <button id="m-save">このキャラで完成</button></form>
+    </div>
+    <div id="m-done" hidden><h3>キャラができました！</h3><p>この文章をコピーして、ひーくんに送ってください。最後の英数字に、キャラの形が入っています。</p><textarea id="m-text" rows="7" readonly aria-label="送る文章"></textarea><div class="row"><button id="m-copy">コピーする</button><button id="m-enter">このキャラでオフィスに入る</button><button id="m-back">直す</button></div></div>
+  </div>
+</section>
+<aside id="chat" hidden aria-label="チャット">
+  <header><h2 id="ch-title">チャット</h2><button id="ch-x">閉じる</button></header>
+  <div id="ch-tabs"><button id="ch-all" aria-pressed="true">全体<em hidden></em></button><button id="ch-dm" aria-pressed="false">個別<em hidden></em></button></div>
+  <p id="ch-note"></p>
+  <ul id="ch-people" hidden></ul>
+  <div id="ch-log" aria-live="polite"></div>
+  <form id="ch-form"><textarea id="ch-in" rows="1" maxlength="2000" aria-label="メッセージ"></textarea><button id="ch-send">送る</button></form>
+  <div id="ch-push"><span id="ch-push-t"></span><button id="ch-push-b" type="button"></button></div>
+</aside>
+<div id="toast" role="status"></div>
+<script>window.HFS_OFFICE = 1;</script>
+<script src="vendor/three.min.js"></script>
+<script src="js/chars.js"></script>
+<script src="js/maker.js"></script>
+<script src="js/animals.js"></script>
+<script src="js/members.js"></script>
+<script src="js/office.js"></script>
+<script src="js/main.js"></script>
+<script src="js/chat.js"></script>
+</body>
+</html>

@@ -4360,6 +4360,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <button class="nav-btn" data-page="tweets" onclick="showPage('tweets',this)">つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
     <!-- 🎞 思い出アルバム: 全ロール（requireAuth のみ）。ADR 052 -->
     <button class="nav-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出</button>
+    <!-- 🏢 バーチャルオフィス: 全ロール（requireAuth のみ）。別ページ /office/ -->
+    <button class="nav-btn" type="button" data-nav-link="office" onclick="location.href='/office/'" title="3Dのバーチャルオフィス。自分のキャラを選んで入る">🏢 オフィス<span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></button>
     <!-- 🚁 ドローン学科: 全ロール。別ページ /drone-gakka/（学習記録は本人だけ）。ADR 061 -->
     <button class="nav-btn" type="button" data-nav-link="drone-gakka" onclick="location.href='/drone-gakka/'" title="ドローン二等 学科トレーニング（記録はあなただけのもの）">🚁 ドローン学科</button>
     <!-- 🤝 営業・名刺: 全ロール（requireAuth のみ）。ADR 056 -->
@@ -4504,6 +4506,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <button class="nav-drawer-btn" data-page="knowledge" onclick="showPage('knowledge',this)">📚 学び広場</button>
     <button class="nav-drawer-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
     <button class="nav-drawer-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出アルバム</button>
+    <button class="nav-drawer-btn" type="button" onclick="location.href='/office/'">🏢 バーチャルオフィス<span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></button>
     <button class="nav-drawer-btn" type="button" onclick="location.href='/drone-gakka/'">🚁 ドローン学科トレーニング</button>
     <button class="nav-drawer-btn" data-page="sales" onclick="showPage('sales',this)">🤝 営業・名刺</button>
     <button class="nav-drawer-btn" data-page="contract" onclick="showPage('contract',this)">📝 契約・登録手続き</button>
@@ -29959,6 +29962,22 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') refreshShowcaseUnread();
 });
 setInterval(() => { if (document.visibilityState === 'visible') refreshShowcaseUnread(); }, 10 * 60 * 1000);
+
+// 🏢 バーチャルオフィスの未読チャット（ADR 065）
+async function refreshOfficeUnread() {
+  try {
+    const res = await fetch('/api/haruka/office/unread');
+    if (!res.ok) return;
+    const { total } = await res.json();
+    document.querySelectorAll('.nav-unread-badge[data-for="office"]').forEach(b => {
+      b.hidden = !total;
+      b.textContent = total > 99 ? '99+' : String(total || '');
+    });
+  } catch (_) { /* 次の回に取り直す */ }
+}
+document.addEventListener('notification:authReady', () => { refreshOfficeUnread(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshOfficeUnread(); });
+setInterval(() => { if (document.visibilityState === 'visible') refreshOfficeUnread(); }, 5 * 60 * 1000);
 
 // ホームの 1 行導線の置き場を実効ロールで移す（DOM 上の 1 要素を動かすだけ。中身は全ロール同じ）
 function scPlaceCard(el) {
