@@ -95,6 +95,9 @@ body{
 .btn-passkey:hover{transform:translateY(-1px);box-shadow:0 6px 24px rgba(0,0,0,0.25)}
 .btn-passkey:disabled{opacity:.6;cursor:default;transform:none}
 .passkey-hint{margin-top:8px;font-size:12px;line-height:1.6;opacity:.75;text-align:center}
+/* パソコンでは一番上に出す（区切り線はボタンの下へ） */
+#passkey-login-wrap.is-first{display:flex;flex-direction:column}
+#passkey-login-wrap.is-first .divider{order:1}
 /* Google ボタン */
 .btn-google{
   display:flex;align-items:center;justify-content:center;gap:10px;
@@ -229,9 +232,9 @@ body{
     <div id="passkey-login-wrap" style="display:none">
       <div class="divider"><div class="divider-line"></div><span class="divider-text">または</span><div class="divider-line"></div></div>
       <button type="button" class="btn-passkey" id="passkey-login-btn" onclick="passkeyLogin()">
-        <span aria-hidden="true">🔐</span> 顔認証・指紋でログイン（パスキー）
+        <span aria-hidden="true">🔐</span> <span id="passkey-login-label">顔認証・指紋でログイン（パスキー）</span>
       </button>
-      <div class="passkey-hint">はじめて使う端末（スマホ・パソコンそれぞれ）では、ログインしたあと 🔑 メニューの「パスキー」から登録すると使えます</div>
+      <div class="passkey-hint" id="passkey-login-hint">はじめて使う端末（スマホ・パソコンそれぞれ）では、ログインしたあと 🔐 メニューの「パスキー」から登録すると使えます</div>
     </div>
 
     <!-- Google でログイン（サーバー側で有効なときだけ表示。招待済みメールの Google アカウントのみ） -->
@@ -280,7 +283,20 @@ if (params.get('error')) {
 // 🔐 パスキーでログイン（ADR 062）: 対応している端末だけボタンを出す
 (async () => {
   if (!window.HfsPasskey || !HfsPasskey.supported()) return;
-  document.getElementById('passkey-login-wrap').style.display = '';
+  const wrap = document.getElementById('passkey-login-wrap');
+  // パソコンで Touch ID / Windows Hello が使えるときは、メールアドレスの欄より上に出す。
+  // iPad は UA が Mac と同じなので、タッチの点数で見分けてスマホ側（従来の並び）にする。
+  const ua = navigator.userAgent;
+  const isPc = /Macintosh|Windows NT/.test(ua) && !(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  let onTop = false;
+  try { onTop = isPc && await HfsPasskey.platformAvailable(); } catch (_) { /* 従来の並びのまま */ }
+  if (onTop) {
+    document.getElementById('passkey-login-label').textContent = '指紋・顔認証でログイン（パスキー）';
+    document.getElementById('passkey-login-hint').textContent = 'このパソコンではじめて使うときは、下の方法でログインしたあと、画面上の 🔐 から登録してください';
+    wrap.classList.add('is-first');
+    document.getElementById('error-msg').after(wrap);
+  }
+  wrap.style.display = '';
 })();
 async function passkeyLogin() {
   const btn = document.getElementById('passkey-login-btn');
