@@ -13,6 +13,8 @@
   const THUMB_KEY = 'hfs.invoiceEditor.thumbs';
   const SORT_KEY = 'hfs.invoiceEditor.candSort';
   const SAVE_DELAY_MS = 1500;
+  const CREATE_LABEL = '請求書を作成する';
+  const CREATE_BLANK_LABEL = '制作物なしで作成する';
   // 提出の返事（ふつうは数秒）をここまでは待ってもらう。超えても返事が来なければ、閉じられるようにする
   const SUBMIT_HOLD_MS = 60000;
   const PASTE_COLS = ['label', 'price', 'qty', 'reason']; // 貼り付けの列順（Excel の 品目→単価→数量→理由。行に在るものだけ）
@@ -45,7 +47,20 @@
     if (sel) sel.style.display = exclusive ? '' : 'none';
     const sort = document.getElementById('gi-sort');
     if (sort) { sort.style.display = exclusive ? '' : 'none'; sort.value = candSort(); }
-    if (!exclusive) outside.box = null;
+    const search = document.getElementById('gi-search');
+    if (search) search.placeholder = exclusive ? '🔍 ファイル名・案件・制作者で探す' : '🔍 ファイル名・クライアント・案件で絞り込み';
+    if (!exclusive) {
+      outside.box = null;
+      const btn = document.getElementById('gi-submit-btn');
+      if (btn) btn.textContent = CREATE_LABEL;
+    }
+  }
+
+  /** D費 / P費 で請求する作品に「だれが作ったか」を出す（ADR 046 追補 2026-12-27。makers が null の行には出さない） */
+  function makersHtml(it) {
+    const calc = C();
+    const text = it && calc && typeof calc.makersText === 'function' ? calc.makersText(it.makers) : '';
+    return text ? `<div class="ie-makers">${h(text)}</div>` : '';
   }
 
   /**
@@ -81,7 +96,7 @@
     const undelivered = d.items.filter(i => i.kind === 'undelivered');
     const total = billable.length + d.hourly.length + d.installments.length;
     if (!total && !undelivered.length) {
-      wrap.innerHTML = `<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:40px">${d.year}年${d.month}月に請求できるものはありません<br><span style="font-size:11px">一覧に無いクリエイティブは上の 🔍 にファイル名を入れると探せます</span></div><div id="ie-outside"></div>`;
+      wrap.innerHTML = `<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:40px">${d.year}年${d.month}月に請求できるものはありません<br><span style="font-size:11px">一覧に無いクリエイティブは上の 🔍 にファイル名を入れると探せます<br>撮影や立替経費だけを請求するときは、下の「${CREATE_BLANK_LABEL}」を押してください</span></div><div id="ie-outside"></div>`;
       outside.box = null;
       if (typeof applyInvoiceSearch === 'function') applyInvoiceSearch();
       updateCandidateCount();
@@ -100,7 +115,7 @@
         ${thumbCell(it)}
         <td>
           <div class="ie-c-sub">${h(it.client_name)}${it.project_name ? ' / ' + h(it.project_name) : ''}${it.kind === 'previous' ? ' <span class="ie-badge-prev">前月・未請求</span>' : ''}${it.kind === 'extra' ? ' <span class="ie-badge-prev">検索で追加</span>' : ''}${disabled ? ` <span class="ie-badge-status">${h(it.status || '未納品')}</span>` : ''}</div>
-          <div class="ie-c-file">${h(it.file_name)} ${roleText(it)}</div>
+          <div class="ie-c-file">${h(it.file_name)} ${roleText(it)}</div>${makersHtml(it)}
         </td>
         <td class="ie-c-view"><a href="/haruka.html?creative=${encodeURIComponent(it.creative_id)}" target="_blank" rel="noopener" title="クリエイティブ詳細を別タブで開く">🔗</a></td>
       </tr>`;
@@ -140,7 +155,8 @@
     const el = document.getElementById('gi-selected-count');
     if (el) el.textContent = `${n} 件を選択中`;
     const btn = document.getElementById('gi-submit-btn');
-    if (btn) { btn.disabled = n === 0; btn.style.opacity = n === 0 ? '0.5' : '1'; btn.title = ''; }
+    // 何も選んでいないときは、明細 0 行の下書きを作るボタンに変わる（撮影・立替経費だけの月）
+    if (btn) { btn.disabled = false; btn.style.opacity = '1'; btn.title = ''; btn.textContent = n === 0 ? CREATE_BLANK_LABEL : CREATE_LABEL; }
   }
 
   function toggleAllCandidates(checked) {
@@ -192,7 +208,7 @@
       ${thumb}
       <div class="ie-out-main">
         <div class="ie-c-sub">${it.billing_date ? slashDate(it.billing_date) + ' 納品　' : ''}${h(it.client_name)}${it.project_name ? ' / ' + h(it.project_name) : ''}</div>
-        <div class="ie-c-file">${h(it.file_name)} ${roles}</div>
+        <div class="ie-c-file">${h(it.file_name)} ${roles}</div>${makersHtml(it)}
         ${it.note ? `<div class="ie-out-note">${h(it.note)}</div>` : ''}
       </div>
       <a href="/haruka.html?creative=${encodeURIComponent(it.creative_id)}" target="_blank" rel="noopener" title="クリエイティブ詳細を別タブで開く" class="ie-out-link">🔗</a>
@@ -258,8 +274,10 @@
 
   async function createDraftFromModal() {
     const checked = [...document.querySelectorAll('.ie-cand-check:checked:not(:disabled)')];
-    if (!checked.length) { showToast('請求するものを 1 件以上選んでください', 'warn'); return; }
+    const blank = !checked.length;
+    if (blank && !window.confirm(`${cand.year}年${cand.month}月分の請求書を、制作物を 1 件も入れずに作ります。\n撮影などの仕事や立替経費は、次の画面の「＋ HFS外の行」「＋ 立替経費」で入れてください。\n\n作成しますか？`)) return;
     const body = {
+      ...(blank ? { blank: true } : {}),
       year: cand.year, month: cand.month,
       creative_ids: checked.filter(cb => cb.dataset.kind === 'cr').map(cb => cb.dataset.id),
       hourly_keys: checked.filter(cb => cb.dataset.kind === 'hourly').map(cb => cb.dataset.key),
@@ -273,7 +291,7 @@
       res = await apiFetch(`${API}/invoice-editor/drafts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       data = await res.json().catch(() => ({}));
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '請求書を作成する'; }
+      if (btn) updateCandidateCount();
     }
     if (!res || !res.ok) {
       const detail = Array.isArray(data.problems) && data.problems.length ? `（${data.problems.slice(0, 3).map(p => p.message).join(' / ')}）`
@@ -283,7 +301,8 @@
       return;
     }
     closeModal('modal-gen-invoice');
-    showToast(`請求書 ${data.invoice_number} を作りました。単価を入れて提出してください`, 'success');
+    showToast(blank ? `請求書 ${data.invoice_number} を作りました。「＋ HFS外の行」などで明細を足してください`
+      : `請求書 ${data.invoice_number} を作りました。単価を入れて提出してください`, 'success');
     if (typeof loadMyInvoices === 'function') loadMyInvoices();
     open(data.id);
   }
@@ -787,7 +806,7 @@
       const over = issues.some(x => x.code === 'OVER_REFERENCE_NO_REASON') || (r.price_change_reason && r.price_change_reason.trim()) ||
         (r.ref_price > 0 && Number(r.unit_price) > r.ref_price);
       label = `<div class="ie-cr-line">${thumbHtml(r, i)}<div class="ie-cr-main">
-        <div class="ie-cr">${h(r.client_name)}${r.client_name ? '｜' : ''}${h(r.creative_label)}<span class="ie-role">（${h(r.label)}）</span></div>
+        <div class="ie-cr">${h(r.client_name)}${r.client_name ? '｜' : ''}${h(r.creative_label)}<span class="ie-role">（${h(r.label)}）</span></div>${makersHtml(r)}
         <div class="ie-origin" data-i="${i}">${originTagHtml(r)}</div>${coAssigneeNoteHtml(r)}</div></div>
         ${over ? `<div class="ie-reason">理由: <input class="ie-in ie-in-reason" data-i="${i}" data-col="reason" maxlength="500" value="${h(r.price_change_reason)}" placeholder="参考単価より高い理由（必須）" ${dis}></div>` : ''}`;
     } else if (r.kind === 'manual') {

@@ -64,6 +64,9 @@
 .ie-thumb:hover { outline: 2px solid #14B8A6; outline-offset: 0; }
 .ie-thumb-none { cursor: default; color: #9CA3AF; font-size: 11px; }
 .ie-thumb-play { position: absolute; inset: auto 3px 2px auto; font-size: 9px; color: #fff; background: rgba(0, 0, 0, .55); border-radius: 3px; padding: 0 3px; line-height: 14px; }
+/* D費 / P費 の行: だれが作った作品か（ADR 046 追補 2026-12-27） */
+.ie-makers { margin-top: 2px; font-size: 11px; line-height: 1.5; color: var(--text, #1a6b68); white-space: normal; word-break: break-word; }
+.ie-c-disabled .ie-makers { color: #9CA3AF; }
 .ie-origin { margin-top: 3px; line-height: 1; }
 .ie-origin:empty { display: none; }
 /* 同じ CR に同じ役割でほかの人も登録されているときの注意書き（ADR 046 追補 2026-11-30（2）。知らせるだけ） */
