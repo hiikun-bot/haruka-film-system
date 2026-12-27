@@ -41,9 +41,10 @@
   setInterval(async () => { if (document.hidden || O.picking() || !Q.me()) return; try { const d = await Q.api('/letters'); if (d.letters.length > letters.length) O.toast('あなたの席に、おみやげが届きました！'); letters = d.letters; mail(); } catch { /* 次の回に取り直す */ } }, 30000);
 
   /* ---- 会議に呼ぶ ---- */
-  function invite() {
+  function invite(id) {
+    const with_ = id ?? window.officeTalk?.peer() ?? peer; window.officeTalk?.close();
     const list = Q.people().filter(p => p.id !== Q.me()).sort((a, b) => Q.isOn(b.id) - Q.isOn(a.id) || a.name.localeCompare(b.name, 'ja'));
-    $('#cl-who').replaceChildren(...list.map(p => { const li = el('li'), l = el('label'), i = el('input'); i.type = 'checkbox'; i.value = p.id; i.checked = p.id === peer; l.append(i, el('span', '', Q.san(p.name)), el('small', '', Q.isOn(p.id) ? 'オフィスにいます' : '')); li.append(l); return li; }));
+    $('#cl-who').replaceChildren(...list.map(p => { const li = el('li'), l = el('label'), i = el('input'); i.type = 'checkbox'; i.value = p.id; i.checked = p.id === with_; l.append(i, el('span', '', Q.san(p.name)), el('small', '', Q.isOn(p.id) ? 'オフィスにいます' : '')); li.append(l); return li; }));
     chips($('#cl-zone'), Object.entries(zones), Object.keys(zones)[0]); $('#cl-note').value = ''; $('#dl-call').showModal();
   }
   $('#dl-call form').onsubmit = guard($('#cl-go'), async () => {
@@ -63,7 +64,8 @@
   }
 
   window.officePlay = {
-    init(d) { bonds = d.bonds ?? {}; letters = d.letters ?? []; zones = d.zones ?? {}; mail(); photos(); $('#call span').textContent = '会議に呼ぶ'; $('#call').removeAttribute('aria-pressed'); $('#call').onclick = invite; },
+    invite,
+    init(d) { bonds = d.bonds ?? {}; letters = d.letters ?? []; zones = d.zones ?? {}; mail(); photos(); $('#call span').textContent = '会議に呼ぶ'; $('#call').removeAttribute('aria-pressed'); $('#call').onclick = () => invite(); },
     peer(p) { peer = p; setMode(null); $('#ch-tools').hidden = !p || p === 'all'; drawBond(); },
     kind: () => mode, sent(p) { if (p === peer) { setMode(null); setTimeout(drawBond, 600); } }, level: id => bonds[id] ?? 1, calls: ring,
   };
