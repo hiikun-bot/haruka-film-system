@@ -22,7 +22,7 @@
       b.append(i, el('b', '', san(p.name))); if (on.has(p.id)) b.append(el('small', '', 'オフィスにいます')); if (unread[p.id]) b.append(el('em', '', unread[p.id])); b.onclick = () => open(p.id); li.append(b); return li;
     }));
   }
-  const line = m => { const d = el('div', 'msg' + (m.sender_id === me ? ' mine' : '')); d.append(el('small', '', (m.sender_id === me ? '' : san(nameOf(m.sender_id)) + '　') + when(m.created_at)), el('p', '', m.body)); return d; };
+  const line = m => { const d = el('div', 'msg' + (m.sender_id === me ? ' mine' : '')); d.append(el('small', '', (m.sender_id === me ? '' : san(nameOf(m.sender_id)) + '　') + when(m.created_at) + ({ ask: '　質問', thanks: '　お礼' }[m.kind] ?? '')), el('p', '', m.body)); return d; };
   function read() {
     const id = shown.at(-1)?.id; if (!peer || !id || box.hidden || document.hidden || !unread[peer]) return;
     delete unread[peer]; badges(); api('/read', { peer, id }).catch(() => { /* 次に開いたときに付け直す */ });
@@ -47,7 +47,7 @@
     $('#ch-title').textContent = list ? 'だれと話す？' : p === 'all' ? '全体チャット' : san(nameOf(p));
     $('#ch-note').textContent = list ? '相手を選んでください。' : p === 'all' ? 'メンバー全員が読めます。' : 'ふたりだけのチャットです。ほかの人の画面には出ません。';
     $('#ch-people').hidden = !list; log.hidden = $('#ch-form').hidden = list; input.placeholder = p === 'all' ? 'みんなに話しかける' : 'メッセージを書く';
-    if (list) drawPeople(); else { log.replaceChildren(el('p', '', '読み込んでいます')); load(); if (matchMedia('(pointer:fine)').matches) input.focus(); } grow(); pushUi();
+    if (list) drawPeople(); else { log.replaceChildren(el('p', '', '読み込んでいます')); load(); if (matchMedia('(pointer:fine)').matches) input.focus(); } grow(); pushUi(); window.officePlay?.peer(p);
   }
   const close = () => { box.hidden = true; $('#chat-btn').setAttribute('aria-expanded', false); };
   $('#chat-btn').onclick = () => { if (!box.hidden) return close(); const dm = Object.keys(unread).filter(k => k !== 'all'); open(dm.length === 1 && !unread.all ? dm[0] : dm.length && !unread.all ? null : 'all'); };
@@ -59,7 +59,7 @@
   input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && matchMedia('(pointer:fine)').matches) { e.preventDefault(); $('#ch-form').requestSubmit(); } };
   $('#ch-form').onsubmit = async e => {
     e.preventDefault(); const body = input.value.trim(), to = peer; if (!body || busy || !to) return; busy = $('#ch-send').disabled = true;
-    try { const { message } = await api('/messages', { to: to === 'all' ? null : to, body }); if (peer === to) { input.value = ''; grow(); } take([message]); if (peer === to) log.scrollTop = log.scrollHeight; }
+    try { const { message } = await api('/messages', { to: to === 'all' ? null : to, body, kind: window.officePlay?.kind() }); if (peer === to) { input.value = ''; grow(); } take([message]); if (peer === to) log.scrollTop = log.scrollHeight; window.officePlay?.sent(to); }
     catch (x) { O.toast(x.message); } finally { busy = $('#ch-send').disabled = false; }
   };
 
@@ -77,7 +77,7 @@
     if (document.hidden || O.picking()) return;
     const s = O.state(); if (!entered) { await api('/enter', s); entered = true; }
     const d = await api('/sync', { ...s, after: last }); last = d.last; const was = [...on].sort().join(); on = new Set(d.online.map(x => x.id));
-    O.setGuests(d.online.filter(x => people.has(x.id)).map(x => ({ ...x, name: nameOf(x.id) }))); take(d.messages); if (!box.hidden && peer === null && was !== [...on].sort().join()) drawPeople();
+    O.setGuests(d.online.filter(x => people.has(x.id)).map(x => ({ ...x, name: nameOf(x.id), lv: window.officePlay?.level(x.id) }))); take(d.messages); window.officePlay?.calls(d.calls ?? []); if (!box.hidden && peer === null && was !== [...on].sort().join()) drawPeople();
   }
   let fails = 0; const loop = async () => { try { await sync(); fails = 0; } catch (e) { fails++; if (e.status === 401) { O.setGuests([]); O.toast('ログインが切れました。開き直してください'); return; } if (fails === 3) O.toast('通信が切れています。つなぎ直しています'); } setTimeout(loop, Math.min(30000, 3000 * 2 ** Math.min(fails, 4))); };
   addEventListener('pagehide', () => { if (entered) navigator.sendBeacon('/api/haruka/office/leave', new Blob(['{}'], { type: 'application/json' })); });
@@ -103,9 +103,9 @@
   };
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'office-chat' && e.data.peer) open(e.data.peer); });
 
-  window.officeChat = { open, close };
+  window.officeChat = { open, close, api, san, nameOf, write: s => { input.value = s; grow(); input.focus(); }, me: () => me, people: () => [...people.values()], isOn: id => on.has(id) };
   api('/state').then(d => {
-    me = d.me; last = d.last; unread = d.unread; key = d.push_key; people = new Map(d.members.map(m => [m.id, m])); $('#chat-btn').hidden = false; badges(); loop();
+    me = d.me; last = d.last; unread = d.unread; key = d.push_key; people = new Map(d.members.map(m => [m.id, m])); $('#chat-btn').hidden = false; badges(); window.officePlay?.init(d); loop();
     const q = new URLSearchParams(location.search).get('chat'); if (q) { history.replaceState(null, '', location.pathname); open(q); }
     // 前に許可した端末は、ログインした人に付け直しておく（人が入れかわったとき、別の人あてのお知らせを出さない）
     if (can && Notification.permission === 'granted') navigator.serviceWorker.getRegistration('/').then(r => r?.pushManager.getSubscription()).then(s => s && api('/push', s.toJSON())).catch(() => {});

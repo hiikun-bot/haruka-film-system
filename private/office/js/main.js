@@ -48,21 +48,43 @@
 
   /* ---- いま入っているメンバー（HFS の中だけ）：本人のキャラで歩く。同じキャラの置き人形はその間だけ隠す ---- */
   const guests = [], everyone = () => folk.filter(f => !f.away).concat(guests);
+  /* なかよし度のごほうび：レベル2＝ふたりで飛びはねてあいさつ／3＝おそろいの星かざり／5＝記念写真を飾る（どれも自分の画面だけ） */
+  const pinMat = new THREE.MeshStandardMaterial({ color: 0xff7f96, roughness: .7 });
+  function charm(f, on) { if (!!f.pin === on) return; if (on) { f.pin = new THREE.Mesh(STAR, pinMat); f.pin.position.set(-.34, .4, .4); f.pin.rotation.set(-.4, -.5, .2); f.pin.scale.setScalar(.13); f.head.add(f.pin); } else { f.head.remove(f.pin); f.pin = null; } }
+  const look = (id, code) => { const s = code && fromCode(code); return s ? selToChar(s, 'g') : CHARS.find(c => c.id === id && !c.made) ?? CHARS[25]; };
+  function photo(a, b) {
+    const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }), s = new THREE.Scene(), c = new THREE.PerspectiveCamera(24, 4 / 3, .1, 30); r.setSize(480, 360); r.toneMapping = THREE.ACESFilmicToneMapping; s.background = new THREE.Color(0xffe3a8);
+    const l = new THREE.DirectionalLight(0xfff0d8, 2.4); l.position.set(-3, 5, 6); s.add(l, new THREE.HemisphereLight(0xffffff, 0xd9b98c, 1.6)); c.position.set(0, 1.3, 6.4); c.lookAt(0, 1, 0);
+    [a, b].forEach((d, i) => { const k = buildChar(d, felt); k.root.scale.setScalar(.85); k.root.position.x = i ? .72 : -.72; k.root.rotation.y = i ? -.25 : .25; charm(k, true); for (let n = 0; n < 30; n++) animate(k, i ? 'cheer' : 'wave', .25, .05); s.add(k.root); });
+    r.render(s, c); const u = r.domElement.toDataURL('image/jpeg', .88); r.dispose(); r.forceContextLoss(); return u;
+  }
+  const deco = new THREE.Group(); scene.add(deco); let decoKey = '';
+  function photos(rows) { // rows: [{id, char, code}] カフェに写真立てを並べる（4枚まで）
+    const key = me.d.id + JSON.stringify(rows); if (key === decoKey) return; decoKey = key; deco.clear();
+    for (const [i, p] of rows.slice(0, 4).entries()) { // カフェのソファの両わき。入ってすぐ目に入る場所
+      const g = new THREE.Group(), img = new THREE.TextureLoader().load(photo(me.d, look(p.char, p.code))); img.colorSpace = THREE.SRGBColorSpace;
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.24, .96, .07), new THREE.MeshStandardMaterial({ color: C.yellow })), pic = new THREE.Mesh(new THREE.PlaneGeometry(1.12, .84), new THREE.MeshBasicMaterial({ map: img })), leg = new THREE.Mesh(new THREE.BoxGeometry(.08, .6, .08), new THREE.MeshStandardMaterial({ color: C.brown }));
+      frame.position.y = pic.position.y = 1.02; pic.position.z = .04; leg.position.y = .3; g.add(frame, pic, leg); g.position.set([-2.75, 2.75, -4.35, 4.35][i], 0, -4.2); g.scale.setScalar(1.15); g.rotation.x = -.1; deco.add(g);
+    }
+  }
+  const boxes = Array.from({ length: 3 }, (_, i) => { const b = new Bag(), c = [0xf7938f, C.yellow, 0x55b98a][i]; b.add(G.box, c, [0, .2, 0], [0, 0, 0], [.4, .4, .4]).add(G.box, C.cream, [0, .2, 0], [0, 0, 0], [.42, .42, .09]).add(G.box, C.cream, [0, .2, 0], [0, 0, 0], [.09, .42, .42]); for (const s of [-1, 1]) b.add(G.ball, C.cream, [s * .09, .46, 0], [0, 0, s * .5], [.1, .06, .06]); const m = b.mesh(plain); m.visible = false; scene.add(m); return m; });
+  const gifts = n => boxes.forEach((m, i) => { m.visible = i < n; m.position.set(me.d.home[0] + .95, i === 2 ? .4 : 0, me.d.home[1] + .75 + (i === 1 ? .5 : i === 2 ? .2 : 0)); });
+
   function setGuests(rows) {
     for (const f of [...guests]) if (!rows.some(r => r.id === f.guest && r.char + r.code === f.look)) { scene.remove(f.root); f.root.traverse(o => o.geometry?.dispose()); f.el.remove(); guests.splice(guests.indexOf(f), 1); if (goal === f) goal = null; }
     for (const r of rows) {
       let f = guests.find(x => x.guest === r.id);
       if (!f) {
-        const s = r.code && fromCode(r.code), d = s ? selToChar(s, 'g') : CHARS.find(c => c.id === r.char && !c.made) ?? CHARS[25], el = document.createElement('div');
+        const d = look(r.char, r.code), el = document.createElement('div');
         el.className = 'tag guest'; el.innerHTML = '<p></p><b></b>'; el.lastChild.textContent = r.name; tags.append(el);
         f = { ...buildChar(d, felt), guest: r.id, look: r.char + r.code, i: -1, el, bub: el.firstChild, bubT: 0, path: [], face: r.face, mode: 'guest', wait: 0, emote: null, emoteT: 0, t: Math.random() * 20, speed: 5 };
         f.d = { ...d, name: r.name }; f.root.position.set(r.x, 0, r.z); scene.add(f.root); guests.push(f); emote(f, 'wave', 2);
       }
       const e = f.path.length ? f.path[f.path.length - 1] : [P(f).x, P(f).z];
       if (Math.hypot(e[0] - r.x, e[1] - r.z) > .3 && !go(f, r.x, r.z)) f.root.position.set(r.x, 0, r.z);
-      if (!f.path.length) f.face = r.face; if (r.emote && r.emote !== f.sent) emote(f, r.emote); f.sent = r.emote;
+      if (!f.path.length) f.face = r.face; if (r.emote && r.emote !== f.sent) emote(f, r.emote); f.sent = r.emote; f.lv = r.lv ?? 1; charm(f, f.lv >= 3);
     }
-    folk.forEach(f => { f.away = f !== me && guests.some(g => g.look === f.d.id); });
+    folk.forEach(f => { f.away = f !== me && guests.some(g => g.look === f.d.id); charm(f, f === me && guests.some(g => g.lv >= 3)); });
   }
 
   let meeting = false, talk = null, goal = null, user = null;
@@ -112,7 +134,7 @@
   const box = $('#talk'); let typing;
   function openTalk(f) {
     hideCall();
-    if (f.guest) { goal = null; me.path = []; turn(me, P(f).x, P(f).z); emote(me, 'wave', 1.8); if (window.officeChat) officeChat.open(f.guest); else toast('チャットを準備しています'); return; }
+    if (f.guest) { const close = f.lv >= 2; goal = null; me.path = []; turn(me, P(f).x, P(f).z); emote(me, close ? 'cheer' : 'wave', 1.8); if (close) { emote(f, 'cheer', 1.8); say(f, 'やっほー！'); } if (window.officeChat) officeChat.open(f.guest); else toast('チャットを準備しています'); return; }
     talk = f; goal = null; me.path = []; f.path = []; f.emote = null; turn(f, P(me).x, P(me).z); turn(me, P(f).x, P(f).z); emote(f, 'wave', 1.8);
     const d = f.d; $('#face').src = pic(d); $('#face').alt = `${d.animal}の${d.name}`; $('#who').textContent = d.name; $('#role').textContent = `${d.animal}・${d.role}${who(d.id) ? `　担当メンバー ${san(who(d.id))}` : ''}`;
     $('#facts').textContent = `性格 ${d.trait}　得意 ${d.skill}　持ちもの ${d.item}　身長 ${d.cm}cm`;
@@ -362,7 +384,7 @@
     $('#p-quick').onclick = () => { const f = folk[cur]; closePick(); if (f === me) { store.set('me', f.d.id); emote(f, 'cheer', 1.6); } else become(f); };
   }
   const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); const skip = store.get('skip'); store.set('skip', ''); if (!skip && (window.HFS_OFFICE || !store.get('me'))) openPick(); else byHash();
-  window.__office = { setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+  window.__office = { gifts, photos, goZone: id => { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...ZONES.find(z => z.id === id).view); }, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
     say: (id, s) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) say(f, s.length > 24 ? s.slice(0, 24) + '…' : s, 5); },
     state: () => { const m = me.d.made && Made.all().find(x => x.id === me.d.id); const e = me.path.length ? me.path[me.path.length - 1] : [P(me).x, P(me).z]; return { char: me.d.id, code: m ? toCode(m.sel) : '', x: e[0], z: e[1], face: me.face, emote: me.emoteT > 0 ? me.emote : null }; },
     openPick, folk, view, info: () => renderer.info.render, visit: id => visit(folk.find(f => f.d.id === id)), pos: () => [P(me).x, P(me).z], talking: () => talk?.d.name ?? null, gather, setSky: s => { sky = s; paint(); } };
