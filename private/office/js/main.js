@@ -92,6 +92,8 @@
   let acting = null; const stageOf = { scene, mat: plain, onFrame: null, onTap: null, lens: null,
     begin(ids, n) { closeTalk(); hideList(); hideCast(); hideCall(); keys.clear(); goal = null; mark.visible = false; acting = [me, ...ids.map(id => folk.find(f => f.d.id === id)).filter(f => f && f !== me && !f.away)].slice(0, n); for (const f of acting) { f.cast = { x: P(f).x, z: P(f).z, ry: f.root.rotation.y, face: f.face }; f.path = []; f.emote = null; } return acting; },
     end() { for (const f of acting ?? []) { const c = f.cast; f.cast = null; f.root.position.set(c.x, 0, c.z); f.root.rotation.y = c.ry; f.face = c.face; f.bubT = 0; if (f !== me) { f.mode = meeting ? 'meet' : 'back'; f.wait = 1 + Math.random() * 4; } } acting = null; },
+    // いまの場面を、画面の形に関係なく横長の写真にする（同じ処理の中で画面用に描き直すので、ちらつかない）
+    snap(w, h) { const pr = renderer.getPixelRatio(), c = document.createElement('canvas'); c.width = w; c.height = h; try { renderer.setPixelRatio(1); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); stageOf.lens(cam); renderer.render(scene, cam); c.getContext('2d').drawImage(renderer.domElement, 0, 0, w, h); } finally { renderer.setPixelRatio(pr); fit(); stageOf.lens(cam); renderer.render(scene, cam); } return c; },
     say: (f, s, sec) => say(f, s, sec), go: (x, z) => { closeTalk(); goal = null; view.all = false; showAll(); return go(me, x, z); }, arrived: () => !me.path.length,
     gap: (x, y, z) => { V.set(P(me).x, .9, P(me).z); const d = cam.position.clone().sub(V), q = new THREE.Vector3(x, y, z), k = Math.max(0, Math.min(1, q.clone().sub(V).dot(d) / d.lengthSq())); return q.distanceTo(d.multiplyScalar(k).add(V)); } };
   function gather() {
