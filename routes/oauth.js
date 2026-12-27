@@ -5,6 +5,7 @@
 //   - GET  /oauth/google/callback  → code をトークンに交換して保存し、元の画面へ戻す
 //   - GET  /oauth/google/status    → 連携状態と必要スコープを JSON で返す（フロント判定用）
 //   - POST /oauth/google/disconnect → 連携解除（refresh_token をDBから消す）
+//   - GET  /oauth/chatwork/start・callback → 🏢 会議の呼び出しを本人の名前で Chatwork へ送る許可（ADR 075）
 //
 // すべて requireAuth（haruka セッション必須）。drive.file スコープ前提。
 
@@ -15,6 +16,8 @@ const crypto = require('crypto');
 const { requireAuth } = require('../auth');
 const oauthLib = require('../lib/google-oauth');
 const gmailSend = require('../lib/gmail-send');
+const chatwork = require('../lib/chatwork-oauth');
+const supabase = require('../supabase');
 
 router.use(requireAuth);
 
@@ -152,6 +155,30 @@ router.post('/google/disconnect', async (req, res) => {
     console.error('[oauth/google/disconnect] error:', e);
     res.status(500).json({ error: e?.message || String(e) });
   }
+});
+
+// ==================== Chatwork（バーチャルオフィスの呼び出し・ADR 075） ====================
+router.get('/chatwork/start', (req, res) => {
+  if (!chatwork.isConfigured()) return res.redirect('/office/?chatwork=off');
+  req.session.chatworkOAuthState = crypto.randomBytes(16).toString('hex');
+  res.redirect(chatwork.consentUrl(req.session.chatworkOAuthState));
+});
+router.get('/chatwork/callback', async (req, res) => {
+  const back = (r) => res.redirect('/office/?chatwork=' + r);
+  const expected = req.session.chatworkOAuthState; delete req.session.chatworkOAuthState;   // 1 回きり
+  const { code, state, error } = req.query;
+  if (!expected || typeof state !== 'string' || state !== expected) return back('retry');
+  if (error || typeof code !== 'string' || !code) return back('denied');
+  try {
+    const tokens = await chatwork.exchange(code);
+    // 登録してある Chatwork と違うアカウントなら、つながない（別の人の名前で送るのを防ぐ）
+    const { data, error: dbError } = await supabase.from('users').select('chatwork_dm_id').eq('id', req.user.id).maybeSingle();
+    if (dbError) throw dbError;
+    const known = String(data?.chatwork_dm_id || '').trim();
+    if (/^\d+$/.test(known) && known !== await chatwork.me(tokens.access_token)) return back('other');
+    await chatwork.save(req.user.id, tokens);
+    back('connected');
+  } catch (e) { console.error('[oauth/chatwork]', e.message); back('retry'); }
 });
 
 module.exports = router;
