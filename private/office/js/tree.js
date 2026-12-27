@@ -87,7 +87,7 @@
     show.says = [[POP + .45, centre, 'うわー！'], [POP + 1.2, centre + 1, grew ? WOW[to.stageIndex] : '育った！'], [POP + 2, centre - 1, 'すごい！'], [POP + 2.9, centre + 2, 'やったー！']];
     put(from.stageIndex, sizeOf(from)); document.body.classList.add('showing'); $('#tr-up').hidden = false; $('#tr-lv').hidden = true; $('#tr-b').textContent = `レベル ${to.level}`; $('#tr-t').textContent = grew ? UP[to.stageIndex] : '木が、ひとまわり育ちました！'; $('#tr-s').hidden = to.level !== cur.level; $('#tr-s').textContent = `みんなで話した時間　合計 ${hours(cur.talkMinutes)}`; $('#tr-skip').textContent = 'とばす';
   }
-  function stop() { if (!show) return; const d = show.to; show = null; fx.g.visible = false; X.end(); document.body.classList.remove('showing'); $('#tr-up').hidden = true; remember(Math.max(seen(), d.level)); const o = old(cur); put(o.stageIndex, sizeOf(o)); }
+  function stop() { if (!show) return; const d = show.to; show = null; fx.g.visible = false; X.end(); document.body.classList.remove('showing'); $('#tr-up').hidden = true; remember(Math.max(seen(), d.level)); const o = old(cur); put(o.stageIndex, sizeOf(o)); gauge(); }
   function act(dt) {
     const s = show, t = s.t += dt, F = FORM[s.to.stageIndex], bloom = s.from.stageIndex === 2 && s.to.stageIndex === 3, shake = t < POP && !calm ? prog(t, POP - 1.8, POP) ** 2 : 0, a = sizeOf(s.from), b = sizeOf(s.to);
     let g; if (t < POP) { g = plants[FORM[s.from.stageIndex].key]; g.rotation.z = Math.sin(t * 42) * (s.from.stageIndex ? .06 : .25) * shake; g.scale.setScalar(a * (1 + .05 * shake * Math.abs(Math.sin(t * 20)))); }
@@ -127,13 +127,24 @@
     $('#tc-live').hidden = !d.live?.length; $('#tc-road').replaceChildren(...d.stages.map((s, i) => { const l = document.createElement('li'); l.textContent = s.name; l.className = i === d.stageIndex ? 'on' : i < d.stageIndex ? 'done' : ''; return l; }));
     $('#tc-bonus').textContent = d.rules?.bonus > 1 ? `ひとことでも、全員が話した会議は${d.rules.bonus}倍育ちます！` : ''; $('#tc-again').hidden = d.level < 2; $('#dl-tree').showModal();
   }
+  /* ---- 話した時間のゲージ（時計の横にいつも出る）。みんなの合計だけ。だれが何分話したかは来ないし、出さない ---- */
+  let shown = null, upTimer = 0;
+  function gauge() {
+    const d = cur, live = d.live || [], plus = k => live.reduce((n, s) => n + (+s[k] || 0), 0), from = d.levelStartMinutes, span = d.nextLevelMinutes - from, late = seen() < d.level; // まだ見ていないレベルアップは、場面を見るまで「満タン」にしておく
+    const now = late ? 1 : span > 0 ? clamp((d.xpMinutes - from) / span) : clamp(d.progress), add = late || !(span > 0) ? 0 : clamp(plus('xpMinutes') / span, 0, 1 - now), total = Math.round((+d.talkMinutes || 0) + plus('talkMinutes')), left = Math.max(1, Math.ceil(d.remainingMinutes - plus('xpMinutes')));
+    $('#ga-lv').textContent = `Lv.${late ? seen() : d.level}`; $('#ga-min').textContent = hours(total); $('#ga-now').style.width = now * 100 + '%'; $('#ga-live').style.width = add * 100 + '%';
+    const b = $('#gauge'); b.classList.toggle('live', live.length > 0); b.title = `みんなで話した時間　合計 ${hours(total)}。${live.length ? '黄色は、いまの会議で増えている分です。' : ''}${now + add >= 1 ? 'もうすぐ、木が育ちます！' : `あと${hours(left)}話すと、レベル${d.level + 1}になります。`}`; b.setAttribute('aria-label', b.title); b.hidden = false;
+    if (shown !== null && total > shown && !show) { const u = $('#ga-up'); u.hidden = true; void u.offsetWidth; u.textContent = `＋${hours(total - shown)}`; u.hidden = false; clearTimeout(upTimer); upTimer = setTimeout(() => { u.hidden = true; }, 4000); }
+    shown = total;
+  }
+  $('#gauge').onclick = () => { if (!show && cur) card(); };
   $('#tr-skip').onclick = stop; $('#tc-again').onclick = () => { $('#dl-tree').close(); play(atLevel(cur.level - 1), cur); };
   const remember = lv => { try { localStorage.setItem(seenKey, lv); } catch { /* 覚えられなければ、次も出る */ } }, seen = () => { try { return Math.max(1, +localStorage.getItem(seenKey) || 1); } catch { return cur.level; } };
   const free = () => !show && !document.hidden && !O.picking() && !O.talking() && $('#chat').hidden && $('#list').hidden && $('#ring').hidden && ![...document.querySelectorAll('dialog')].some(d => d.open) && !window.officeGuide?.pending();
   const ok = d => d && Number.isInteger(d.level) && d.level >= 1 && Number.isInteger(d.stageIndex) && d.stageIndex >= 0 && d.stageIndex < FORM.length && Array.isArray(d.stages);
   const stageAt = (d, lv) => Math.max(0, Math.min(FORM.length, d.stages.filter(s => s.fromLevel <= lv).length) - 1);
   async function read() {
-    try { const r = await fetch(O.talkOrigin + '/api/tree', { credentials: 'omit' }); if (r.status !== 200) return; const d = await r.json(); if (!ok(d)) return; cur = d; if (!root) { build(); X.onFrame = tick; X.onTap = tap; X.lens = lens; put(...start(d)); } board(d.level); if (!show && seen() >= d.level) put(d.stageIndex, sizeOf(d)); } catch { /* 読めないときは、いまの木のまま */ }
+    try { const r = await fetch(O.talkOrigin + '/api/tree', { credentials: 'omit' }); if (r.status !== 200) return; const d = await r.json(); if (!ok(d)) return; cur = d; if (!root) { build(); X.onFrame = tick; X.onTap = tap; X.lens = lens; put(...start(d)); } board(d.level); gauge(); if (!show && seen() >= d.level) put(d.stageIndex, sizeOf(d)); } catch { /* 読めないときは、いまの木のまま */ }
   }
   const old = d => atLevel(Math.min(seen(), d.level)), start = d => { const o = old(d); return [o.stageIndex, sizeOf(o)]; }; // まだ見ていない分は、場面で育つまで前の姿で見せる
   let sway = 0, check = 0;
