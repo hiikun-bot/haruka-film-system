@@ -54,19 +54,21 @@
     const d = await Q.api('/calls', { ...(open ? { open } : { to: who }), zone, note: $('#cl-note').value.trim() }); $('#dl-call').close(); Q.close(); O.goZone(zone); ring(d.calls);
   });
   const answer = (c, a) => async () => { try { const d = await Q.api('/calls/' + c.id, { answer: a }); if (a === 'join') { Q.close(); O.goZone(c.zone); } ring(d.calls); } catch (e) { O.toast(e.message); } };
+  // ひらいた入場券は 1 回きりなので、次の分をもらっておく
+  const again = c => Q.api('/calls/' + c.id, { answer: 'here' }).then(d => ring(d.calls)).catch(() => { /* 次の同期で新しくなる */ });
   function ring(list) {
-    calls = list; window.officeBeacon?.set(list); const me = Q.me(), c = list.find(x => x.who[me] === 'wait') ?? list.find(x => x.from === me) ?? list.find(x => x.who[me] === 'join'), key = JSON.stringify(c ?? ''); if (key === ringKey) return; ringKey = key;
+    calls = list; window.officeBeacon?.set(list); const me = Q.me(), c = list.find(x => x.who[me] === 'wait') ?? list.find(x => x.from === me) ?? list.find(x => x.who[me] === 'join'), key = JSON.stringify(c ? { ...c, url: !!c.url } : ''); if (key === ringKey) { const a = $('#rg-row a'); if (a && c?.url) a.href = c.url; return; } ringKey = key;
     const box = $('#ring'); box.hidden = !c; if (!c) return; const mine = c.from === me, st = c.who[me], row = $('#rg-row'); row.replaceChildren();
     const btn = (t, f, go) => { const b = el('button', go ? 'go' : '', t); b.onclick = f; row.append(b); }, link = (t, f) => { const a = el('a', 'go', t); a.href = c.url; a.target = '_blank'; a.rel = 'noopener'; if (f) a.addEventListener('click', f); row.append(a); };
     $('#rg-title').textContent = mine ? c.open ? `☝️ ${c.room}で「この指とまれ！」` : `${c.room}で待っています` : st === 'join' ? `${c.room}で会議中` : `${name(c.from)}が会議に呼んでいます`; $('#rg-note').textContent = [mine || st === 'join' ? '' : c.room, c.note && `「${c.note}」`].filter(Boolean).join('　');
     $('#rg-who').replaceChildren(...(mine ? Object.entries(c.who).filter(([id]) => id !== me).map(([id, s]) => el('li', '', `${name(id)}：${{ wait: '返事待ち', join: '参加します！', later: 'あとで行きます' }[s]}`)) : []));
     // 通話を開くのは、押したその場で（あとから開くと、ブラウザに止められる）
-    if (mine || st === 'join') { c.url ? link('ビデオ通話を開く') : btn('チャットで話す', () => Q.open(mine ? 'all' : c.from), true); btn(mine ? '終わりにする' : '抜ける', answer(c, mine ? 'end' : 'later')); }
+    if (mine || st === 'join') { c.url ? link('ビデオ通話を開く', () => again(c)) : btn('チャットで話す', () => Q.open(mine ? 'all' : c.from), true); btn(mine ? '終わりにする' : '抜ける', answer(c, mine ? 'end' : 'later')); }
     else { c.url ? link('参加する', answer(c, 'join')) : btn('参加する', answer(c, 'join'), true); btn('あとで', answer(c, 'later')); }
   }
 
   window.officePlay = {
-    invite, zones: () => zones, busyZone: z => calls.some(c => c.zone === z), join: c => answer(c, 'join')(),
+    invite, zones: () => zones, busyZone: z => calls.some(c => c.zone === z), join: c => answer(c, 'join')(), again,
     init(d) { bonds = d.bonds ?? {}; letters = d.letters ?? []; zones = d.zones ?? {}; mail(); photos(); $('#call span').textContent = '会議に呼ぶ'; $('#call').removeAttribute('aria-pressed'); $('#call').onclick = () => invite(); },
     peer(p) { peer = p; setMode(null); $('#ch-tools').hidden = !p || p === 'all'; drawBond(); },
     kind: () => mode, sent(p) { if (p === peer) { setMode(null); setTimeout(drawBond, 600); } }, level: id => bonds[id] ?? 1, calls: ring,

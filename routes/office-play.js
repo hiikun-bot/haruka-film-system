@@ -13,11 +13,13 @@ const { requireSuperAdmin } = require('../auth');
 const U = require('../utils/office');
 const P = require('../utils/office-play');
 const push = require('../utils/office-push');
+const L = require('../utils/office-lock');
 
 const calls = new Map();   // id → {id, from, zone, note, at, open, who: {user_id: 'wait'|'join'|'later'}, seen: {user_id: 時刻}}
+const tickets = new Map(); // `会議の id:user_id` → {url, ticket, at} まだ使っていない入場券（ADR 069）
 let rooms = null; let roomsAt = 0;
 
-module.exports = function officePlay(router, { wrap, ok, isOnline, members, barred, keepLock }) {
+module.exports = function officePlay(router, { wrap, ok, isOnline, members, barred, keepLock, locked }) {
   /** なかよし度を足す。失敗しても、手紙やチャットそのものは止めない */
   async function bond(user, peer, kind) {
     try { ok(await supabase.rpc('office_bond_add', { p_user: user, p_peer: peer, p_kind: kind, p_day: U.jst(Date.now()).date, p_points: P.POINTS[kind] })); } catch (e) { console.error('[office] なかよし度', e.message); }
@@ -31,9 +33,17 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, members, barr
     if (!rooms || Date.now() - roomsAt > 60000) { rooms = Object.fromEntries(ok(await supabase.from('office_rooms').select('zone, url')).map((r) => [r.zone, r.url])); roomsAt = Date.now(); }
     return rooms;
   }
+  /** 通話の URL。ロック中は、入れる人だけに 1 回きりの入場券を付ける。ロックしていないときに配ると、あとでロックしても入れてしまうので付けない */
+  function talkUrl(c, me, url, now) {
+    const key = L.secret(); const m = L.meetingOf(url); if (!key || !m || !locked(c.zone)) return url;
+    const k = `${c.id}:${me}`; let t = tickets.get(k);
+    if (!t || t.url !== url || now - t.at > L.TICKET_KEEP_MS) { t = { url, at: now, ticket: L.makeTicket(key, m, now) }; tickets.set(k, t); }
+    return `${url}#office=${t.ticket}`;
+  }
   /** 自分が呼んだ・呼ばれた会議と、「この指とまれ」。人を選んで呼んだ会議は、関係のない人には出さない */
   async function callsFor(me) {
     const now = Date.now();
+    for (const [k, t] of tickets) if (now - t.at > L.TICKET_MS) tickets.delete(k);
     for (const c of calls.values()) {
       if (c.who[me] === 'join') c.seen[me] = now;
       if (c.open) for (const id of Object.keys(c.who)) if (now - c.seen[id] > P.LIVE_MS) delete c.who[id];
@@ -44,7 +54,7 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, members, barr
     const urls = await roomUrls();
     return mine.map(({ seen, ...c }) => {
       const shut = barred(me, c.zone);   // ロックの外の人には、話の中身も通話 URL も渡さない
-      return { ...c, note: shut ? '' : c.note, room: P.ZONES[c.zone], url: (!shut && urls[c.zone]) || null, ...(shut ? { shut: true } : {}) };
+      return { ...c, note: shut ? '' : c.note, room: P.ZONES[c.zone], url: !shut && urls[c.zone] ? talkUrl(c, me, urls[c.zone], now) : null, ...(shut ? { shut: true } : {}) };
     });
   }
   const active = async (id) => U.isUuid(id) && ok(await supabase.from('users').select('id').eq('id', id).eq('is_active', true).maybeSingle());
@@ -101,6 +111,7 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, members, barr
   router.post('/calls/:id', wrap(async (req, res, me) => {
     await callsFor(me);
     const c = calls.get(req.params.id); const { answer } = req.body;
+    tickets.delete(`${req.params.id}:${me}`);   // 通話をひらくたびに届く。入場券は 1 回きりなので、次の分を作り直す
     if (!c || (!c.open && c.from !== me && !c.who[me])) return res.status(404).json({ error: 'この呼びかけは終わりました' });
     if (c.open && answer === 'join' && barred(me, c.zone)) return res.status(409).json({ error: 'この部屋は、いまロック中です' });
     if (answer === 'end' && c.from === me) calls.delete(c.id);
@@ -130,5 +141,5 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, members, barr
   /** その部屋の会議に呼ばれているか（ロック中でも入ってよい人） */
   const called = (me, zone) => [...calls.values()].some((c) => c.zone === zone && P.isLive(c, Date.now()) && (c.from === me || !!c.who[me]));
 
-  return { bond, levels, letters, callsFor, called, leave };
+  return { bond, levels, letters, callsFor, called, leave, roomUrls };
 };

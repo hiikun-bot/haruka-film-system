@@ -42,8 +42,8 @@ const wrap = (fn) => async (req, res) => {
   }
 };
 const members = async () => ok(await supabase.from('users').select('id, full_name, nickname').eq('is_active', true));
-const play = require('./office-play')(router, { wrap, ok, isOnline, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me) });   // 置き手紙・なかよし度・会議（ADR 066）
-const talk = require('./office-talk')(router, { wrap, online, isOnline, called: play.called });   // 近くで話す・部屋のロック（ADR 067）
+const play = require('./office-play')(router, { wrap, ok, isOnline, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone) });   // 置き手紙・なかよし度・会議（ADR 066）
+const talk = require('./office-talk')(router, { wrap, online, isOnline, called: play.called, roomUrls: play.roomUrls });   // 近くで話す・部屋のロック（ADR 067）
 
 async function unread(me) {
   const reads = {};
@@ -102,7 +102,7 @@ router.post('/sync', wrap(async (req, res, me) => {
   });
 }));
 
-router.post('/leave', wrap(async (req, res, me) => { online.delete(me); talk.leave(me); play.leave(me); res.json({ ok: true }); }));
+router.post('/leave', wrap(async (req, res, me) => { online.delete(me); talk.leave(me); play.leave(me); res.json({ ok: true }); talk.tellAll(); }));
 
 router.get('/messages', wrap(async (req, res, me) => {
   const { peer } = req.query; const before = Number(req.query.before);

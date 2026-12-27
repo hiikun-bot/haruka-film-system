@@ -7,13 +7,37 @@
 const T = require('../utils/office-talk');
 const U = require('../utils/office');
 const push = require('../utils/office-push');
+const L = require('../utils/office-lock');
 
 const talks = [];            // {id, from, to, body, at, see: Map(user_id → 言葉まで見えるか)}
 const locks = new Map();     // zone → Map(中の人の user_id → 最後に中にいた時刻)
 const knocks = new Map();    // ノックした人の user_id → {zone, at, state: 'wait'|'no'|'ok'}。ok は、入るまでの 1 回きりの通行証
 const knocked = new Map();   // user_id → 最後にノックした時刻（続けて鳴らさない歯止め）
 
-module.exports = function officeTalk(router, { wrap, online, isOnline, called }) {
+const told = new Map();      // zone → {url, at} HARUKA TALK にロック中だと伝えてある部屋（ADR 069）
+const queue = new Map();     // zone → 送っている途中の Promise（かける・外すの順番を守る）
+
+module.exports = function officeTalk(router, { wrap, online, isOnline, called, roomUrls }) {
+  /** 部屋のロックのいまを、つながっている通話に伝える。かけたあとは、期限が切れないよう送り直す */
+  function tell(zone) {
+    const run = async () => {
+      if (!L.secret()) return 'off';
+      const url = (await roomUrls())[zone]; const t = told.get(zone); const now = Date.now(); const on = locks.has(zone);
+      if (t && (!on || t.url !== url)) { if (await L.sendLock(t.url, false) === 'fail' && now - t.at < L.TTL_SEC * 1000) { if (!on) return 'fail'; } else told.delete(zone); }
+      if (!on || !url) return 'off';
+      if (told.has(zone) && told.get(zone).url === url && now - t.at < L.RENEW_MS) return 'ok';
+      const base = (process.env.APP_URL || '').replace(/\/$/, '');
+      const r = await L.sendLock(url, true, base.startsWith('https://') ? `${base}/office/` : null);
+      if (r === 'ok') told.set(zone, { url, at: now });
+      return r;
+    };
+    const p = (queue.get(zone) || Promise.resolve()).then(run).catch((e) => { console.error('[office] 通話のロック', e.message); return 'fail'; });
+    queue.set(zone, p); p.then(() => { if (queue.get(zone) === p) queue.delete(zone); });
+    return p;
+  }
+  const tellAll = () => { tidy(); return Promise.all([...new Set([...locks.keys(), ...told.keys()])].map(tell)); };
+  setInterval(tellAll, 15000).unref();
+
   const lockAt = (p) => { const z = T.roomOf(p); return z && locks.get(z); };
 
   const passed = (me, zone) => { const k = knocks.get(me); return !!k && k.zone === zone && k.state === 'ok' && Date.now() - k.at <= T.KNOCK_MS; };
@@ -38,7 +62,9 @@ module.exports = function officeTalk(router, { wrap, online, isOnline, called })
     if (inside ? !inside.has(me) : !isOnline(me) || !T.inRoom(zone, online.get(me))) return res.status(409).json({ error: inside ? 'この部屋は、いまロック中です' : '部屋の中に入ってから、もう一度押してください' });
     if (!on) locks.delete(zone);
     else if (!inside) locks.set(zone, new Map([...online].filter(([id, p]) => isOnline(id) && T.inRoom(zone, p)).map(([id]) => [id, Date.now()])));
-    res.json({ locks: locksFor(me) });
+    // 通話のロックが届かなかったら、かけた人に知らせる（守られていると思いこまないように）
+    const talk = await tell(zone);
+    res.json({ locks: locksFor(me), talk });
   }));
 
   router.post('/knock', wrap(async (req, res, me) => {
@@ -74,6 +100,8 @@ module.exports = function officeTalk(router, { wrap, online, isOnline, called })
   });
 
   return {
+    tellAll,
+    locked: (zone) => locks.has(zone),
     /** 近くにいるか。離れていれば、まわりに見せない個別チャットとして送る */
     close: (a, b) => isOnline(a) && isOnline(b) && T.far(online.get(a), online.get(b)) <= T.REACH,
     say(m) {
