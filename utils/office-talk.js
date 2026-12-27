@@ -8,12 +8,12 @@ const AGAIN_MS = 30 * 1000;          // 続けてノックできない時間
 const MAX_TALK = 200;
 // ロックできる部屋。[x の左, z の奥, x の右, z の手前]（画面の床の敷物に合わせる）
 const ROOMS = {
-  meet: { name: '作戦会議室', box: [-7.8, -15.4, 7.8, -7.6] },
-  edit: { name: '編集スタジオ', box: [-23.4, -14.6, -10.7, -4.8] },
-  design: { name: 'デザイン工房', box: [-23.4, -.4, -10.7, 10.4] },
+  meet: { name: '作戦会議室', box: [-13, -23.4, 13, -7.6] },
+  edit: { name: '編集スタジオ', box: [-27.4, -22.6, -14.7, -4.8] },
+  design: { name: 'デザイン工房', box: [-27.4, -.4, -14.7, 10.4] },
   cafe: { name: 'ひらめきカフェ', box: [-6, -4.6, 6, 5.4] },
-  shoot: { name: '撮影スタジオ', box: [10.7, -14.6, 23.4, -4.8] },
-  lab: { name: 'AI・システムラボ', box: [10.7, -.4, 23.4, 10.4] },
+  shoot: { name: '撮影スタジオ', box: [14.7, -22.6, 27.4, -4.8] },
+  lab: { name: 'AI・システムラボ', box: [14.7, -.4, 27.4, 10.4] },
 };
 const inRoom = (zone, p) => { const b = Object.hasOwn(ROOMS, String(zone)) && ROOMS[zone].box; return !!b && !!p && p.x >= b[0] && p.x <= b[2] && p.z >= b[1] && p.z <= b[3]; };
 const roomOf = (p) => Object.keys(ROOMS).find((z) => inRoom(z, p)) || null;
