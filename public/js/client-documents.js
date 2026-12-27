@@ -139,10 +139,12 @@
     $('cd-month').textContent = C.isYmd(d.issue_date) ? Number(d.issue_date.slice(5, 7)) + '月' : '';
     $('cd-total').innerHTML = `小計 ${yen(t.subtotal)}　消費税 ${yen(t.tax)}　<b>合計 ${yen(t.total)}</b>`;
     const i = st.issuers.find(x => x.id === d.issuer_id) || {};
-    $('cd-prev').innerHTML = `<div class="r">${h(d.issue_date)}</div><h3>請求書</h3><p><b>${h(d.client_name || '取引先')} ${h(d.honorific)}</b></p><p>件名：${h(d.subject)}</p>
-      <div class="cd-amt">ご請求金額<b>¥${t.total.toLocaleString('ja-JP')}</b></div><p>お支払期限：${h(d.due_date)}</p><p class="r"><b>${h(i.name)}</b><br>${br(i.detail_text)}</p>
+    $('cd-prev').innerHTML = `<div class="cd-ph"><h3>請求書</h3><small>発行日 ${h(d.issue_date)}</small></div>
+      <div class="cd-to"><div><b>${h(d.client_name || '取引先')} ${h(d.honorific)}</b><hr>件名 ${h(d.subject)}</div>
+      <div class="cd-from">${/HARUKA\s*FILM/i.test(i.name || '') ? '<img src="/HARUKA%20FILM%20%E3%83%AD%E3%82%B4.png" alt="">' : ''}<div><b>${h(i.name)}</b><br>${br(i.detail_text)}</div></div></div>
+      <div class="cd-amt"><span>ご請求金額<b>¥${t.total.toLocaleString('ja-JP')}</b></span><span>お支払期限<strong>${h(d.due_date)}</strong></span></div>
       <table>${d.items.map(x => `<tr><td>${h(x.name)}</td><td class="r">${h(x.quantity)}${h(x.unit)}</td><td class="r">${C.amountOf(x).toLocaleString('ja-JP')}</td></tr>`).join('')}</table>
-      <p class="r">小計 ${yen(t.subtotal)}<br>消費税 ${yen(t.tax)}<br><b>合計 ${yen(t.total)}</b></p><p>振込先<br>${br(i.bank_text)}</p>`;
+      <p class="r">小計 ${yen(t.subtotal)}<br>消費税 ${yen(t.tax)}<br><b>合計 ${yen(t.total)}</b></p><p><b class="cd-lb">振込先</b><br>${br(i.bank_text)}</p>${d.note ? `<p><b class="cd-lb">備考</b><br>${br(d.note)}</p>` : ''}`;
   }
   async function deliveries() {
     const d = st.doc;
