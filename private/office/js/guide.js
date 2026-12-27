@@ -55,5 +55,5 @@
   $('#gd-next').onclick = next; $('#gd-skip').onclick = skip; $('#gd-x').onclick = end; $('#guide-btn').hidden = false; $('#guide-btn').onclick = start;
   addEventListener('resize', () => timer && place());
   const first = setInterval(() => { if (!Q.me()) return; if (seen() || timer) return clearInterval(first); if (busy() || modal() || shown('#chat')) return; clearInterval(first); start(); }, 700);
-  window.officeGuide = { start, step: () => i, STEPS };
+  window.officeGuide = { pending: () => !!timer || !seen(), start, step: () => i, STEPS };
 })();
