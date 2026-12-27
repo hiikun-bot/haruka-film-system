@@ -12239,6 +12239,12 @@ async function applyDeepLinkOnLoad() {
       try { showPage('memories', document.querySelector('.nav-btn[data-page="memories"]')); } catch (e) { console.warn('[deepLink memories]', e); }
       return;
     }
+    // ?page=creatives : バーチャルオフィスの納品ポストから開く（全ロール。ADR 071）
+    if (pageParam === 'creatives') {
+      stripQueryParam('page');
+      try { showPage('creatives', document.querySelector('.nav-btn[data-page="creatives"]')); } catch (e) { console.warn('[deepLink creatives]', e); }
+      return;
+    }
     // ?page=invoices（&invoice=<id> / &invoice_unlock=<id>）: 請求書のロック解除・差し戻しの通知、
     // 「提出後に直したい」申請（管理者のマイチャット）のリンク先（全ロール。ADR 046 追補 2026-11-22）
     if (pageParam === 'invoices') {

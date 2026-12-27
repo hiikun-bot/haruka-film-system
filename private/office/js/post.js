@@ -1,0 +1,93 @@
+/* 納品ポスト：納品された作品がスクリーンに流れ、その場で「ナイス！」できる。HFS の中（/office/）だけ。
+   作品は HFS の「新着納品」（/api/haruka/showcase）から読む。遅れ・修正回数・順位は来ないし、出さない。読めないときは、スクリーンを出さずに何もしない */
+(() => {
+  const Q = window.officeChat, O = window.__office; if (!Q || !O) return;
+  const $ = s => document.querySelector(s), X = O.stage, { scene, mat } = X, AT = [6.7, 6.2], POST = [4.1, 6.5], FONT = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif', W = 1024, H = 640;
+  const get = async (url, body) => { const r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined), d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || '通信に失敗しました'); return d; };
+  const keep = (k, v) => { try { localStorage.setItem(`hvo-post-${k}-${Q.me()}`, JSON.stringify(v)); } catch { /* 覚えられなくても動く */ } }, kept = k => { try { return JSON.parse(localStorage.getItem(`hvo-post-${k}-${Q.me()}`)); } catch { return null; } };
+  let works = [], at = 0, view = 0, root, screen, lamp, flowers, ctx, tex, want = false, age = 0, glow = 0, check = 0, drawn = 0;
+
+  /* ---- スクリーンとポスト ---- */
+  function build() {
+    root = new THREE.Group(); const b = new Bag(), c = document.createElement('canvas'); c.width = W; c.height = H; ctx = c.getContext('2d'); tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    for (const s of [-1, 1]) b.add(G.cyl, C.navy, [AT[0] + s * 1.35, .5, AT[1]], [0, 0, 0], [.07, 1, .07]).add(G.box, C.navy, [AT[0] + s * 1.35, .05, AT[1]], [0, 0, 0], [.2, .1, .9]);
+    b.add(G.box, C.navy, [AT[0], 1.9, AT[1] - .06], [-.12, 0, 0], [3.5, 2.26, .1]).add(STAR, C.yellow, [AT[0], 3.16, AT[1] - .2], [0, 0, 0], .24);
+    b.add(G.cyl, C.navy, [POST[0], .3, POST[1]], [0, 0, 0], [.13, .6, .13]).add(G.cyl, C.navy, [POST[0], .04, POST[1]], [0, 0, 0], [.4, .08, .4]).add(G.box, 0xe5533d, [POST[0], 1, POST[1]], [0, 0, 0], [.86, .9, .66]).add(G.ball, 0xe5533d, [POST[0], 1.45, POST[1]], [0, 0, 0], [.43, .26, .33])
+      .add(G.box, C.dark, [POST[0], 1.22, POST[1] + .335], [0, 0, 0], [.56, .1, .02]).add(G.box, C.cream, [POST[0], .9, POST[1] + .335], [0, 0, 0], [.5, .34, .02]).add(STAR, C.yellow, [POST[0], .9, POST[1] + .35], [0, 0, 0], .13);
+    root.add(b.mesh(mat)); screen = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 2.0625), new THREE.MeshBasicMaterial({ map: tex })); screen.position.set(AT[0], 1.9, AT[1] + .005); screen.rotation.x = -.12; root.add(screen);
+    lamp = new THREE.Mesh(G.ball, new THREE.MeshStandardMaterial({ color: 0xffe07a, emissive: 0xffc23a, emissiveIntensity: .2, roughness: .4 })); lamp.position.set(POST[0], 1.8, POST[1]); lamp.scale.setScalar(.13); root.add(lamp);
+    scene.add(root); Nav.block(...AT, 3.5, .9); Nav.block(...POST, .9, .8); Nav.bake();
+    const btn = document.createElement('button'); btn.textContent = '納品ポスト'; btn.onclick = e => { e.stopPropagation(); $('#list-x').click(); walk(); }; $('#rooms').append(btn);
+  }
+  // 自分の作品に届いた「ナイス！」のぶんだけ、席に花が咲く（5本まで。数は出さない）
+  function bloom(n) {
+    if (flowers) { scene.remove(flowers); flowers.geometry.dispose(); flowers = null; } const home = O.folk.find(f => f.d.id === O.state().char)?.d.home; if (!n || !home) return;
+    const b = new Bag(), col = [0xffa9b8, 0xffd86b, 0xffffff, 0xf7938f, 0xc7a6ee]; b.add(G.cyl, C.cream, [0, .16, 0], [0, 0, 0], [.2, .32, .2]).add(G.cyl, C.teal, [0, .26, 0], [0, 0, 0], [.21, .07, .21]);
+    for (let i = 0; i < Math.min(5, n); i++) { const a = i * 2.4, r = i ? .17 : 0, x = Math.cos(a) * r, z = Math.sin(a) * r, y = .74 + (i % 3) * .08; b.add(G.cyl, 0x4b9a5b, [x * .7, y / 2 + .1, z * .7], [0, 0, 0], [.02, y - .2, .02]).add(G.lowball, C.yellow, [x, y, z + .05], [0, 0, 0], .055); for (let k = 0; k < 5; k++) b.add(G.lowball, col[i], [x + Math.cos(k * 1.2566) * .09, y + Math.sin(k * 1.2566) * .09, z], [0, 0, 0], [.062, .062, .04]); }
+    flowers = b.mesh(mat); flowers.position.set(home[0] - .95, 0, home[1] + .75); scene.add(flowers);
+  }
+
+  /* ---- 作品 ---- */
+  const thumb = (w, s, again) => `/api/haruka/portfolio/thumbnail/${encodeURIComponent(w.file_id)}?s=${s}${again ? '&r=1' : ''}`;
+  const load = (w, s) => { const one = again => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = thumb(w, s, again); }); return one().catch(() => one(true)).catch(() => null); }; // 納品してすぐは、縮小画像がまだ無いことがある
+  const makers = w => { const n = [...new Set((w.creators || []).map(c => Q.people().find(p => p.id === c.id)?.name || c.nickname || String(c.full_name || '').split(/[\s　]+/)[0]).filter(Boolean))].map(Q.san); return n.length > 3 ? `${n.slice(0, 3).join('・')}ほか` : n.join('・'); };
+  const fitText = (s, w) => { if (ctx.measureText(s).width <= w) return s; while (s && ctx.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; };
+  async function paint(w) {
+    const n = ++drawn, img = w && await load(w, 800); if (n !== drawn) return; const g = ctx; g.fillStyle = '#14315a'; g.fillRect(0, 0, W, H); g.textBaseline = 'middle'; g.textAlign = 'center';
+    if (img?.naturalWidth) { const put = (k, x, y, bw, bh) => { const s = k * Math[k === 1 ? 'min' : 'max'](bw / img.naturalWidth, bh / img.naturalHeight), iw = img.naturalWidth * s, ih = img.naturalHeight * s; g.drawImage(img, x + (bw - iw) / 2, y + (bh - ih) / 2, iw, ih); }; g.save(); g.beginPath(); g.rect(0, 0, W, 520); g.clip(); g.globalAlpha = .35; put(1.05, 0, 0, W, 520); g.globalAlpha = 1; put(1, 0, 0, W, 520); g.restore(); }
+    else { g.fillStyle = '#ffcb1f'; g.font = `800 64px ${FONT}`; g.fillText(w ? '新しい作品' : 'ここに作品が届きます', W / 2, 250); }
+    g.fillStyle = '#fffaf0'; g.fillRect(0, 520, W, 120); g.fillStyle = '#22315a'; g.textAlign = 'left'; g.font = `800 40px ${FONT}`; const who = w ? makers(w) : ''; g.fillText(fitText(w ? w.project_name : '納品ポスト', W - 60), 30, who ? 556 : 580); if (who) { g.fillStyle = '#1f8580'; g.font = `800 32px ${FONT}`; g.fillText(fitText(who, W - 60), 30, 606); }
+    tex.needsUpdate = true;
+  }
+  const flat = items => { const seen = new Set(); return (items || []).flatMap(i => i.type === 'bundle' ? i.creatives : [i.creative]).filter(w => w?.file_id && !seen.has(w.creative_id) && seen.add(w.creative_id)); };
+  let busy = false;
+  async function read() {
+    if (busy) return; busy = true;
+    try {
+      const d = await get('/api/haruka/showcase?days=7&office=1'), now = view && $('#dl-post').open ? works[view - 1]?.creative_id : null, next = flat(d.items), old = kept('seen'), fresh = Array.isArray(old) ? next.filter(w => !old.includes(w.creative_id)) : [];
+      if (!root) build(); const first = !works.length, here = works[at]?.creative_id; works = next; if (now) view = Math.max(0, works.findIndex(w => w.creative_id === now)) + 1; // 見ている途中で、別の作品に変わらないようにする
+      keep('seen', next.map(w => w.creative_id));
+      if (fresh.length) { at = works.indexOf(fresh[0]); age = 0; glow = 40; paint(works[at]); const who = makers(fresh[0]); O.toast(fresh.length > 1 ? `📮 新しい作品が${fresh.length}本届きました！` : `📮 ${who ? `${who}の` : ''}新しい作品が届きました！`); }
+      else { at = Math.max(0, works.findIndex(w => w.creative_id === here)); if (first || works[at]?.creative_id !== here) paint(works[at]); }
+    } catch { /* 読めないときは、いまのまま */ } finally { busy = false; }
+  }
+  // 自分の作品への「ナイス！」。お知らせベルの既読には触らない
+  async function claps() {
+    try {
+      const d = await get('/api/notifications?type=portfolio_reaction&limit=100'), week = Date.now() - 7 * 864e5, rows = (d.notifications || []).filter(n => Date.parse(n.created_at) > week), last = kept('clap') || 0, who = r => new Set(r.map(n => n.sender_id)).size, fresh = rows.filter(n => Date.parse(n.created_at) > last);
+      bloom(who(rows)); if (fresh.length) { keep('clap', Math.max(...fresh.map(n => Date.parse(n.created_at)))); setTimeout(() => O.toast(`💐 ${who(fresh)}人から、あなたの作品に「ナイス！」が届いています`), 3500); }
+    } catch { /* 次の回に */ }
+  }
+
+  /* ---- 札 ---- */
+  const walk = () => { want = true; X.go(2.3, 7.7); };
+  function show() {
+    const w = works[view - 1], img = $('#po-img'); $('#po-work').hidden = !w; $('#po-none').hidden = !!w; if (!w) return; const who = makers(w);
+    img.removeAttribute('src'); load(w, 800).then(i => { if (works[view - 1] === w && i) img.src = i.src; }); img.alt = `${w.project_name}の作品`;
+    $('#po-name').textContent = w.project_name; $('#po-who').textContent = who; $('#po-who').hidden = !who; $('#po-n').textContent = `${view} / ${works.length}`; $('#po-open').href = '/haruka.html?portfolio=' + encodeURIComponent(w.creative_id);
+    const on = (w.my_reactions || []).includes('clap'); $('#po-clap').disabled = on; $('#po-clap').textContent = on ? '👏 伝えました！' : '👏 ナイス！'; for (const b of ['#po-prev', '#po-next']) $(b).disabled = works.length < 2;
+  }
+  const turn = n => { view = (view - 1 + n + works.length) % works.length + 1; $('#po-err').textContent = ''; show(); };
+  function open() {
+    view = works.length ? at + 1 : 0; glow = 0; $('#po-err').textContent = ''; show(); $('#dl-post').showModal();
+    const q = $('#po-quiet'); q.disabled = true; Q.api('/post').then(d => { q.checked = d.quiet; q.disabled = false; }).catch(() => { /* 読めないときは、変えられないまま */ });
+  }
+  $('#po-prev').onclick = () => turn(-1); $('#po-next').onclick = () => turn(1);
+  $('#po-clap').onclick = async () => {
+    const w = works[view - 1]; $('#po-clap').disabled = true; $('#po-err').textContent = '';
+    try { await get('/api/haruka/portfolio/reactions/bulk', { creative_ids: [w.creative_id], reaction_type: 'clap' }); for (const x of works) if (x.creative_id === w.creative_id) x.my_reactions = [...(x.my_reactions || []), 'clap']; } catch (e) { $('#po-err').textContent = e.message; } show();
+  };
+  $('#po-quiet').onchange = async e => { const q = e.target, v = q.checked; q.disabled = true; $('#po-err').textContent = ''; try { await Q.api('/post', { quiet: v }); await read(); paint(works[at]); show(); } catch (x) { q.checked = !v; $('#po-err').textContent = x.message; } q.disabled = false; };
+
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  X.ticks.push(dt => {
+    if (!root) return; if (want && X.arrived()) { want = false; const [x, z] = O.pos(); if (Math.hypot(x - 2.3, z - 7.7) < 3 && !O.picking() && !document.querySelector('dialog[open]')) open(); }
+    age += dt; if (age > 9) { age = 0; if (works.length > 1 && Math.hypot(O.pos()[0] - AT[0], O.pos()[1] - AT[1]) < 18) { at = (at + 1) % works.length; paint(works[at]); } }
+    glow = Math.max(0, glow - dt); lamp.material.emissiveIntensity = glow ? (calm ? 2 : 1.4 + Math.sin(glow * 5)) : .2; lamp.scale.setScalar(glow ? .2 : .13);
+    if ((check += dt) > 180) { check = 0; if (!document.hidden) { read(); claps(); } }
+  });
+  const box = new THREE.Box3(new THREE.Vector3(POST[0] - .55, 0, POST[1] - .5), new THREE.Vector3(POST[0] + .55, 2, POST[1] + .5)), hit = new THREE.Vector3();
+  X.taps.push(ray => { if (root && (ray.intersectObject(screen).length || ray.ray.intersectBox(box, hit))) { walk(); return true; } want = false; return false; });
+  const wait = setInterval(() => { if (!Q.me() || O.picking()) return; clearInterval(wait); read(); claps(); }, 500);
+  window.officePost = { read, open, claps, works: () => works, at: () => at, glow: () => glow, flowers: () => !!flowers };
+})();
