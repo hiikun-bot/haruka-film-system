@@ -73,8 +73,10 @@ router.get('/state', wrap(async (req, res, me) => {
     members(), supabase.from('office_profiles').select('user_id, char_id, char_code').then(ok), unread(me), push.getKeys(), play.levels(me), play.letters(me), F.closed(),
   ]);
   const by = new Map(profiles.map((p) => [p.user_id, p]));
+  // 「こんなキャラがほしい」の届け先（最高管理者）。判定に使うメールと役割は、画面へ返さない
+  const maker = ok(await supabase.from('users').select('id, full_name, nickname, email, role').eq('is_active', true).eq('role', 'admin')).find((u) => isSuperAdminUser(u));
   res.json({
-    me, last, closed, boss: isSuperAdminUser(req.user), unread: counts, push_key: keys.public_key, bonds, letters, zones: ZONES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
+    helper: maker && maker.id !== me ? { id: maker.id, name: U.callName(maker) } : null, me, last, closed, boss: isSuperAdminUser(req.user), unread: counts, push_key: keys.public_key, bonds, letters, zones: ZONES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
     members: users.map((u) => ({ id: u.id, name: U.callName(u), char: by.get(u.id)?.char_id || null, code: by.get(u.id)?.char_code || '' })),
   });
 }));

@@ -294,7 +294,7 @@
   }
   function closeTalk() { if (!talk) return; clearInterval(typing); talk.wait = 3; if (talk.mode !== 'meet') { talk.mode = 'back'; } talk = null; box.hidden = true; document.body.classList.remove('talking'); }
   $('#bye').onclick = closeTalk; $('#become').onclick = () => { const f = talk; closeTalk(); become(f); };
-  function become(f) { if (f === me) return; const old = me; me = f; f.path = []; goal = null; old.mode = meeting ? 'meet' : 'back'; old.wait = 4; if (f.mode === 'meet') f.mode = 'back'; store.set('me', f.d.id); emote(f, 'cheer', 1.6); residents(); mine(); drawCast(); toast(`${f.d.name}になりました`); }
+  function become(f, quiet) { if (f === me) return; const old = me; me = f; f.path = []; goal = null; old.mode = meeting ? 'meet' : 'back'; old.wait = 4; if (f.mode === 'meet') f.mode = 'back'; store.set('me', f.d.id); if (!quiet) emote(f, 'cheer', 1.6); residents(); mine(); drawCast(); if (!quiet) toast(`${f.d.name}になりました`); }
   function visit(f) { if (f === me) return; closeTalk(); if (f.guest && closed(P(f).x, P(f).z)) { door(closed(P(f).x, P(f).z), f.guest); return; } view.all = false; showAll(); goal = f; go(me, P(f).x, P(f).z); hideList(); }
   const nearest = () => everyone().filter(f => f !== me && dist(f, me) < 2.3).sort((a, b) => dist(a, me) - dist(b, me))[0];
 
@@ -362,7 +362,7 @@
   /* ---- 操作 ---- */
   const keys = new Set(), MOVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
   addEventListener('keydown', e => {
-    if (picking) { if (e.key === 'Escape') making ? closeMake() : closePick(); else if (making) return; else if (!/INPUT|TEXTAREA/.test(e.target.tagName) && $('#pick-done').hidden) { if (e.code === 'ArrowLeft') choose(cur - 1); if (e.code === 'ArrowRight') choose(cur + 1); } return; }
+    if (picking) { if (document.querySelector('dialog[open]')) return; if (e.key === 'Escape') making ? closeMake() : must || closePick(); else if (making) return; else if (!/INPUT|TEXTAREA/.test(e.target.tagName) && $('#pick-done').hidden) { if (e.code === 'ArrowLeft') choose(cur - 1); if (e.code === 'ArrowRight') choose(cur + 1); } return; }
     if (e.key === 'Escape') { closeTalk(); hideList(); hideCast(); hideCall(); return; } if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey) return;
     if (MOVE[e.code]) { keys.add(e.code); e.preventDefault(); }
     if (e.code === 'KeyE' || (e.code === 'Space' && e.target.tagName !== 'BUTTON')) { e.preventDefault(); if (talk) closeTalk(); else { const f = nearest(); f ? openTalk(f) : toast('近くに仲間がいません。近づいてから話しかけてください'); } }
@@ -463,15 +463,15 @@
   for (const k of ['name', 'role', 'phrase']) $('#m-' + k).oninput = e => { sel[k] = e.target.value; $('#m-title').textContent = sel.name || 'あなたのキャラ'; };
   $('#m-cm').oninput = e => { sel.cm = +e.target.value; redoll(); };
   const callAnimal = text => {
-    const s = summon(text, sel); if (!s) { toast(text.trim() ? `「${text.trim().slice(0, 12)}」はまだ作れません。近い動物の名前で試してください` : '動物の名前を入れてください'); return; }
-    sel = s; $('#m-animal').value = text; drawMake(); redoll(); doll.emoteT = 1.6; spin = spinV = 0; toast(`${s.kind}の原型ができました。色や服を選んでください`);
+    const s = summon(text, sel); if (!s) { toast(text.trim() ? `「${text.trim().slice(0, 12)}」はまだ作れません。近い動物の名前で試してください${HFS ? '。「ひーくんにお願い」もできます' : ''}` : '動物の名前を入れてください'); return; }
+    sel = s; $('#m-animal').value = text; drawMake(); redoll(); doll.emoteT = 1.6; spin = spinV = 0; toast(`${s.kind}ができました！名前を付けてください。色や服も変えられます`);
   };
   $('#m-call').onclick = () => callAnimal($('#m-animal').value); $('#m-animal').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (!e.isComposing) callAnimal(e.target.value); } };
   $('#m-ideas').innerHTML = ['パンダ', 'うさぎ', '猫', '虎', '豚', '恐竜'].map(x => `<button type="button">${x}</button>`).join(''); $('#m-ideas').onclick = e => { const b = e.target.closest('button'); if (b) callAnimal(b.textContent); };
   $('#m-rand').onclick = () => { sel.kind = ''; randSel(sel); drawMake(); redoll(); };
-  function openMake() { const m = Made.all().find(x => x.id === folk[cur].d.id); editId = m?.id ?? null; sel = m ? { ...m.sel } : newSel(); making = true; spin = spinV = 0; $('#m-animal').value = sel.kind; document.body.classList.add('making'); mk.hidden = false; $('#m-edit').hidden = false; $('#m-done').hidden = true; folk.forEach(f => f.root.visible = false); drawMake(); redoll(); }
+  function openMake(fresh) { const m = fresh !== true && Made.all().find(x => x.id === folk[cur].d.id); editId = m?.id ?? null; sel = m ? { ...m.sel } : newSel(); making = true; spin = spinV = 0; $('#m-animal').value = sel.kind; document.body.classList.add('making'); mk.hidden = false; $('#m-edit').hidden = false; $('#m-done').hidden = true; folk.forEach(f => f.root.visible = false); drawMake(); redoll(); }
   function closeMake() { if (!making) return; making = false; document.body.classList.remove('making'); mk.hidden = true; folk.forEach(f => f.root.visible = true); stage.remove(doll.root); }
-  $('#p-make').onclick = openMake; $('#m-x').onclick = closeMake; $('#m-back').onclick = () => { $('#m-edit').hidden = false; $('#m-done').hidden = true; };
+  $('#p-make').onclick = () => openMake(); $('#p-prompt').onclick = () => { openMake(true); $('#m-animal').focus(); }; $('#m-x').onclick = closeMake; $('#m-back').onclick = () => { $('#m-edit').hidden = false; $('#m-done').hidden = true; };
   $('#m-form').onsubmit = e => {
     e.preventDefault(); sel = cleanSel(sel); if (!sel.name) { toast('キャラの名前を入れてください'); $('#m-name').focus(); return; }
     editId = Made.put(sel, editId); if (!editId) { toast('このブラウザでは保存できませんでした'); return; } store.set('me', editId); doll.emote = 'cheer'; doll.emoteT = 5; if (HFS) { restart(); return; }
@@ -483,7 +483,7 @@
   const slot = i => i / folk.length * Math.PI * 2;
   function openPick() {
     if (picking) return; closeTalk(); hideList(); hideCast(); hideCall(); keys.clear(); me.path = []; goal = null; picking = true; document.body.classList.add('picking'); pickUI.hidden = false; $('#pick-done').hidden = true; $('#pick-main').hidden = false;
-    folk.forEach(f => { f.root.visible = true; }); saved = folk.map(f => [P(f).x, P(f).z, f.root.rotation.y]); folk.forEach(f => { stage.add(f.root); f.emote = null; });
+    document.body.classList.toggle('must', must); window.__office?.onPick?.(); folk.forEach(f => { f.root.visible = true; }); saved = folk.map(f => [P(f).x, P(f).z, f.root.rotation.y]); folk.forEach(f => { stage.add(f.root); f.emote = null; });
     cur = me.i; ringA = -slot(cur); choose(cur);
   }
   function closePick() {
@@ -491,10 +491,29 @@
     folk.forEach((f, i) => { scene.add(f.root); f.root.position.set(saved[i][0], 0, saved[i][1]); f.root.rotation.y = saved[i][2]; f.root.scale.setScalar(.62 + f.d.cm / 190); f.emote = null; });
     if (location.hash === '#choose') history.replaceState(null, '', location.pathname);
   }
+  /* だれが、どのキャラを使っているか（HFS の中だけ）。重ならないように、選ぶ画面に名前を出す。自作のキャラは本人だけのものなので、ここには出さない */
+  let users = [], must = false; const usersOf = id => users.filter(u => !u.code && u.char === id), othersOf = id => usersOf(id).filter(u => !u.me), names = l => l.slice(0, 3).map(u => san(u.name)).join('・') + (l.length > 3 ? ` ほか${l.length - 3}人` : '');
+  function drawOwn() {
+    const d = folk[cur].d, l = othersOf(d.id), mine_ = usersOf(d.id).some(u => u.me), p = $('#p-own'); p.hidden = false; p.className = l.length ? 'used' : 'free';
+    p.textContent = l.length ? `👤 ${names(l)}が使っています${mine_ ? '（あなたも同じキャラです）' : ''}` : d.made ? '✨ あなたが作ったキャラです' : mine_ ? '🟢 あなたのキャラです' : '🟢 まだだれも使っていません';
+    $('#p-quick').textContent = l.length && !mine_ ? '同じキャラで入る' : 'このキャラで入る'; $('#p-quick').classList.toggle('same', l.length > 0 && !mine_);
+  }
+  function setUsers(l) { users = l; for (const b of $('#strip').children) { const o = usersOf(b.dataset.id); b.querySelector('small')?.remove(); if (!o.length) continue; const s = document.createElement('small'); s.textContent = o.some(u => u.me) ? 'あなた' : o[0].name + (o.length > 1 ? `+${o.length - 1}` : ''); b.append(s); } if (picking) drawOwn(); }
+  const nextFree = i => { for (let k = 1; k <= folk.length; k++) { const n = (i + k) % folk.length; if (!folk[n].d.made && !usersOf(folk[n].d.id).length) return n; } return -1; };
+  $('#p-free').onclick = () => { const n = nextFree(cur); if (n < 0) toast('いまは、どのキャラもだれかが使っています。文章で作るか、ひーくんにお願いしてください'); else choose(n); };
+  /* 前に選んだキャラで、そのまま入る。覚えているのはサーバー（別の端末で開いても同じ）。はじめての人だけ、選ぶ画面を開く */
+  function keep(mine) {
+    const skip = store.get('skip'), had = store.get('me'), by = store.get('kept'), off = mine.id === 'offline'; store.set('skip', ''); if (!off) store.set('kept', mine.id);
+    if (picking) return; const local = folk.find(f => f.d.id === had), first = () => { must = true; openPick(); const n = nextFree(folk.length - 1); if (n >= 0) choose(n); };
+    if (off) { if (!local) first(); return; } if (local && (skip || !by || (by === mine.id && !mine.char))) return; // 作った直後・この仕組みになって最初の1回は、この端末で選んであるものを使う
+    if (!mine.char) return first();
+    if (mine.code) { const s = fromCode(mine.code); if (!s) return first(); const m = Made.all().find(x => toCode(x.sel) === toCode(s)), id = m?.id ?? Made.put(s); if (!id) return first(); store.set('me', id); if (!folk.some(f => f.d.id === id)) return restart(); return become(folk.find(f => f.d.id === id), true); }
+    const f = folk.find(f => f.d.id === mine.char && !f.d.made); if (!f) return first(); store.set('me', f.d.id); become(f, true);
+  }
   function choose(i) {
     cur = (i + folk.length) % folk.length; const f = folk[cur], d = f.d, own = !HFS && cast.find(m => m.ok && m.pick === d.id); spin = spinV = 0; emote(f, 'wave', 1.8);
     $('#p-name').textContent = d.name; $('#p-role').textContent = `${d.animal}・${d.role}`; $('#p-say').textContent = `「${d.phrase}」`; $('#p-facts').textContent = `性格 ${d.trait}　得意 ${d.skill}　持ちもの ${d.item}`;
-    $('#p-make').textContent = d.made ? 'このキャラを直す' : '自分で作る'; $('#p-own').hidden = !own; $('#p-own').textContent = own ? `${san(own.name)}に決まっています` : ''; for (const k of [0, 1]) { const b = $('#wish-' + k); b.disabled = !!own; b.setAttribute('aria-pressed', wish[k] === d.id); } $('#p-quick').disabled = !!own;
+    $('#p-make').textContent = d.made ? 'このキャラを直す' : '自分で作る'; $('#p-own').hidden = !own; $('#p-own').textContent = own ? `${san(own.name)}に決まっています` : ''; for (const k of [0, 1]) { const b = $('#wish-' + k); b.disabled = !!own; b.setAttribute('aria-pressed', wish[k] === d.id); } $('#p-quick').disabled = !!own; if (HFS) drawOwn();
     for (const b of $('#strip').children) { const on = b.dataset.id === d.id; b.setAttribute('aria-current', on); if (on) $('#strip').scrollTo({ left: b.offsetLeft - $('#strip').clientWidth / 2 + b.clientWidth / 2, behavior: 'smooth' }); }
   }
   $('#strip').innerHTML = CHARS.map(c => `<button data-id="${c.id}" aria-label="${esc(c.animal + "の" + c.name)}"><img src="${pic(c)}" alt=""><em></em></button>`).join('');
@@ -565,10 +584,10 @@
       if (/ひーくん|さとる|聖/.test(nick + full)) for (const m of cast) if (m.name === 'ひーくん本人') m.ok = false;
       if (picking) choose(cur); drawCast(); mine();
     }).catch(() => { $('#p-user').hidden = false; $('#p-user').textContent = '名前を読み込めませんでした。下の欄に入れてください'; });
-    $('#p-quick').onclick = () => { const f = folk[cur]; closePick(); if (f === me) { store.set('me', f.d.id); emote(f, 'cheer', 1.6); } else become(f); };
+    $('#p-quick').onclick = () => { const f = folk[cur]; must = false; closePick(); if (f === me) { store.set('me', f.d.id); emote(f, 'cheer', 1.6); } else become(f); };
   }
-  const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); const skip = store.get('skip'); store.set('skip', ''); if (!skip && (window.HFS_OFFICE || !store.get('me'))) openPick(); else byHash();
-  window.__office = { restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+  const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); if (window.HFS_OFFICE) byHash(); else { const skip = store.get('skip'); store.set('skip', ''); if (!skip && !store.get('me')) openPick(); else byHash(); }
+  window.__office = { keep, setUsers, onPick: null, restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
     working: () => working, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...me.d.home); } }, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
     speak: (id, s, hush) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) speak(f, s, hush); }, far: id => { const f = guests.find(g => g.guest === id); return f ? dist(f, me) : Infinity; }, nearby: r => guests.filter(g => dist(g, me) <= r).map(g => g.guest), face: id => { const f = guests.find(g => g.guest === id); if (f && !me.path.length) turn(me, P(f).x, P(f).z); }, shut: setShut, buddy: (id, step) => { buddy = guests.find(g => g.guest === id) ?? null; if (buddy && step) beside(buddy); },
     say: (id, s) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) say(f, s.length > 24 ? s.slice(0, 24) + '…' : s, 5); },

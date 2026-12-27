@@ -2,7 +2,7 @@
 (() => {
   if (!window.HFS_OFFICE || !window.__office) return;
   const $ = s => document.querySelector(s), O = window.__office, box = $('#chat'), log = $('#ch-log'), input = $('#ch-in');
-  let me, people = new Map(), unread = {}, on = new Set(), last, peer = null, key = '', entered = false, busy = false, shown = [], seq = 0, bg = 0, off = [], boss = false, stale = false; // peer: null=相手の一覧 / 'all' / 相手の id
+  let me, people = new Map(), unread = {}, on = new Set(), last, peer = null, key = '', entered = '', busy = false, shown = [], seq = 0, bg = 0, off = [], boss = false, stale = false; // peer: null=相手の一覧 / 'all' / 相手の id
   const api = async (path, body) => {
     const r = await fetch('/api/haruka/office' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
     const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(d.error || '通信に失敗しました'), { status: r.status }); return d;
@@ -76,7 +76,7 @@
   async function sync() {
     if (document.hidden && entered) { if (Date.now() - bg > 25000) { bg = Date.now(); await api('/sync', { ...O.state(), st: flag, after: last, bg: true }); } return; } // 別のタブを見ているあいだも、席に残る
     if (document.hidden || O.picking()) return; bg = 0;
-    const s = { ...O.state(), st: flag }, sentAt = Date.now(); if (!entered) { await api('/enter', s); entered = true; }
+    const s = { ...O.state(), st: flag }, sentAt = Date.now(); const look = s.char + s.code; if (entered !== look) { await api('/enter', s); entered = look; } // キャラを変えたときも、その場で覚えておく（お知らせは1日1回のまま）
     const d = await api('/sync', { ...s, after: last }); last = Math.max(last, d.last); const was = [...on].sort().join(); on = new Set(d.online.map(x => x.id));
     O.setGuests(d.online.filter(x => people.has(x.id)).map(x => ({ ...x, name: nameOf(x.id), lv: window.officePlay?.level(x.id) }))); if (d.closed && d.closed.join() !== off.join()) stale = true; window.officeTalk?.sync(d, sentAt); take(d.messages); window.officePlay?.calls(d.calls ?? []); if (!box.hidden && peer === null && was !== [...on].sort().join()) drawPeople();
   }
@@ -118,10 +118,16 @@
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'office-chat' && e.data.peer) open(e.data.peer); });
 
   window.officeChat = { has: k => !off.includes(k), boss: () => boss, open, close, api, san, nameOf, sync, mark: id => seen.add(id), read: (p, id) => { if (!unread[p]) return; delete unread[p]; badges(); api('/read', { peer: p, id }).catch(() => { /* 次に開いたときに付け直す */ }); }, write: s => { input.value = s; grow(); input.focus(); }, me: () => me, people: () => [...people.values()], isOn: id => on.has(id) };
+  /* 選ぶ画面：だれがどのキャラか（開くたびに新しくする）と、「ひーくんにお願い」 */
+  let helper = null; const roster = d => O.setUsers(d.members.filter(m => m.char).map(m => ({ name: m.name, char: m.char, code: m.code, me: m.id === d.me })));
+  O.onPick = () => { $('#p-ask').hidden = !helper; if (helper) $('#p-ask').textContent = `💬 ${san(helper.name)}にお願いする`; if (me) api('/state').then(roster).catch(() => { /* 前の一覧のまま使える */ }); };
+  const askDlg = $('#dl-wish'); $('#p-ask').onclick = () => { $('#wi-t').textContent = `${san(helper.name)}に、キャラをお願いする`; $('#wi-err').textContent = ''; if (!$('#wi-in').value && !$('#make').hidden) $('#wi-in').value = $('#m-animal').value; askDlg.showModal(); $('#wi-in').focus(); };
+  askDlg.querySelector('[data-close]').onclick = () => askDlg.close();
+  askDlg.querySelector('form').onsubmit = async e => { e.preventDefault(); const s = $('#wi-in').value.trim(), go = $('#wi-go'); if (!s || go.disabled) return; go.disabled = true; try { await api('/messages', { to: helper.id, body: `🎨 キャラのお願い\n${s}` }); $('#wi-in').value = ''; askDlg.close(); O.toast(`${san(helper.name)}に届けました。できるまでは、好きなキャラで入ってください`); } catch (x) { $('#wi-err').textContent = x.message; } go.disabled = false; };
   api('/state').then(d => {
-    off = d.closed ?? []; boss = !!d.boss; me = d.me; last = d.last; unread = d.unread; key = d.push_key; people = new Map(d.members.map(m => [m.id, m])); $('#chat-btn').hidden = false; badges(); window.officePlay?.init(d); window.officeTalk?.init(d.talk); loop();
+    off = d.closed ?? []; boss = !!d.boss; me = d.me; last = d.last; unread = d.unread; key = d.push_key; people = new Map(d.members.map(m => [m.id, m])); $('#chat-btn').hidden = false; badges(); window.officePlay?.init(d); window.officeTalk?.init(d.talk); roster(d); helper = d.helper; O.keep({ id: me, ...people.get(me) }); loop();
     const q = new URLSearchParams(location.search).get('chat'); if (q) { history.replaceState(null, '', location.pathname); open(q); }
     // 前に許可した端末は、ログインした人に付け直しておく（人が入れかわったとき、別の人あてのお知らせを出さない）
     if (can && Notification.permission === 'granted') navigator.serviceWorker.getRegistration('/').then(r => r?.pushManager.getSubscription()).then(s => s && api('/push', s.toJSON())).catch(() => {});
-  }).catch(e => { if (e.status !== 503) O.toast('チャットを読み込めませんでした。開き直してください'); });
+  }).catch(e => { O.keep({ id: 'offline' }); if (e.status !== 503) O.toast('チャットを読み込めませんでした。開き直してください'); });
 })();
