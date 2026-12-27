@@ -64,23 +64,54 @@
     const old = [Nav.solids, Nav.g]; [Nav.solids, Nav.g] = barred; try { const r = closed(x, z); if (r) door(r); f.path = Nav.path(P(f).x, P(f).z, x, z); } finally { [Nav.solids, Nav.g] = old; } return f.path.length > 0;
   };
   const turn = (f, x, z) => { f.face = Math.atan2(x - P(f).x, z - P(f).z); };
-  const emote = (f, k, sec = 2.4) => { f.emote = k; f.emoteT = sec; };
+  const emote = (f, k, sec = 2.4) => { f.emote = k; f.emoteT = sec; f.big = false; };
+  /* リアクションのボタン：大きく動いて、吹き出しと絵がはじける。相手の画面でも同じように見える */
+  const REACT = { wave: ['👋 やっほー！', '👋✨👋💛'], bow: ['🙇 ぺこり！', '🌸✨🙏🌸'], cheer: ['🎉 やったー！', '🎉⭐🔥🎊'], think: ['🤔 うーん…', '❓💭❔💡'] }, calm = matchMedia('(prefers-reduced-motion:reduce)');
+  function react(f, k, hush) { // hush: まわりの仲間がまねするとき。動きだけ
+    emote(f, k, 3.7); f.big = true; f.bt = 0; if (hush) return; if (!(f.bubT > 0 && f.bub.className === 'pop')) { say(f, REACT[k][0], 3.4); f.bub.hidden = true; void f.bub.offsetWidth; f.bub.className = 'pop act'; f.bub.hidden = false; }
+    f.el.querySelectorAll('.fx').forEach(e => e.remove()); if (calm.matches) return; const c = [...REACT[k][1]];
+    for (let i = 0; i < 14; i++) { const e = document.createElement('i'), a = (i / 14 + Math.random() * .05) * 6.283, r = 70 + Math.random() * 75; e.className = 'fx'; e.textContent = c[i % c.length]; e.style.cssText = `--x:${(Math.cos(a) * r).toFixed(0)}px;--y:${(Math.sin(a) * r * .75 - 30).toFixed(0)}px;--r:${(Math.random() * 90 - 45).toFixed(0)}deg;animation-delay:${(i % 2 * .55 + Math.random() * .15).toFixed(2)}s`; setTimeout(() => e.remove(), 2600); f.el.append(e); }
+  }
 
   /* ---- いま入っているメンバー（HFS の中だけ）：本人のキャラで歩く。同じキャラの置き人形はその間だけ隠す ---- */
   const guests = [], everyone = () => folk.filter(f => !gone(f)).concat(guests);
-  /* HFS の中では、いつもいる仲間（人が動かしていないキャラ）は 3 体だけ。にぎやかしと、季節や時間のつぶやき役。本人やメンバーが使っているキャラは選ばない */
-  const HFS = !!window.HFS_OFFICE, RESIDENTS = ['23', '10', '04', '22', '17', '19', '13', '20'], gone = f => f.away || f.off;
-  function residents() { if (!HFS) return; const keep = RESIDENTS.filter(id => id !== me.d.id && !guests.some(g => g.look === id)).slice(0, 3); folk.forEach(f => { f.off = f !== me && !keep.includes(f.d.id); }); }
+  /* HFS の中では、いつもいる仲間（人が動かしていないキャラ）は 3 体だけで、それぞれ役割がある。本人やメンバーが使っているキャラは選ばず、うしろの候補に代わる */
+  const HFS = !!window.HFS_OFFICE, gone = f => f.away || f.off, JOBS = { guide: ['案内係', ['20', '22', '13']], news: ['お知らせ係', ['19', '10', '23']], care: ['応援係', ['17', '04', '13', '23']] };
+  function residents() {
+    if (!HFS) return; const used = new Set([me.d.id, ...guests.map(g => g.look)]); for (const f of folk) f.job = '';
+    for (const [k, [, ids]] of Object.entries(JOBS)) { const id = ids.find(i => !used.has(i)); if (id) { used.add(id); folk.find(f => f.d.id === id).job = k; } }
+    for (const f of folk) { f.off = f !== me && !f.job; if (f.job) f.el.children[1].textContent = `${f.d.name}｜${JOBS[f.job][0]}`; }
+  }
   const pickOf = a => a[Math.floor(Math.random() * a.length)];
   const isOpen = k => window.officeChat?.has(k) !== false; // 閉じた機能のことは、話さない
-  function mutter() { // 日本時間の日付と時刻で変わる、ひとりごと
-    const [mo, day, h] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23' }).formatToParts(new Date()).filter(p => p.type !== 'literal').map(p => +p.value), y = +new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric' }), end = new Date(Date.UTC(y, mo, 0)).getUTCDate();
-    if (h >= 23 || h < 4) return pickOf(['遅くまでありがとう。今日はここまでにしない？', '続きは明日でも大丈夫だよ', 'あたたかくして、ゆっくり休んでね']);
-    const a = ['ひとりで悩むより、だれかに聞いてみようかな', '5分だけ相談、って言いやすいよね', 'ちょっと肩を回そうっと', ...(isOpen('letter') ? ['置き手紙、書いてみようかな'] : []), ...(isOpen('quest') ? ['クエストボード、のぞいてみようかな'] : []), '小さなことほど、早めに聞くのが好き'];
+  const today = () => { const [mo, day, h] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23' }).formatToParts(new Date()).filter(p => p.type !== 'literal').map(p => +p.value), y = +new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric' }); return { mo, day, h, end: new Date(Date.UTC(y, mo, 0)).getUTCDate() }; };
+  const SEASON = ['寒い日が続くね。あたたかくしてね', '節分やバレンタインの季節だね', '年度末だね。忙しい人も多いかな', '新しいことを始めたくなる季節だね', '連休の予定は、早めに共有しておくと安心だよ', '雨の日が多いね。機材の湿気に気をつけて', '暑くなってきたね。水分をとってね', '夏まっさかり。撮影は熱中症に気をつけて', '涼しくなってきたね。芸術の秋がくるよ', 'ハロウィンの季節だね', '年末の予定、そろそろ決めておくと安心だよ', '今年もあと少し。年内の納期、いっしょに確かめておこう'];
+  function seasonal() { // 日付で変わる話
+    const { mo, day, end } = today(); if (mo === 1 && day <= 7) return 'あけましておめでとう！今年もよろしくね';
+    if (mo === 12 && day >= 26 && Math.random() < .5) return day === 31 ? '今日で今年もおしまい。一年ありがとう！' : `今年もあと${32 - day}日。やり残したこと、ないかな？`;
+    return (day >= end - 4 || day <= 2) && Math.random() < .6 ? pickOf(['月末月初だね。請求書の準備、できてるかな？', '請求書、出し忘れてないかな？', '請求書でわからないことは、早めに聞こうね']) : SEASON[mo - 1];
+  }
+  const board = () => (HFS && isOpen('quest') && window.officeQuest?.news()) || null, short = s => s.length > 18 ? s.slice(0, 18) + '…' : s;
+  // 貼り紙の知らせ：自分のクエストに手があがった → まだ見ていない貼り紙 → 募集中の貼り紙
+  function poster() {
+    const b = board(); if (!b) return ''; const q = b.fresh[0] ?? (b.open.length && pickOf(b.open)); if (b.hand) return `「${short(b.hand.title)}」に、${b.hand.who}が手をあげてくれてるよ！`; if (!q) return '';
+    return `${b.fresh.length ? '新しい貼り紙だよ！' : ''}${q.who}が「${short(q.title)}」って${q.kind === 'help' ? '困ってるみたい' : '仲間を探してるよ'}`;
+  }
+  const CHEER = ['ここまで進めただけでも、すごいことだよ', '完璧じゃなくて大丈夫。まず出してみよう', 'うまくいかない日もあるよ。また明日があるからね', 'だれかに聞くのは、かっこいいことだよ', 'いつも見えないところで、がんばってくれてるよね'];
+  function mutter(job) { // 日本時間の日付と時刻、役割で変わる、ひとりごと
+    const { h } = today(); if (h >= 23 || h < 4) return pickOf(['遅くまでありがとう。今日はここまでにしない？', '続きは明日でも大丈夫だよ', 'あたたかくして、ゆっくり休んでね']);
+    if (job === 'news') { const s = poster(), b = board(); return s && (b.hand || b.fresh.length || Math.random() < .7) ? s : seasonal(); }
+    if (job === 'guide') return pickOf(['使い方でわからないことは、わたしに聞いてね', '床を押すと、好きなところへ歩けるよ', '集中したいときは「作業中」にしておくと安心だよ', ...(isOpen('letter') ? ['いない人には、置き手紙ができるよ'] : []), ...(isOpen('quest') ? ['困りごとは、クエストボードに貼ってみてね'] : [])]);
+    const a = ['ひとりで悩むより、だれかに聞いてみようね', '5分だけ相談、って言いやすいよね', 'ちょっと肩を回してみない？', ...CHEER];
     if (h < 10) a.push('おはよう！今日もゆっくりいこう', '朝の一杯がおいしいね'); else if (h === 12) a.push('お昼、なに食べよう？', 'お昼休みにしよう'); else if (h >= 21) a.push('今日もおつかれさま', '早めに休むのも仕事のうちだよ'); else if (h >= 18) a.push('今日はなにが進んだ？', 'ひと息いれようか');
-    if (day >= end - 4 || day <= 2) a.push('月末月初だね。請求書の準備、始めようかな', '請求書、出し忘れてないかな？', '請求書でわからないことは、早めに聞こうっと');
     return pickOf(a);
   }
+  /* 話しかけたときの、役割ごとのひとことと、選べるボタン */
+  const OFFER = {
+    guide: () => ({ say: 'オフィスの使い方、いっしょにやってみる？知りたいものを選んでね！', acts: [['🔰 はじめから', () => officeGuide.start()], ...Object.entries(window.officeGuide?.TOPICS ?? {}).filter(([, t]) => !t.on || isOpen(t.on)).map(([k, t]) => [t.name, () => officeGuide.start(k)])] }),
+    news: () => { const s = poster(); return { say: s || `いまは新しい貼り紙はないよ。${seasonal()}`, acts: board() ? [['📜 クエストボードへ行く', () => officeQuest.walk()]] : [] }; },
+    care: f => ({ say: mutter('care'), acts: [['🌷 はげまして', () => { emote(f, 'cheer', 2); words(pickOf(CHEER)); }, true], ['💬 だれかに相談する', () => officeChat.open(null)]] }),
+  };
   /* なかよし度のごほうび：レベル2＝ふたりで飛びはねてあいさつ／3＝おそろいの星かざり／5＝記念写真を飾る（どれも自分の画面だけ） */
   const pinMat = new THREE.MeshStandardMaterial({ color: 0xff7f96, roughness: .7 });
   function charm(f, on) { if (!!f.pin === on) return; if (on) { f.pin = new THREE.Mesh(STAR, pinMat); f.pin.position.set(-.34, .4, .4); f.pin.rotation.set(-.4, -.5, .2); f.pin.scale.setScalar(.13); f.head.add(f.pin); } else { f.head.remove(f.pin); f.pin = null; } }
@@ -116,7 +147,7 @@
       }
       const e = f.path.length ? f.path[f.path.length - 1] : [P(f).x, P(f).z];
       if (Math.hypot(e[0] - r.x, e[1] - r.z) > .3 && !go(f, r.x, r.z)) f.root.position.set(r.x, 0, r.z);
-      f.st = r.st ?? ''; const nm = r.name + (ST[f.st] ?? ''); if (f.el.lastChild.textContent !== nm) f.el.lastChild.textContent = nm; f.el.classList.toggle('quiet', ['work', 'away', 'call'].includes(f.st)); f.el.classList.toggle('chat', f.st === 'chat'); if (!f.path.length) f.face = r.face; if (r.emote && r.emote !== f.sent) emote(f, r.emote); f.sent = r.emote; f.lv = r.lv ?? 1; charm(f, f.lv >= 3);
+      f.st = r.st ?? ''; const nm = r.name + (ST[f.st] ?? ''); if (f.el.children[1].textContent !== nm) f.el.children[1].textContent = nm; f.el.classList.toggle('quiet', ['work', 'away', 'call'].includes(f.st)); f.el.classList.toggle('chat', f.st === 'chat'); if (!f.path.length) f.face = r.face; if (r.emote && r.emote !== f.sent) react(f, r.emote); f.sent = r.emote; f.lv = r.lv ?? 1; charm(f, f.lv >= 3);
     }
     residents(); folk.forEach(f => { f.away = f !== me && guests.some(g => g.look === f.d.id); charm(f, f === me && guests.some(g => g.lv >= 3)); });
     const nb = $('#here-n'); nb.hidden = !rows.length; nb.textContent = `${rows.length}人`; if (!$('#list').hidden) drawMates();
@@ -144,37 +175,61 @@
   }
 
   /* 思いやりのある住人：長くいる人・夜おそくまでいる人のところへ、ひとりが歩いてきて、ねぎらう。
+     来るのは応援係。貼り紙の知らせは、お知らせ係が来る（同じ貼り紙は1回だけ・10分に1回まで）。
      しつこくしない：同じ話は1日1回（休憩のすすめだけは2回まで）、次に来るまで1時間はあける。会話中・会議中・作品を見ている間は来ない */
   const came = Date.now(); let carer = null, careT = 0;
   function careFor() {
     const now = new Date(), h = +now.toLocaleTimeString('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit' }).slice(0, 2), day = new Date(now - 5 * 36e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Tokyo' }); // 朝5時までは、前の日の続きとして数える
     let m; try { m = JSON.parse(store.get('care')); } catch { /* 読めなければ、はじめから */ } if (m?.day !== day) m = { day, at: 0, n: {} };
+    const nb = board(), top = nb?.fresh[0]?.id ?? 0, told = +store.get('told') || 0; if (top > told && now - came > 25e3 && now - (m.news ?? 0) > 6e5) return { job: 'news', text: poster(), done: () => { m.news = +now; store.set('told', String(top)); store.set('care', JSON.stringify(m)); } };
     if (now - m.at < 36e5) return null; const stay = (now - came) / 6e4, call = user?.call ? (/(さん|ちゃん|くん)$/.test(user.call) ? user.call : user.call + 'さん') + '、' : '', done = k => m.n[k] ?? 0;
-    const k = (h >= 22 || h < 5) && stay > 5 && !done('late') ? 'late' : stay > 75 * (done('rest') + 1) && done('rest') < 2 ? 'rest' : stay > 2 && h >= 5 && h < 22 && !done('thanks') ? 'thanks' : null; if (!k) return null;
-    const words = pickOf({ late: ['遅くまで、いつも本当にありがとう。むりしないでね', 'こんな時間までありがとう。あなたのおかげで助かっているよ'], rest: ['長い時間おつかれさま。そろそろ、ひと休みしない？', 'たくさんがんばったね。お茶でも飲んで、少し休もう'], thanks: ['来てくれてありがとう。今日も会えてうれしいな', 'いつもありがとう。困ったら、いつでも声をかけてね'] }[k]);
-    return { text: call + words, done: () => { m.at = +now; m.n[k] = done(k) + 1; store.set('care', JSON.stringify(m)); } };
+    const k = (h >= 22 || h < 5) && stay > 5 && !done('late') ? 'late' : stay > 75 * (done('rest') + 1) && done('rest') < 2 ? 'rest' : stay > 2 && h >= 5 && h < 22 && !done('thanks') ? 'thanks' : stay > 35 && h >= 5 && h < 22 && !done('cheer') ? 'cheer' : null; if (!k) return null;
+    const words = pickOf({ late: ['遅くまで、いつも本当にありがとう。むりしないでね', 'こんな時間までありがとう。あなたのおかげで助かっているよ'], rest: ['長い時間おつかれさま。そろそろ、ひと休みしない？', 'たくさんがんばったね。お茶でも飲んで、少し休もう'], thanks: ['来てくれてありがとう。今日も会えてうれしいな', 'いつもありがとう。困ったら、いつでも声をかけてね'], cheer: ['いい調子だね。応援してるよ！', 'コツコツ進めてて、すごいな。むりせずいこうね'] }[k]);
+    return { job: 'care', text: call + words, done: () => { m.at = +now; m.n[k] = done(k) + 1; store.set('care', JSON.stringify(m)); } };
   }
   // 画面で見て、自分の横に立つ（うしろに隠れない）
-  const near = () => { const x = Math.cos(view.yaw), z = -Math.sin(view.yaw), s = [1.8, -1.8, 2.4, -2.4].find(k => !Nav.hit(P(me).x + x * k, P(me).z + z * k, .4)) ?? 1.8; return [P(me).x + x * s, P(me).z + z * s]; };
+  const near = () => { const x = Math.cos(view.yaw), z = -Math.sin(view.yaw), s = [2.1, -2.1, 2.7, -2.7].find(k => { const a = P(me).x + x * k, b = P(me).z + z * k; return !Nav.hit(a, b, .4) && !everyone().some(o => o !== me && o !== carer?.f && Math.hypot(P(o).x - a, P(o).z - b) < APART); }) ?? 2.1; return [P(me).x + x * s, P(me).z + z * s]; };
   function care(dt) {
     if (!HFS || !isOpen('care') || (careT += dt) < 1) return; careT = 0; const busy = talk || meeting || acting || buddy || goal || !box.hidden || document.querySelector('dialog[open]') || !$('#guide').hidden || !$('#ring').hidden || !$('#chat').hidden;
     if (carer) { // 歩いている途中
       const { f, c, until } = carer; if (f === me || gone(f) || Date.now() > until || busy) { if (f !== me) f.mode = 'back'; carer = null; return; }
       if (!f.path.length && dist(f, me) < 3.4) { f.path = []; turn(f, P(me).x, P(me).z); emote(f, 'bow', 1.8); say(f, c.text, 10); f.bub.className = 'pop'; c.done(); f.mode = 'back'; f.wait = 11; carer = null; } else if (!f.path.length) go(f, ...near()) || (f.mode = 'back', carer = null); return;
     }
-    if (busy || me.path.length) return; const c = careFor(), f = c && folk.filter(x => x !== me && !gone(x)).sort((a, b) => dist(a, me) - dist(b, me))[0]; if (!f) return;
+    if (busy || me.path.length) return; const c = careFor(), f = c && folk.find(x => x.job === c.job && x !== me && !gone(x)); if (!f) return;
     f.mode = 'care'; f.emote = null; carer = { f, c, until: Date.now() + 40000 }; if (!go(f, ...near())) { f.mode = 'back'; carer = null; }
   }
 
   function think(f, dt) { // 自分で動く子の一日
     if (f === me || gone(f) || talk === f || f.mode === 'meet' || f.mode === 'care') return;
-    if (HFS && isOpen('care') && (f.mut = (f.mut ?? 15 + Math.random() * 120) - dt) < 0) { f.mut = 200 + Math.random() * 200; if (dist(f, me) < 14 && !working && !guests.some(g => g.bubT > 0)) say(f, mutter(), 6); }
+    if (HFS && isOpen('care') && (f.mut = (f.mut ?? 15 + Math.random() * 120) - dt) < 0) { f.mut = 200 + Math.random() * 200; if (dist(f, me) < 14 && !working && !guests.some(g => g.bubT > 0)) say(f, mutter(f.job), 6); }
     if (f.path.length) return; f.wait -= dt; if (f.wait > 0) return;
     if (f.mode === 'home') { // ひとやすみ：近くを散歩するか、カフェへ
-      const cafe = Math.random() < .35, [cx, cz] = cafe ? [0, 3] : f.d.home, R = cafe ? 5 : 4;
+      const cafe = Math.random() < .35, desk = f.job === 'news' && board() && window.officeQuest.at, [cx, cz] = desk ? [desk[0], desk[1] + 2.4] : cafe ? [0, 3] : f.d.home, R = desk ? 2.2 : cafe ? 5 : 4; // お知らせ係は、掲示板のまわりにいる
       for (let k = 0; k < 12; k++) { const x = cx + (Math.random() - .5) * 2 * R, z = cz + (Math.random() - .5) * 2 * R; if (!Nav.hit(x, z, .5) && go(f, x, z)) break; }
       f.mode = 'break'; f.wait = 4 + Math.random() * 6;
     } else { const m = folk.find(o => o !== f && o !== me && !gone(o) && dist(o, f) < 2.6 && !o.path.length); if (m && Math.random() < .6 && f.mode === 'break') { turn(f, P(m).x, P(m).z); say(f, f.d.phrase); emote(f, Math.random() < .5 ? 'wave' : 'think'); f.mode = 'back'; f.wait = 3; } else { f.mode = 'home'; go(f, ...f.d.home); f.wait = 14 + Math.random() * 24; } }
+  }
+
+  /* 重ならない：いつもいる仲間は、近づいた人から自分でよける。メンバーどうしは、あとから来たほうの画面が、自分を横へずらす（位置は本人の画面が決めているため） */
+  const APART = 1.8; let spot = [0, 0], still = 0, crowd = 0;
+  function apart(f, dt) {
+    if (!HFS || f === me || gone(f) || f.cast || f === talk || f.mode === 'meet') return; if (!f.path.length) f.jam = 0; const p = P(f);
+    for (const o of everyone()) {
+      if (o === f || o.cast) continue; let x = p.x - P(o).x, z = p.z - P(o).z, d = Math.hypot(x, z); if (d >= APART) continue;
+      if (d < .05) { x = Math.sin(f.i + 1); z = Math.cos(f.i + 1); d = 1; } const e = f.path[f.path.length - 1]; if (e && Math.hypot(e[0] - P(o).x, e[1] - P(o).z) < APART) f.path = [];
+      if (f.path.length) { // 歩いている途中は、押し返さずに、相手のまわりを回り込む。長く進めないときは、そのまま通る
+        if (d >= 1.2) continue; f.jam = (f.jam ?? 0) + dt; if (f.jam > 5) continue; const [tx, tz] = f.path[0], side = x * (tz - p.z) - z * (tx - p.x) > 0 ? -1 : 1, q = Math.atan2(x, z);
+        for (const s of [side, -side]) { const nx = P(o).x + Math.sin(q + s * 2.6 * dt) * 1.2, nz = P(o).z + Math.cos(q + s * 2.6 * dt) * 1.2; if (Nav.hit(nx, nz, .36)) continue; p.x = nx; p.z = nz; break; } continue;
+      }
+      const v = Math.min(APART - Math.min(d, APART) + .02, 3.2 * dt), a = Math.atan2(x, z); for (const k of [0, .8, -.8, 1.5, -1.5]) { const nx = p.x + Math.sin(a + k) * v, nz = p.z + Math.cos(a + k) * v; if (Nav.hit(nx, nz, .36)) continue; p.x = nx; p.z = nz; f.slide = .15; break; }
+      if (f.mode === 'home') { f.mode = 'break'; f.wait = 5 + Math.random() * 5; }
+    }
+  }
+  function settle(dt) { // 自分が、ほかのメンバーと重なって止まったとき
+    if (Math.hypot(P(me).x - spot[0], P(me).z - spot[1]) > .02) { spot = [P(me).x, P(me).z]; still = 0; crowd = 0; return; } still += dt; if (still < .35 || me.path.length || keys.size || working || acting || goal || buddy) return;
+    const g = guests.find(g => !g.path.length && dist(g, me) < APART - .15); if (!g) { crowd = 0; return; } crowd += dt; if (crowd < .1 || (still > 1.5 && crowd < 4 + (String(window.officeChat?.me()) < String(g.guest) ? 0 : 3))) return; crowd = 0; // 止まっていたところへ相手が来たなら、相手の画面がずれるのを待つ
+    const a = Math.atan2(P(me).x - P(g).x, P(me).z - P(g).z), room = shut.find(r => within(r.box, P(me).x, P(me).z)), at = (x, z) => window.officeTalk?.zoneAt(x, z) ?? '', here = at(P(me).x, P(me).z);
+    for (const r of [2, 2.4]) for (const k of [0, .6, -.6, 1.2, -1.2, 1.9, -1.9, 2.6, -2.6, 3.14]) { const x = P(g).x + Math.sin(a + k) * r, z = P(g).z + Math.cos(a + k) * r; if (Nav.hit(x, z, .4) || closed(x, z) || at(x, z) !== here || (room && !within(room.box, x, z, -.2)) || guests.some(o => Math.hypot(P(o).x - x, P(o).z - z) < APART) || !Nav.clear([P(me).x, P(me).z], [x, z])) continue; go(me, x, z); return; }
   }
 
   /* ---- カメラ ---- */
@@ -216,15 +271,17 @@
   $('#sky').onclick = () => { const o = ['day', 'eve', 'night']; sky = o[(o.indexOf(sky ?? auto()) + 1) % 3]; paint(); };
 
   /* ---- 会話 ---- */
-  const box = $('#talk'); let typing;
+  const box = $('#talk'), row = box.querySelector('.row'); let typing;
+  const words = s => { let i = 0; clearInterval(typing); $('#words').textContent = ''; typing = setInterval(() => { $('#words').textContent = s.slice(0, ++i); if (i >= s.length) clearInterval(typing); }, 32); };
   function openTalk(f) {
     hideCall();
     if (f.guest && ['work', 'away', 'call'].includes(f.st) && window.officeChat) { goal = null; me.path = []; turn(me, P(f).x, P(f).z); officeChat.open(f.guest); toast(f.st === 'work' ? `${f.d.name}さんは作業中です。急ぎでなければ、ここに書いておくと、あとで読めます` : f.st === 'call' ? `${f.d.name}さんは通話中です。ここに書いておくと、あとで読めます` : `${f.d.name}さんは席をはずしています。ここに書いておくと、あとで読めます`); return; }
     if (f.guest) { const close = f.lv >= 2; goal = null; me.path = []; turn(me, P(f).x, P(f).z); emote(me, close ? 'cheer' : 'wave', 1.8); if (close) { emote(f, 'cheer', 1.8); say(f, 'やっほー！'); } if (window.officeTalk) officeTalk.open(f.guest); else if (window.officeChat) officeChat.open(f.guest); else toast('チャットを準備しています'); return; }
     talk = f; goal = null; me.path = []; f.path = []; f.emote = null; turn(f, P(me).x, P(me).z); turn(me, P(f).x, P(f).z); emote(f, 'wave', 1.8);
-    const d = f.d; $('#face').src = pic(d); $('#face').alt = `${d.animal}の${d.name}`; $('#who').textContent = d.name; $('#role').textContent = `${d.animal}・${d.role}${who(d.id) ? `　担当メンバー ${san(who(d.id))}` : ''}`;
+    const d = f.d; $('#face').src = pic(d); $('#face').alt = `${d.animal}の${d.name}`; $('#who').textContent = d.name; const o = HFS && f.job ? OFFER[f.job](f) : null; $('#role').textContent = o ? `${d.animal}・オフィスの${JOBS[f.job][0]}` : `${d.animal}・${d.role}${who(d.id) ? `　担当メンバー ${san(who(d.id))}` : ''}`;
     $('#facts').textContent = `性格 ${d.trait}　得意 ${d.skill}　持ちもの ${d.item}　身長 ${d.cm}cm`;
-    const s = `${d.phrase}${/[！？。]$/.test(d.phrase) ? '' : '。'}${HFS ? mutter() : d.say}`; let i = 0; clearInterval(typing); $('#words').textContent = ''; typing = setInterval(() => { $('#words').textContent = s.slice(0, ++i); if (i >= s.length) clearInterval(typing); }, 32);
+    row.querySelectorAll('.offer').forEach(b => b.remove()); $('#become').hidden = $('#facts').hidden = !!o; words(o ? o.say : `${d.phrase}${/[！？。]$/.test(d.phrase) ? '' : '。'}${HFS ? mutter() : d.say}`);
+    for (const [n, fn, stay] of o?.acts ?? []) { const b = document.createElement('button'); b.className = 'offer'; b.textContent = n; b.onclick = () => { if (!stay) closeTalk(); fn(); }; $('#bye').before(b); }
     box.hidden = false; document.body.classList.add('talking');
   }
   function closeTalk() { if (!talk) return; clearInterval(typing); talk.wait = 3; if (talk.mode !== 'meet') { talk.mode = 'back'; } talk = null; box.hidden = true; document.body.classList.remove('talking'); }
@@ -275,7 +332,7 @@
       return li;
     }));
     $('#cast-n').textContent = `${cast.length}人中 ${cast.filter(m => m.ok).length}人が決定`;
-    folk.forEach(f => { const w = f === me && user ? user.call : who(f.d.id) === 'ひーくん本人' ? '' : who(f.d.id); f.el.lastChild.textContent = w ? `${f.d.name}｜${w}` : f.d.name; });
+    folk.forEach(f => { const w = f === me && user ? user.call : HFS && f.job ? JOBS[f.job][0] : who(f.d.id) === 'ひーくん本人' ? '' : who(f.d.id); f.el.children[1].textContent = w ? `${f.d.name}｜${w}` : f.d.name; });
   }
   function saveCast() { store.set('cast', JSON.stringify(cast)); drawCast(); }
   drawCast();
@@ -287,7 +344,7 @@
   const showAll = () => { $('#all').setAttribute('aria-pressed', view.all); $('#all span').textContent = view.all ? '近くで見る' : '全体を見る'; };
   $('#all').onclick = () => { view.all = !view.all; showAll(); }; $('#call').onclick = gather;
   let toastT; function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
-  const act = k => { me.path = []; emote(me, k); if (k === 'cheer') say(me, me.d.phrase); folk.forEach(f => { if (f !== me && !f.path.length && dist(f, me) < 5) setTimeout(() => { turn(f, P(me).x, P(me).z); emote(f, k === 'think' ? 'think' : k); f.wait = Math.max(f.wait, 3); }, 350 + Math.random() * 500); }); };
+  let told_ = 0; const act = k => { me.path = []; react(me, k); if (window.officeChat && Date.now() - told_ > 1200) { told_ = Date.now(); officeChat.sync().catch(() => { /* 次の回に伝わる */ }); } folk.forEach(f => { if (f !== me && !f.path.length && dist(f, me) < 5) setTimeout(() => { turn(f, P(me).x, P(me).z); react(f, k, true); f.wait = Math.max(f.wait, 3); }, 350 + Math.random() * 500); }); };
   $('#acts').onclick = e => { const b = e.target.closest('button'); if (b) act(b.dataset.a); };
 
   /* ---- 操作 ---- */
@@ -333,9 +390,10 @@
       const [x, z] = f.path[0], dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz), v = (f === me ? 5 : f.mode === 'meet' ? 5.2 : f.speed) * dt; pose = 'walk'; f.emote = null;
       if (d <= v) { p.x = x; p.z = z; f.path.shift(); if (!f.path.length) { if (f.mode === 'meet' && f !== me) { turn(f, P(me).x, P(me).z); emote(f, 'cheer', 1.8); } else if (f.mode === 'home' && f !== me) f.face = 0; } } else { p.x += dx / d * v; p.z += dz / d * v; f.face = Math.atan2(dx, dz); }
     } else if ((f !== me && f.mode === 'home' && f !== talk && seat(f)) || (f === me && working) || f.st === 'work') pose = 'work';
+    if (f.slide > 0) { f.slide -= dt; pose = 'walk'; }
     if (f.emoteT > 0 && pose !== 'walk') { pose = f.emote ?? pose; if ((f.emoteT -= dt) <= 0) f.emote = null; }
     let q = (f.face - f.root.rotation.y) % 6.28318; if (q > Math.PI) q -= 6.28318; if (q < -Math.PI) q += 6.28318; f.root.rotation.y += q * Math.min(1, dt * 11);
-    animate(f, pose, f.t, dt);
+    f.bt = (f.bt ?? 0) + dt; animate(f, f.big && f.emoteT > 0 && pose === f.emote ? pose + '!' : pose, f.t, dt);
   }
   function label(f, dt) {
     if (f.bubT > 0) f.bubT -= dt; V.set(P(f).x, f.height + .25 + f.lean.position.y, P(f).z); const d = V.distanceTo(cam.position); V.project(cam);
@@ -463,8 +521,8 @@
     if (!document.hasFocus() && now - last < 62) { requestAnimationFrame(frame); return; } // 通話など別の画面を使っているあいだは、描く回数を減らしてPCを軽くする
     const dt = Math.min(.1, (now - last) / 1000); last = now; T += dt;
     if (picking) { pickFrame(dt); requestAnimationFrame(frame); return; }
-    for (const f of folk) { f.root.visible = !gone(f) || !!f.cast; if (f.cast) continue; think(f, dt); step(f, dt); } for (const f of guests) step(f, dt);
-    care(dt); if (goal && closed(P(goal).x, P(goal).z)) goal = null;
+    for (const f of folk) { f.root.visible = !gone(f) || !!f.cast; if (f.cast) continue; think(f, dt); step(f, dt); apart(f, dt); } for (const f of guests) step(f, dt);
+    care(dt); if (HFS) settle(dt); if (goal && closed(P(goal).x, P(goal).z)) goal = null;
     if (goal) { if (dist(goal, me) < 1.75) openTalk(goal); else if (!me.path.length || (T % 1 < dt && goal.path.length)) { if (!go(me, P(goal).x, P(goal).z) || (!goal.path.length && dist(goal, me) < 2.9 && me.path.length < 2 && Math.hypot(me.path[0][0] - P(me).x, me.path[0][1] - P(me).z) < .3)) { dist(goal, me) < 3.2 ? openTalk(goal) : goal = null; } } }
     if (talk && dist(talk, me) > 4.5) closeTalk();
     const s = folk[9], w = folk[22]; office.drone.position.set(13 + Math.sin(T * .7) * 2.2, 3.4 + Math.sin(T * 1.9) * .3, 21.4 + Math.cos(T * .7) * 1.6); office.drone.rotation.set(Math.cos(T * .7) * .12, T * .7 + 1.57, 0); office.props.forEach((p, i) => p.rotation.y = T * 34 * (i % 2 ? 1 : -1)); if (s !== me && !s.path.length && !s.emote && s.mode === 'home' && s !== talk) turn(s, office.drone.position.x, office.drone.position.z);
@@ -491,7 +549,7 @@
     $('#p-quick').onclick = () => { const f = folk[cur]; closePick(); if (f === me) { store.set('me', f.d.id); emote(f, 'cheer', 1.6); } else become(f); };
   }
   const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); const skip = store.get('skip'); store.set('skip', ''); if (!skip && (window.HFS_OFFICE || !store.get('me'))) openPick(); else byHash();
-  window.__office = { restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone: id => { closeTalk(); goal = null; view.all = false; showAll(); const [x, z] = ZONES.find(z => z.id === id).view; for (let i = 0; i < 12; i++) { const a = x + (Math.random() - .5) * 5, b = z + (Math.random() - .5) * 1.4; if (!Nav.hit(a, b, .4) && !everyone().some(f => f !== me && Math.hypot(P(f).x - a, P(f).z - b) < 1.3)) { go(me, a, b); return; } } go(me, x, z); }, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+  window.__office = { restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone: id => { closeTalk(); goal = null; view.all = false; showAll(); const [x, z] = ZONES.find(z => z.id === id).view; for (let i = 0; i < 12; i++) { const a = x + (Math.random() - .5) * 5, b = z + (Math.random() - .5) * 1.4; if (!Nav.hit(a, b, .4) && !everyone().some(f => f !== me && Math.hypot(P(f).x - a, P(f).z - b) < APART)) { go(me, a, b); return; } } go(me, x, z); }, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
     working: () => working, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...me.d.home); } }, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
     speak: (id, s, hush) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) speak(f, s, hush); }, far: id => { const f = guests.find(g => g.guest === id); return f ? dist(f, me) : Infinity; }, nearby: r => guests.filter(g => dist(g, me) <= r).map(g => g.guest), face: id => { const f = guests.find(g => g.guest === id); if (f && !me.path.length) turn(me, P(f).x, P(f).z); }, shut: setShut, buddy: (id, step) => { buddy = guests.find(g => g.guest === id) ?? null; if (buddy && step) beside(buddy); },
     say: (id, s) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) say(f, s.length > 24 ? s.slice(0, 24) + '…' : s, 5); },

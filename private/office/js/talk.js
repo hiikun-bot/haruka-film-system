@@ -102,5 +102,5 @@
     if (heard && (Date.now() - heard.at > 20000 || !free() || !heard.pair.split(',').some(id => O.far(id) <= cfg.near + 2))) close();
   }, 500);
 
-  window.officeTalk = { door, open, close, sync, init(c) { cfg = c ?? null; }, peer: () => peer, take: (id, m) => { if (peer !== id) return false; add({ id: m.id, from: m.sender_id, body: m.body }); return true; }, busy: () => !!peer || !!mine || knocks.length > 0 || Date.now() - last < 20000 };
+  window.officeTalk = { zoneAt: (x, z) => Object.keys(cfg?.rooms ?? {}).find(k => { const [a, b, c, d] = cfg.rooms[k].box; return x > a && x < c && z > b && z < d; }) ?? '', door, open, close, sync, init(c) { cfg = c ?? null; }, peer: () => peer, take: (id, m) => { if (peer !== id) return false; add({ id: m.id, from: m.sender_id, body: m.body }); return true; }, busy: () => !!peer || !!mine || knocks.length > 0 || Date.now() - last < 20000 };
 })();

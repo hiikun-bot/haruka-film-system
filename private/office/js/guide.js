@@ -19,8 +19,20 @@
     { n: 5, t: 'チャットを閉じよう', p: '「閉じる」を押してください。', at: '#ch-x', done: () => !shown('#chat') },
     { id: 'call', n: 5, t: '会議に呼ぼう', p: '「会議に呼ぶ」を押してみましょう。', at: '#call', done: () => $('#dl-call').open },
     { n: 5, t: '集まる場所を決めるだけ', p: '呼ぶ人と部屋を選ぶと、相手にお知らせが出ます。いまは「やめる」で閉じましょう。', at: '#dl-call [data-close]', done: () => !$('#dl-call').open },
-    { n: 0, t: 'これで準備はばっちり！', p: '困ったら、いつでも気軽に「質問」してくださいね。このガイドは、画面の「？」からもう一度見られます。', next: 'オフィスを楽しむ' },
+    { id: 'end', n: 0, t: 'これで準備はばっちり！', p: '困ったら、いつでも気軽に「質問」してくださいね。このガイドは、画面の「？」からもう一度見られます。', next: 'オフィスを楽しむ' },
+    // ここから下は、案内係に聞いたときだけ出る
+    { id: 'quest', on: 'quest', t: 'クエストボードへ行こう', p: 'まず「仲間と部屋」を押してみましょう。', at: '#who-btn', done: () => shown('#list') },
+    { t: '「クエストボード」を選ぼう', p: '押すと、掲示板の前まで歩いていきます。オフィスの中の板を押しても行けます。', at: '#rooms', done: () => $('#dl-quest').open || (!shown('#list') && !!window.officeQuest), back: 15, wait: 15000 },
+    { t: '依頼書を貼ってみよう', p: '着いたら「＋ クエストを貼る」を押してみましょう。押しただけでは、まだ貼られません。', at: '#qb-new', done: () => $('#dl-quest-new').open, back: 15, wait: 15000 },
+    { t: 'ひとことで大丈夫', p: '「困ってます」か「募集中」を選んで、ひとこと書けば貼れます。いまは「やめる」で閉じましょう。', at: '#dl-quest-new [data-close]', done: () => !$('#dl-quest-new').open },
+    { id: 'quest-end', t: 'ボードを閉じよう', p: '気になる依頼書には、ボタンひとつで手をあげられます。「閉じる」を押してください。', at: '#dl-quest [data-close]', done: () => !$('#dl-quest').open },
+    { id: 'flag', t: '声のかけられ方を選べます', p: '自分のキャラの横のボタンを押してみましょう。', at: '#flag-btn', done: () => shown('#flags') },
+    { id: 'flag-end', t: '気分に合わせて選ぼう', p: '集中したいときは「作業中」。会議には呼ばれず、話しかけられても画面は開きません。どれかを押してください。あとから何度でも変えられます。', at: '#flags', done: () => !shown('#flags') },
+    { id: 'fin', t: 'できました！', p: 'ほかにも知りたいことがあったら、いつでも案内係に声をかけてくださいね。', next: 'もどる' },
   ];
+  // 案内係から選べる、短いガイド [はじめの段, おわりの段]
+  const TOPICS = { chat: { name: '💬 チャット・置き手紙', span: ['chat', 11] }, call: { name: '📞 会議に呼ぶ', span: ['call', 13] }, quest: { name: '📜 クエストボード', on: 'quest', span: ['quest', 'quest-end'] }, flag: { name: '🎧 声のかけられ方', span: ['flag', 'flag-end'] } }; let span = null;
+
   const key = () => 'hvo-guide-' + Q.me(), seen = () => { try { return localStorage.getItem(key()); } catch { return '1'; } }, remember = () => { try { localStorage.setItem(key(), '1'); } catch { /* 覚えられなければ、次も出る */ } };
   const modal = () => [...document.querySelectorAll('dialog')].find(d => d.open) ?? null, busy = () => O.picking() || !$('#ring').hidden;
   const raise = () => { if (!box.showPopover) return; if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); }; // 開いた小窓より手前に出し直す
@@ -36,14 +48,14 @@
     card.style.left = x + 'px'; card.style.top = y + 'px';
   }
   function go(n) {
-    i = n; lost = 0; const s = STEPS[i]; s.start?.(); $('#gd-t').textContent = s.t; $('#gd-p').textContent = s.p; $('#gd-n').textContent = s.n ? `${s.n} / ${TOTAL}` : '';
-    $('#gd-next').hidden = !s.next; $('#gd-next').textContent = s.next ?? ''; $('#gd-skip').hidden = !!s.next; $('#gd-x').hidden = i === STEPS.length - 1; if (s.at && !modal()) $(s.at)?.scrollIntoView?.({ block: 'nearest' }); place();
+    i = n; lost = 0; const s = STEPS[i]; s.start?.(); $('#gd-t').textContent = s.t; $('#gd-p').textContent = s.p; $('#gd-n').textContent = span ? (n <= span[1] ? `${n - span[0] + 1} / ${span[1] - span[0] + 1}` : '') : s.n ? `${s.n} / ${TOTAL}` : '';
+    $('#gd-next').hidden = !s.next; $('#gd-next').textContent = s.next ?? ''; $('#gd-skip').hidden = !!s.next || !!span; $('#gd-x').hidden = ['end', 'fin'].includes(s.id); if (s.at && !modal()) $(s.at)?.scrollIntoView?.({ block: 'nearest' }); place();
   }
-  const next = () => { let n = i + 1; while (STEPS[n]?.on && !Q.has(STEPS[n].on)) n++; n < STEPS.length ? go(n) : end(); }; // 閉じている機能の段は、とばす
+  const next = () => { if (['end', 'fin'].includes(STEPS[i].id)) return end(); let n = i + 1; while (STEPS[n]?.on && !Q.has(STEPS[n].on)) n++; go(span && n > span[1] ? at('fin') : n); }; // 閉じている機能の段は、とばす
   function end() { remember(); clearInterval(timer); timer = null; i = -1; if (box.showPopover && box.matches(':popover-open')) box.hidePopover(); box.hidden = true; }
   // 「とばす」：次のまとまりへ（置き手紙は個別チャットの中なので、チャットと一緒にとばす）
   const tidy = () => { if (O.talking()) $('#bye').click(); if (shown('#list')) $('#list-x').click(); Q.close(); }, at = id => STEPS.findIndex(s => s.id === id);
-  function skip() { tidy(); go({ 1: 2, 2: at('chat'), 3: at('call'), 4: at('call'), 5: STEPS.length - 1 }[STEPS[i].n]); }
+  function skip() { tidy(); go({ 1: 2, 2: at('chat'), 3: at('call'), 4: at('call'), 5: at('end') }[STEPS[i].n]); }
   function tick() {
     if (busy()) { box.hidden = true; return; } // 会議に呼ばれたときは、ガイドをしまって待つ
     const d = modal(); if (box.hidden || d !== top) { box.hidden = false; top = d; raise(); } box.classList.toggle('in-modal', !!d);
@@ -51,9 +63,9 @@
     if (s.at && !shown(s.at) && s.back != null) { lost += 150; if (lost > (s.wait ?? 1200)) return go(s.back); } else lost = 0;
     place();
   }
-  function start() { if (timer || !Q.me()) return; tidy(); top = null; box.hidden = false; raise(); go(0); timer = setInterval(tick, 150); }
-  $('#gd-next').onclick = next; $('#gd-skip').onclick = skip; $('#gd-x').onclick = end; $('#guide-btn').hidden = false; $('#guide-btn').onclick = start;
+  function start(topic) { if (timer || !Q.me()) return; const t = TOPICS[topic]; span = t ? t.span.map(x => typeof x === 'string' ? at(x) : x) : null; tidy(); top = null; box.hidden = false; raise(); go(span ? span[0] : 0); timer = setInterval(tick, 150); }
+  $('#gd-next').onclick = next; $('#gd-skip').onclick = skip; $('#gd-x').onclick = end; $('#guide-btn').hidden = false; $('#guide-btn').onclick = () => start();
   addEventListener('resize', () => timer && place());
   const first = setInterval(() => { if (!Q.me()) return; if (seen() || timer) return clearInterval(first); if (busy() || modal() || shown('#chat')) return; clearInterval(first); start(); }, 700);
-  window.officeGuide = { pending: () => !!timer || !seen(), start, step: () => i, STEPS };
+  window.officeGuide = { pending: () => !!timer || !seen(), start, step: () => i, STEPS, TOPICS };
 })();

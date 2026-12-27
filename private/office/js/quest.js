@@ -103,5 +103,7 @@
   }
   $('#set-btn').onclick = async () => { $('#of-err').textContent = ''; try { sheet(await Q.api('/features')); $('#list-x').click(); $('#dl-set').showModal(); } catch (e) { O.toast(e.message); } };
   const boss = setInterval(() => { if (!Q.me()) return; clearInterval(boss); $('#set-btn').hidden = !Q.boss(); }, 500);
-  window.officeQuest = { read, open, list: () => list, glow: () => glow, at: AT };
+  // お知らせ係に貸す：自分のに手があがったもの・まだ板で見ていないもの・いま募集中のもの（自分のは除く）
+  const news = () => { if (!list) return null; const me = Q.me(), info = q => ({ id: q.id, title: q.title, kind: q.kind, who: name(q.author) }), open = list.filter(q => !q.done && q.author !== me), h = list.find(q => !q.done && q.author === me && q.helpers.length); return { hand: h && { title: h.title, who: name(h.helpers.at(-1)) }, fresh: open.filter(q => q.id > seen()).map(info), open: open.filter(q => !q.helpers.includes(me)).map(info) }; };
+  window.officeQuest = { news, walk, read, open, list: () => list, glow: () => glow, at: AT };
 })();
