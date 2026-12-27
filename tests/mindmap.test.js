@@ -1,4 +1,4 @@
-// 🧠 マインドマップ（ADR 069）: 木の計算と API。本人以外（admin も）に見えないことを確かめる。名前はすべて架空
+// 🧠 マインドマップ（ADR 070）: 木の計算と API。本人以外（admin も）に見えないことを確かめる。名前はすべて架空
 jest.mock('../supabase', () => require('./helpers/fake-mindmap-db'));
 const express = require('express');
 const M = require('../utils/mindmap');

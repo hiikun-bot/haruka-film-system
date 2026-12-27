@@ -1,4 +1,4 @@
--- 🧠 マインドマップ（会議・面談で話すことの下書きとテンプレート。ADR 069）
+-- 🧠 マインドマップ（会議・面談で話すことの下書きとテンプレート。ADR 070）
 -- 新しい表を1つ足すだけ。いまあるデータには触らない。何度流しても同じ結果になる。
 
 CREATE TABLE IF NOT EXISTS mindmaps (
@@ -21,4 +21,4 @@ CREATE INDEX IF NOT EXISTS idx_mindmaps_shared ON mindmaps (updated_at DESC) WHE
 
 ALTER TABLE mindmaps ENABLE ROW LEVEL SECURITY;
 
-COMMENT ON TABLE mindmaps IS 'マインドマップ（ADR 069）。本人だけが読み書き。shared=true のときだけ、ログインした人が見る・写すことができる';
+COMMENT ON TABLE mindmaps IS 'マインドマップ（ADR 070）。本人だけが読み書き。shared=true のときだけ、ログインした人が見る・写すことができる';

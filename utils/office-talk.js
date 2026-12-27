@@ -3,6 +3,8 @@ const NEAR = 7;                      // この距離までの人に、話し声�
 const REACH = 9;                     // 話している二人の間。離れたら、ふつうの個別チャットにする
 const SHOW_MS = 10 * 1000;           // 話し声をサーバーのメモリに置いておく時間
 const LOCK_MS = 3 * 60 * 1000;       // 中の人の画面が隠れても、これだけはロックを続ける
+const KNOCK_MS = 3 * 60 * 1000;      // ノックの返事を待つ時間。「どうぞ」のあと、入るまで待つ時間も同じ
+const AGAIN_MS = 30 * 1000;          // 続けてノックできない時間
 const MAX_TALK = 200;
 // ロックできる部屋。[x の左, z の奥, x の右, z の手前]（画面の床の敷物に合わせる）
 const ROOMS = {
@@ -32,4 +34,4 @@ function audience(people, from, to, a, b, inside) {
   return out;
 }
 
-module.exports = { NEAR, REACH, SHOW_MS, LOCK_MS, MAX_TALK, ROOMS, inRoom, roomOf, far, audience };
+module.exports = { NEAR, REACH, SHOW_MS, LOCK_MS, KNOCK_MS, AGAIN_MS, MAX_TALK, ROOMS, inRoom, roomOf, far, audience };

@@ -1,4 +1,4 @@
-/* 🧠 マインドマップの画面（ADR 069）。木の計算は core.js（utils/mindmap.js）と共通 */
+/* 🧠 マインドマップの画面（ADR 070）。木の計算は core.js（utils/mindmap.js）と共通 */
 (function () {
   'use strict';
   const M = window.MindmapCore;

@@ -1,6 +1,6 @@
 // routes/mindmap.js
 // =============================================================
-// 🧠 マインドマップ API（ADR 069）
+// 🧠 マインドマップ API（ADR 070）
 //
 // mount: server.js で app.use('/api/haruka/mindmaps', …) を harukaRouter より前に置く。
 //
