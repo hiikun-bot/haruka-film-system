@@ -77,13 +77,16 @@ async function renderClientDocumentPdf(d) {
   }
 
   const sx = L + W * 0.52; const sw = W * 0.48; y += 10;
-  const sum = (k, v, bold) => { space(bold ? 25 : 20); if (bold) y += 5; if (bold) doc.moveTo(sx, y).lineTo(R, y).lineWidth(1.2).strokeColor(DARK).stroke(); put(k, sx, y + 4, sw / 2 + 30, { bold }); put(v, sx + sw / 2, y + 4, sw / 2 - 8, { bold, align: 'right' }); y += 20; };
+  const sums = []; const sum = (...a) => sums.push(a);
+  const drawSum = (k, v, bold) => { if (bold) y += 5; if (bold) doc.moveTo(sx, y).lineTo(R, y).lineWidth(1.2).strokeColor(DARK).stroke(); put(k, sx, y + 4, sw / 2 + 30, { bold }); put(v, sx + sw / 2, y + 4, sw / 2 - 8, { bold, align: 'right' }); y += 20; };
   sum('小計', num(d.subtotal));
   // 引き継いだ書類は記録の税額をそのまま出す（こちらで計算し直さない）
   const t = computeTotals(d.items);
   if (t.tax === Number(d.tax)) for (const x of t.taxes.filter(v => v.rate)) sum(`消費税（${x.rate}%対象 ${num(x.base)}）`, num(x.tax)); else sum(Number(d.subtotal) === Number(d.total) && Number(d.tax) ? '消費税（内税）' : '消費税', num(d.tax));
   if (Number(d.withholding)) sum('源泉徴収税', `-${num(Math.abs(d.withholding))}`);
   sum('合計', `${num(d.total)}円`, true);
+  space(sums.length * 20 + 5); // 小計から合計までは、ページをまたがせない
+  sums.forEach(a => drawSum(...a));
   if (reduced) { space(16); put('※は軽減税率（8%）の対象です', L, y, W, { size: 8.5 }); y += 16; }
   const block = (h, s) => {
     if (!s) return;

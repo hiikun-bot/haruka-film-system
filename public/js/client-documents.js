@@ -4,12 +4,13 @@
   'use strict';
   const BASE = '/api/haruka/client-documents';
   const C = window.ClientDocumentsCalc;
+  const S = window.ClientDocumentStats;
   const $ = (id) => document.getElementById(id);
   const yen = (n) => Number(n || 0).toLocaleString('ja-JP') + '円';
   const h = (v) => window.esc(v).replace(/'/g, '&#39;');
   const br = (v) => h(v).replace(/\n/g, '<br>');
   const LABEL = { draft: '下書き', issued: '請求済', paid: '入金済', overdue: '期日超過' };
-  const st = { view: 'list', year: Number(C.jstToday().slice(0, 4)), q: '', status: '', client: '', rows: [], issuers: [], clients: [], doc: null, dirty: false, busy: false };
+  const st = { view: 'list', year: Number(C.jstToday().slice(0, 4)), q: '', status: '', client: '', rows: [], issuers: [], clients: [], doc: null, dirty: false, busy: false, stats: null, so: { party: '', tax: 'net', drafts: false } };
   let pdfUrl = null;
 
   async function api(path, opt = {}) {
@@ -30,6 +31,14 @@
   const leaveOk = () => !st.dirty || window.confirm('保存していない変更があります。このまま移動しますか？');
   const hasDelivery = () => st.doc.items.some(i => (i.creative_ids || []).length);
 
+  const opt = (v, t, s) => `<option value="${h(v)}" ${String(v) === String(s) ? 'selected' : ''}>${h(t)}</option>`;
+  const yearOpts = () => {
+    const a = [];
+    for (let y = Number(C.jstToday().slice(0, 4)) + 1; y >= 2026; y--) a.push(opt(y, y + '年', st.year));
+    return a.join('');
+  };
+  const tabs = (on) => `<div class="cd-seg">${[['list', '一覧'], ['stats', '📊 統計']].map(([v, t]) => `<button aria-pressed="${v === on}" onclick="ClientDocs.tab('${v}')">${t}</button>`).join('')}</div>`;
+
   // ---------- 一覧 ----------
   async function loadList() {
     st.view = 'list'; st.dirty = false; st.doc = null;
@@ -49,17 +58,14 @@
     }).join('');
     const names = [...new Set(st.rows.map(d => d.client_name))].sort((a, b) => a.localeCompare(b, 'ja'));
     if (st.client && !names.includes(st.client)) st.client = '';
-    const years = [];
-    for (let y = Number(C.jstToday().slice(0, 4)) + 1; y >= 2026; y--) years.push(y);
-    const opt = (v, t, s) => `<option value="${h(v)}" ${String(v) === String(s) ? 'selected' : ''}>${h(t)}</option>`;
     root().innerHTML = `<div class="cd-wrap">
-      <div class="cd-row"><h1>クライアントへの請求</h1><i class="cd-sp"></i>
+      <div class="cd-row"><h1>クライアントへの請求</h1>${tabs('list')}<i class="cd-sp"></i>
         <button class="btn" onclick="ClientDocs.settings()">請求元・振込先</button>
         <button class="btn-primary" onclick="ClientDocs.create()">＋ 請求書を作る</button></div>
       <div class="cd-kpis">${cards}</div>
       ${hist ? `<p class="cd-hint">INVOYから引き継いだ${hist}件は「履歴」です。上の金額には入っていません。</p>` : ''}
       <div class="cd-row cd-filter">
-        <select class="form-select" aria-label="年" onchange="ClientDocs.filter('year',this.value)">${years.map(y => opt(y, y + '年', st.year)).join('')}</select>
+        <select class="form-select" aria-label="年" onchange="ClientDocs.filter('year',this.value)">${yearOpts()}</select>
         <select class="form-select" aria-label="取引先" onchange="ClientDocs.filter('client',this.value)">${opt('', 'すべての取引先', st.client)}${names.map(n => opt(n, n, st.client)).join('')}</select>
         <select class="form-select" aria-label="状態" onchange="ClientDocs.filter('status',this.value)">${opt('', 'すべての状態', st.status)}${Object.entries(LABEL).map(([k, v]) => opt(k, v, st.status)).join('')}</select>
         <input class="form-input" placeholder="件名・番号でさがす" value="${h(st.q)}" oninput="ClientDocs.filter('q',this.value)"></div>
@@ -217,6 +223,56 @@
     a.href = pdfUrl; a.download = `請求書_${st.doc.number}_${st.doc.client_name}.pdf`; a.click();
   }
 
+  // ---------- 統計 ----------
+  async function loadStats() {
+    st.view = 'stats'; st.doc = null; st.dirty = false;
+    root().innerHTML = '<div class="cd-wrap">読み込み中...</div>';
+    st.stats = await api('/stats?year=' + st.year);
+    renderStats();
+  }
+  const statsOpt = () => ({ ...st.so, names: st.stats.names, months: S.monthsOf(st.year, st.stats.today) });
+  const pct = (n) => (n * 100).toFixed(1) + '%';
+  function renderStats() {
+    const o = statsOpt(); const s = S.aggregate(st.stats.rows, o); const p = S.aggregate(st.stats.prev, o);
+    const seg = (k, list) => `<div class="cd-seg">${list.map(([v, t]) => `<button aria-pressed="${v === st.so[k]}" onclick="ClientDocs.statsSet('${k}','${v}')">${t}</button>`).join('')}</div>`;
+    const card = (t, v, sub, c) => `<div class="cd-card cd-kpi ${c || ''}">${t}<b>${yen(v)}</b><small>${sub}</small></div>`;
+    const max = Math.max(1, ...s.months, ...p.months); const pc = (v) => Math.max(0, v) / max * 100;
+    const man = (v) => (v ? (Math.abs(v) >= 1e4 ? Math.round(v / 1e4).toLocaleString('ja-JP') + '万' : Math.round(v).toLocaleString('ja-JP')) : '');
+    const bars = s.months.map((v, i) => `<div class="cd-mon" tabindex="0"><div class="cd-plot"><span style="bottom:${pc(v)}%">${man(v)}</span><i style="height:${pc(v)}%"></i>${p.count ? `<u style="bottom:${pc(p.months[i])}%"></u>` : ''}</div>${i + 1}月
+      <em role="tooltip">${i + 1}月　<b>${yen(v)}</b>${p.count ? `<br>${st.year - 1}年　${yen(p.months[i])}` : ''}</em></div>`).join('');
+    const list = (rows) => {
+      const top = Math.max(1, ...rows.map(r => r.amount));
+      return `<table class="cd-rank"><tbody>${rows.map(r => `<tr><td><span>${h(r.name)}</span><i style="width:${Math.max(0, r.amount) / top * 100}%"></i></td><td class="r">${yen(r.amount)}</td><td class="r">${pct(r.share)}</td></tr>`).join('') || '<tr><td class="cd-empty">まだありません</td></tr>'}</tbody></table>`;
+    };
+    const names = Object.entries(st.stats.names); const all = s.clients.map(c => c.name);
+    const tax = st.so.tax === 'net' ? '税抜' : '税込';
+    root().innerHTML = `<div class="cd-wrap">
+      <div class="cd-row"><h1>クライアントへの請求</h1>${tabs('stats')}<i class="cd-sp"></i>
+        <button class="btn" onclick="ClientDocs.statsCsv()">CSVで保存</button><button class="btn" onclick="ClientDocs.statsPdf()">PDFで保存</button></div>
+      <div class="cd-row"><select class="form-select" style="width:auto" aria-label="年" onchange="ClientDocs.filter('year',this.value)">${yearOpts()}</select>
+        ${seg('party', [['', '全部'], ['person', '個人'], ['corp', '法人']])}${seg('tax', [['net', '税抜'], ['gross', '税込']])}
+        <label class="cd-hint"><input type="checkbox" ${st.so.drafts ? 'checked' : ''} onchange="ClientDocs.statsSet('drafts',this.checked)"> 下書きも入れる（${s.drafts.count}件・${yen(s.drafts.amount)}）</label></div>
+      <div class="cd-kpis">${card(`請求した額（${tax}）`, s.total, s.count + '件')}${card('1か月あたり', s.average, o.months ? `1〜${o.months}月の平均` : 'まだ始まっていません')}
+        ${card('入金ずみ', s.paid.amount, `HFSで発行した${s.paid.count}件`, 'paid')}${card('入金待ち', s.waiting.amount, `HFSで発行した${s.waiting.count}件`, 'issued')}</div>
+      <p class="cd-hint">発行日の月で数えています。取り消した請求書は入りません。${st.so.tax === 'gross' ? '税込は、源泉徴収を引く前の額です。' : ''}${s.history ? `INVOYから引き継いだ${s.history}件は入金を確かめていないので、「入金ずみ・入金待ち」には入れていません。` : ''}</p>
+      <section class="cd-card"><div class="cd-row"><h2>月ごとの請求額（${tax}）</h2><i class="cd-sp"></i>${p.count ? `<span class="cd-hint cd-key"><i></i>${st.year}年　<u></u>${st.year - 1}年</span>` : ''}</div><div class="cd-months">${bars}</div></section>
+      <div class="cd-two"><section class="cd-card"><h2>取引先ごと</h2>${list(s.clients)}
+        <details class="cd-names" ${st.namesOpen ? 'open' : ''} ontoggle="ClientDocs.namesOpen(this.open)"><summary>同じ会社の名前をまとめる${names.length ? `（${names.length}件）` : ''}</summary>
+          <div class="cd-row"><select class="form-select" id="cd-n1" aria-label="まとめる名前">${opt('', 'この名前を…', '')}${all.map(n => opt(n, n)).join('')}</select>
+          <select class="form-select" id="cd-n2" aria-label="まとめ先">${opt('', 'この会社にまとめる', '')}${all.map(n => opt(n, n)).join('')}</select><button class="btn" onclick="ClientDocs.nameMerge()">まとめる</button></div>
+          ${names.map(([a, b], i) => `<div class="cd-row"><span>${h(a)} → ${h(b)}</span><button class="btn" onclick="ClientDocs.nameUndo(${i})">戻す</button></div>`).join('')}
+          <small class="cd-hint">統計の数え方だけが変わります。請求書の宛名は変わりません。</small></details></section>
+      <section class="cd-card"><h2>仕事の種類ごと</h2>${list(s.kinds)}<small class="cd-hint">明細の品目名から自動で分けています。決められないものは「その他」です。</small></section></div></div>`;
+  }
+  async function putName(name, group_name) {
+    st.stats.names = await api('/stats/names', { method: 'PUT', body: { name, group_name } });
+    renderStats();
+  }
+  function saveBlob(blob, name) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+
   // ---------- 請求元 ----------
   async function settings() {
     st.view = 'settings'; st.issuers = await api('/issuers');
@@ -256,7 +312,18 @@
     },
     addRow() { st.doc.items.push(blank()); st.dirty = true; renderItems(); refresh(); },
     delRow(i) { st.doc.items.splice(i, 1); if (!st.doc.items.length) st.doc.items.push(blank()); st.dirty = true; renderItems(); refresh(); },
-    filter(k, v) { if (k === 'year') { st.year = Number(v); return run(loadList); } st[k] = v; return renderRows(); },
+    tab: (v) => run(v === 'stats' ? loadStats : loadList),
+    statsSet(k, v) { st.so[k] = v; renderStats(); },
+    statsCsv: () => saveBlob(new Blob([S.toCsv(S.aggregate(st.stats.rows, statsOpt()))], { type: 'text/csv' }), `請求の統計_${st.year}年.csv`),
+    statsPdf: () => run(async () => saveBlob(await api(`/stats/pdf?year=${st.year}&party=${st.so.party}&tax=${st.so.tax}&drafts=${st.so.drafts ? 1 : 0}`, { blob: true }), `請求の統計_${st.year}年.pdf`)),
+    namesOpen: (v) => { st.namesOpen = v; },
+    nameMerge: () => run(async () => {
+      const a = $('cd-n1').value; const b = $('cd-n2').value;
+      if (!a || !b) throw new Error('まとめる名前と、まとめ先を選んでください');
+      await putName(a, b);
+    }),
+    nameUndo: (i) => run(() => putName(Object.keys(st.stats.names)[i], '')),
+    filter(k, v) { if (k === 'year') { st.year = Number(v); return run(st.view === 'stats' ? loadStats : loadList); } st[k] = v; return renderRows(); },
   };
   window.loadClientDocsPage = function () {
     if (!window.hasPermission('client_document.manage') || !window.isSuperAdmin()) { root().innerHTML = '<div class="cd-wrap">この画面を見る権限がありません</div>'; return; }

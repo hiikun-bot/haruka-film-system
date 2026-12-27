@@ -4439,6 +4439,13 @@ CREATE TABLE IF NOT EXISTS client_documents (
 );
 CREATE INDEX IF NOT EXISTS idx_client_documents_issue_date ON client_documents (kind, issue_date DESC);
 
+-- 請求の統計で、同じ会社の別の名前をまとめる対応表（ADR 068 追補）
+CREATE TABLE IF NOT EXISTS client_document_client_names (
+  name TEXT PRIMARY KEY,
+  group_name TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE client_document_client_names ENABLE ROW LEVEL SECURITY;
 ALTER TABLE client_document_issuers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE client_documents ENABLE ROW LEVEL SECURITY;
 
