@@ -21520,7 +21520,7 @@ function ieCandidateOrFilter(year, month, notBeforeYm) {
 }
 
 /** 明細行 → 画面用（kind / 参考単価 / 注意） */
-function ieItemView(it, { creative, refPrice, coAssignees = [], requireReceipt = ieReceiptSupported() }) {
+function ieItemView(it, { creative, refPrice, coAssignees = [], makers = null, requireReceipt = ieReceiptSupported() }) {
   const kind = IE.lineKind(it); // cr / fixed / expense（手で足した立替経費）/ manual
   const ref = kind === 'cr' ? (refPrice != null ? refPrice : (it.original_unit_price ?? null)) : null;
   const project = creative ? creative.projects : null;
@@ -21546,6 +21546,8 @@ function ieItemView(it, { creative, refPrice, coAssignees = [], requireReceipt =
     // 同じ CR に同じ役割（D / P）で登録されているほかの人の表示名。画面の注意書き用で、金額・提出チェックには使わない
     // （ADR 046 追補 2026-11-30（2））
     co_assignees: kind === 'cr' ? coAssignees : [],
+    // D費 / P費 の行だけ: 制作した人の表示名（null = 対象外・読めなかった。ADR 046 追補 2026-12-27）
+    makers: kind === 'cr' && IE.showsMakers(it.cost_type) ? makers : null,
     ...ieReceiptView(it),
     ...ieMediaView(creative),
   };
@@ -21633,6 +21635,40 @@ async function ieLoadCoAssignees(items, creativesById, issuerId, designationsByC
   return out;
 }
 
+/**
+ * CR ごとの「制作した人」の表示名（D費 / P費 を請求する人が、だれの作品か見分けるため・ADR 046 追補 2026-12-27）。
+ * 対象の user_id をまとめて 1 回で読む（N+1 なし）。名前が読めなくても一覧・エディタは開けるよう、失敗は空の Map（＝何も出さない）。
+ * @returns {Promise<Map<string, string[]>>} creative_id → 表示名（「ニックネーム（名前）」）の配列
+ */
+async function ieLoadMakers(creatives) {
+  const idsByCreative = new Map((creatives || []).filter(Boolean).map(c => [c.id, IE.makerIds(c)]));
+  const allIds = [...new Set([...idsByCreative.values()].flat())];
+  const nameById = new Map();
+  try {
+    const results = await Promise.all(ieChunk(allIds).map(chunk =>
+      supabase.from('users').select('id, full_name, nickname').in('id', chunk)));
+    for (const r of results) {
+      if (r.error) throw new Error(r.error.message);
+      for (const u of (r.data || [])) nameById.set(u.id, formatUserLabel(u));
+    }
+  } catch (e) {
+    console.warn('[invoice-editor] 制作した人の名前を読めませんでした（表示しません）:', e.message);
+    return new Map();
+  }
+  const out = new Map();
+  for (const [cid, ids] of idsByCreative) {
+    const names = ids.map(id => nameById.get(id)).filter(Boolean);
+    // 担当はいるのに名前が引けない CR は「担当の登録なし」と誤って出さない
+    if (names.length || !ids.length) out.set(cid, names);
+  }
+  return out;
+}
+
+/** 一覧・検索の 1 件に添える makers。D費 / P費 で請求するものだけ（ほかは null） */
+function ieMakersOf(makersByCreative, creativeId, roles) {
+  return roles.some(r => IE.showsMakers(r.cost_type)) ? (makersByCreative.get(creativeId) || null) : null;
+}
+
 /** エディタ表示用の全体（GET と提出 409 のときに使う）。参考単価はその時点で再計算 */
 async function ieBuildEditorState(inv) {
   const items = await ieLoadItems(inv.id);
@@ -21642,11 +21678,16 @@ async function ieBuildEditorState(inv) {
     supabase.from('users').select('id, full_name, invoice_registration_number, business_type').eq('id', inv.issuer_id).maybeSingle(),
   ]);
   const issuer = issuerR.data || {};
-  const coAssigneesByItem = await ieLoadCoAssignees(items, creativesById, inv.issuer_id, designationsByCreative);
+  const makerCreatives = [...new Set(items.filter(i => i.creative_id && IE.showsMakers(i.cost_type)).map(i => i.creative_id))].map(id => creativesById.get(id));
+  const [coAssigneesByItem, makersByCreative] = await Promise.all([
+    ieLoadCoAssignees(items, creativesById, inv.issuer_id, designationsByCreative),
+    ieLoadMakers(makerCreatives),
+  ]);
   const views = items.map(it => ieItemView(it, {
     creative: it.creative_id ? creativesById.get(it.creative_id) : null,
     refPrice: it.creative_id ? (refPrices.get(IE.billedKey(it.creative_id, it.cost_type)) ?? null) : null,
     coAssignees: coAssigneesByItem.get(it.id) || [],
+    makers: makersByCreative.get(it.creative_id) || null,
   }));
   const totals = IE.computeTotals(items, { withholding_enabled: inv.withholding_enabled !== false });
   return {
@@ -21690,9 +21731,10 @@ router.get('/invoice-editor/candidates', requireAuth, async (req, res) => {
       if (kind) classified.push({ c, kind });
     }
     const billable = classified.filter(x => x.kind !== 'undelivered');
-    const [billedKeys, { designationsByCreative }] = await Promise.all([
+    const [billedKeys, { designationsByCreative }, makersByCreative] = await Promise.all([
       ieLoadBilledKeys(uid, billable.map(x => x.c.id), null),
       ieResolvePricing(classified.map(x => x.c), uid),
+      ieLoadMakers(classified.map(x => x.c)),
     ]);
 
     const items = [];
@@ -21710,6 +21752,7 @@ router.get('/invoice-editor/candidates', requireAuth, async (req, res) => {
         kind,
         billing_date: kind === 'undelivered' ? null : IE.billingDateOf(c, c.projects),
         roles,
+        makers: ieMakersOf(makersByCreative, c.id, roles),
         // サムネ ON のときだけ。押すと選ぶ前に最新版を大きく見られる（似た名前の取り違え防止）
         ...(withThumbs ? ieMediaView(c) : { thumb_file_id: null, media_drive_file_id: null, media_is_video: false }),
       });
@@ -21757,9 +21800,10 @@ router.get('/invoice-editor/search', requireAuth, async (req, res) => {
     const found = (await ieFetchIssuerCreatives(uid, null, { withThumbs, nameOr, limit: 200 }))
       .filter(c => IE.matchesSearch(c.file_name || '', q));
     const billable = found.filter(c => IE.isBillableCreative(c, c.projects));
-    const [billedKeys, { designationsByCreative }] = await Promise.all([
+    const [billedKeys, { designationsByCreative }, makersByCreative] = await Promise.all([
       ieLoadBilledKeys(uid, billable.map(c => c.id), null),
       ieResolvePricing(found, uid),
+      ieLoadMakers(found),
     ]);
 
     const items = found.map(c => {
@@ -21783,6 +21827,7 @@ router.get('/invoice-editor/search', requireAuth, async (req, res) => {
         state,
         note,
         roles: (state === 'addable' ? open : roles).map(r => ({ cost_type: r.cost_type, label: IE.COST_TYPE_LABELS[r.cost_type] || r.cost_type })),
+        makers: ieMakersOf(makersByCreative, c.id, state === 'addable' ? open : roles),
         ...(withThumbs ? ieMediaView(c) : { thumb_file_id: null, media_drive_file_id: null, media_is_video: false }),
       };
     });
@@ -21795,7 +21840,9 @@ router.get('/invoice-editor/search', requireAuth, async (req, res) => {
   }
 });
 
-// POST /invoice-editor/drafts { year, month, creative_ids[], hourly_keys[], installment_keys[], notes?, issuer_id? }
+// POST /invoice-editor/drafts { year, month, creative_ids[], hourly_keys[], installment_keys[], blank?, notes?, issuer_id? }
+//   blank: true = 何も選ばず、明細 0 行の下書きを作る（撮影・立替経費だけの月。明細はエディタの「＋ HFS外の行」「＋ 立替経費」で足す。
+//   0 行のままでは提出できない＝validateForSubmit の EMPTY。ADR 046 追補 2026-12-27）
 //   新方式の下書きを作る。CR 行は単価空欄（NULL）・数量 1・参考単価を original_unit_price に控える
 router.post('/invoice-editor/drafts', requireAuth, async (req, res) => {
   try {
@@ -21810,7 +21857,10 @@ router.post('/invoice-editor/drafts', requireAuth, async (req, res) => {
     const creativeIds = [...new Set(strArr(req.body.creative_ids, IE.MAX_ITEMS))];
     const hourlyKeys = strArr(req.body.hourly_keys, 50);
     const installmentKeys = strArr(req.body.installment_keys, 50);
-    if (!creativeIds.length && !hourlyKeys.length && !installmentKeys.length) {
+    const nothingPicked = !creativeIds.length && !hourlyKeys.length && !installmentKeys.length;
+    // 明示されたときだけ空で作る（選んだつもりが届いていない、を空の請求書にしない）
+    const blank = nothingPicked && req.body.blank === true;
+    if (nothingPicked && !blank) {
       return res.status(400).json({ error: '請求するものを 1 件以上選んでください' });
     }
     const issuerId = await ieResolveIssuerId(req, req.body.issuer_id);
@@ -21853,7 +21903,7 @@ router.post('/invoice-editor/drafts', requireAuth, async (req, res) => {
         });
       }
     }
-    if (!rows.length) return res.status(400).json({ error: '請求できる明細がありません' });
+    if (!rows.length && !blank) return res.status(400).json({ error: '請求できる明細がありません' });
     if (!fallbackProjectId && hourlyKeys.length) {
       const hourly = await whBuildInvoiceItems(issuerId, year, month);
       fallbackProjectId = (hourly.find(h => hourlyKeys.includes(h.hourly_key) && h.project_id) || {}).project_id || null;
@@ -21885,7 +21935,9 @@ router.post('/invoice-editor/drafts', requireAuth, async (req, res) => {
     }), { select: 'id, invoice_number' });
     if (iErr) return res.status(isInvoiceProjectIdNotNullError(iErr) ? 400 : 500).json({ error: invoiceInsertErrorMessage(iErr) });
 
-    const { error: itErr } = await supabase.from('invoice_items').insert(rows.map(r => ({ ...r, invoice_id: invoice.id })));
+    const { error: itErr } = rows.length
+      ? await supabase.from('invoice_items').insert(rows.map(r => ({ ...r, invoice_id: invoice.id })))
+      : { error: null };
     if (itErr) {
       // 明細が入らなかった下書きは残さない
       await supabase.from('invoices').delete().eq('id', invoice.id);
