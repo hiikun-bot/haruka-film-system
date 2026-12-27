@@ -4567,6 +4567,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
   <div id="dash-tweets"></div>
   <!-- 🏅 マイ実績（本人専用・ADR 036。editor/designer/director ダッシュで renderMyStatsCard() が描画。admin ダッシュには出さない） -->
   <div id="dash-my-stats"></div>
+  <!-- 🎁 バーチャルオフィスの席に届いた置き手紙（ADR 066・全ロール）: 0 件なら出さない。refreshOfficeUnread() が描く -->
+  <div id="dash-office-letters"></div>
   <!-- 🎬 新着納品（ADR 042 追補 2026-09-20・全ロール）: ホームは 1 行の導線だけ（「この7日で N本（未見 M本）」＋ 🏆 作品で見る ＋ ▶ スライドショー）。
        フルカードは作品ページ先頭の #pf-showcase に renderShowcaseCard() が描く。renderShowcaseLine() が描画し、
        実効ロールで置き場を移す（作り手＝マイ実績の直下 / ディレクター＝自チームの直下 / 管理層＝全体連絡の前）。
@@ -29968,7 +29970,13 @@ async function refreshOfficeUnread() {
   try {
     const res = await fetch('/api/haruka/office/unread');
     if (!res.ok) return;
-    const { total } = await res.json();
+    const { total, letters, letters_from: from } = await res.json();
+    const box = document.getElementById('dash-office-letters');
+    if (box) {
+      box.innerHTML = letters ? `<div class="dash-section dash-showcase-line"><span class="sc-line-title">🎁 あなたの席</span><span class="sc-line-sub" style="white-space:normal"></span><span class="dash-tweets-actions"><button class="btn-sm" onclick="location.href='/office/'">オフィスで開ける</button></span></div>` : '';
+      box.style.marginBottom = letters ? '14px' : '';
+      if (letters) box.querySelector('.sc-line-sub').textContent = `${(from || []).join('、')}${from?.length >= 3 ? 'ほか' : ''}から、おみやげが ${letters}つ 届いています`;
+    }
     document.querySelectorAll('.nav-unread-badge[data-for="office"]').forEach(b => {
       b.hidden = !total;
       b.textContent = total > 99 ? '99+' : String(total || '');

@@ -1,0 +1,36 @@
+// utils/office-play.js — 置き手紙・なかよし度・会議に呼ぶ の純関数（ADR 066）
+const ITEMS = { letter: '手紙', coffee: 'コーヒー', donut: 'ドーナツ', choco: 'チョコ', flower: '花束' };
+// 何をしたら何点か。質問と答えを一番高くする（聞きやすい場所を作るのが目的なので）
+const POINTS = { hello: 1, letter: 2, thanks: 2, ask: 4, answer: 4, meet: 4 };
+const LEVELS = [0, 5, 15, 30, 50];   // レベル 1〜5 に必要な点。下がることはない
+const ZONES = { meet: '作戦会議室', cafe: 'ひらめきカフェ', edit: '編集スタジオ' };
+const CALL_MS = 15 * 60 * 1000;
+
+function levelOf(points) {
+  const p = Number(points) || 0;
+  const level = LEVELS.filter((n) => p >= n).length;
+  return { points: p, level, left: level < LEVELS.length ? LEVELS[level] - p : 0 };
+}
+const pair = (a, b) => (a < b ? [a, b] : [b, a]);
+
+function cleanLetter(b) {
+  if (!b || typeof b.body !== 'string' || !Object.hasOwn(ITEMS, String(b.item))) return null;
+  const body = b.body.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim();
+  return body && body.length <= 200 ? { item: b.item, body } : null;
+}
+
+/** 通話の参加 URL。決まった形だけ通し、うしろに付いたもの（主催者の鍵など）は捨てる */
+function cleanRoomUrl(v) {
+  try {
+    const u = new URL(String(v).trim());
+    return u.protocol === 'https:' && !u.port && !u.username && /^remote-rec-studio\.[a-z0-9-]+\.workers\.dev$/.test(u.hostname) && /^\/r\/[0-9a-f]{32}$/.test(u.pathname) ? u.origin + u.pathname : null;
+  } catch { return null; }
+}
+
+/** rows は新しい順のふたりの会話。相手の質問のあと、自分がまだ返していなければ「答え」とみなす */
+function isAnswer(rows, me) {
+  for (const m of rows) { if (m.sender_id === me) return false; if (m.kind === 'ask') return true; }
+  return false;
+}
+
+module.exports = { ITEMS, POINTS, LEVELS, ZONES, CALL_MS, levelOf, pair, cleanLetter, cleanRoomUrl, isAnswer };
