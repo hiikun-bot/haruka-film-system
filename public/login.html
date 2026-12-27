@@ -95,6 +95,10 @@ body{
 .btn-passkey:hover{transform:translateY(-1px);box-shadow:0 6px 24px rgba(0,0,0,0.25)}
 .btn-passkey:disabled{opacity:.6;cursor:default;transform:none}
 .passkey-hint{margin-top:8px;font-size:12px;line-height:1.6;opacity:.75;text-align:center}
+.passkey-help{margin-top:8px;font-size:12px;line-height:1.7}
+.passkey-help summary{cursor:pointer;text-align:center;text-decoration:underline;opacity:.85}
+.passkey-help ol{margin:8px 0 0;padding-left:1.6em}
+.passkey-help code{user-select:all;overflow-wrap:anywhere;font-weight:700}
 /* パソコンでは一番上に出す（区切り線はボタンの下へ） */
 #passkey-login-wrap.is-first{display:flex;flex-direction:column}
 #passkey-login-wrap.is-first .divider{order:1}
@@ -235,6 +239,15 @@ body{
         <span aria-hidden="true">🔐</span> <span id="passkey-login-label">顔認証・指紋でログイン（パスキー）</span>
       </button>
       <div class="passkey-hint" id="passkey-login-hint">はじめて使う端末（スマホ・パソコンそれぞれ）では、ログインしたあと 🔐 メニューの「パスキー」から登録すると使えます</div>
+      <!-- Bitwarden の拡張機能は端末の指紋認証より先に割り込む。除外ドメインに入れると端末側へ渡る（パソコンだけ表示） -->
+      <details class="passkey-help" id="passkey-bw-help" style="display:none">
+        <summary>Bitwarden の画面が出たときは</summary>
+        <ol>
+          <li>Bitwarden のロックを解除する</li>
+          <li>Bitwarden の「設定」→「通知」→「除外するドメイン」に <code id="passkey-bw-host"></code> を追加して保存する</li>
+          <li>このページを再読み込みして、もう一度ボタンを押す</li>
+        </ol>
+      </details>
     </div>
 
     <!-- Google でログイン（サーバー側で有効なときだけ表示。招待済みメールの Google アカウントのみ） -->
@@ -288,6 +301,10 @@ if (params.get('error')) {
   // iPad は UA が Mac と同じなので、タッチの点数で見分けてスマホ側（従来の並び）にする。
   const ua = navigator.userAgent;
   const isPc = /Macintosh|Windows NT/.test(ua) && !(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (isPc) {
+    document.getElementById('passkey-bw-host').textContent = location.hostname;
+    document.getElementById('passkey-bw-help').style.display = '';
+  }
   let onTop = false;
   try { onTop = isPc && await HfsPasskey.platformAvailable(); } catch (_) { /* 従来の並びのまま */ }
   if (onTop) {
