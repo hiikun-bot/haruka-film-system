@@ -156,6 +156,18 @@ router.get('/unread', wrap(async (req, res, me) => {
   res.json({ total: Object.values(counts).reduce((a, b) => a + b, letters.length), letters: letters.length, letters_from: users.map((u) => U.withSan(U.callName(u))) });
 }));
 
+// 📮 そっと納品する（ADR 071）：オフィスのスクリーンで、作品に自分の名前を出さない
+router.get('/post', wrap(async (req, res, me) => {
+  const row = ok(await supabase.from('office_profiles').select('quiet_post').eq('user_id', me).maybeSingle());
+  res.json({ quiet: !!row?.quiet_post });
+}));
+
+router.post('/post', wrap(async (req, res, me) => {
+  if (typeof req.body.quiet !== 'boolean') return res.status(400).json({ error: '形が正しくありません' });
+  ok(await supabase.from('office_profiles').upsert({ user_id: me, quiet_post: req.body.quiet }));
+  res.json({ quiet: req.body.quiet });
+}));
+
 router.post('/push', wrap(async (req, res, me) => {
   const s = U.cleanSubscription(req.body);
   if (!s) return res.status(400).json({ error: 'このブラウザのお知らせには対応していません' });

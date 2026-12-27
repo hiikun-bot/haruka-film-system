@@ -29570,6 +29570,7 @@ router.post('/portfolio/:creativeId/reactions', requireAuth, async (req, res) =>
 const {
   SHOWCASE_BULK_MAX, clampShowcaseDays, showcaseSinceIso, jstDateStr, bundleDeliveries, buildBulkNiceNotification,
 } = require('../utils/showcase');
+const { hideQuiet } = require('../utils/office-post');
 const SHOWCASE_MAX_ITEMS = 300;   // 1 リクエストで拾う納品作品の上限（7 日分としては十分）
 const SHOWCASE_PAGE = 100;        // PostgREST の既定 max rows で silent 打ち切りされないよう range で刻む
 // 「制作」として並べる creative_assignments.role（ディレクターは納品時スナップショットから別枠で出す）
@@ -29689,7 +29690,15 @@ router.get('/showcase', requireAuth, async (req, res) => {
       });
     }
 
-    const items = bundleDeliveries(flat);
+    // 🏢 オフィスのスクリーン（?office=1・ADR 071）: 「そっと納品する」を選んだ人の名前は外す。設定を読めないときは、だれの名前も出さない
+    let works = flat;
+    if (req.query.office === '1') {
+      const { data: quiet, error: qErr } = await supabase.from('office_profiles').select('user_id').eq('quiet_post', true);
+      if (qErr) console.error('[showcase] そっと納品の設定を読めません:', qErr.message);
+      works = hideQuiet(flat, qErr ? null : quiet);
+    }
+
+    const items = bundleDeliveries(works);
     res.json({
       items,
       total: flat.length,
