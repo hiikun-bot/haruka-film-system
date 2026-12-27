@@ -78,26 +78,46 @@
   }
 
   /* ---- レベルアップの場面：みんなが集まる → じっと見る → ぽんっ → 喜びが広がる ---- */
-  const POP = 4.4, END = 11.5, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const POP = 4.4, END = 11.5, HOLD = 24, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   const UP = ['', '種から、芽が出ました！', '芽に、つぼみがつきました！', 'つぼみが、ひらきました！', '若木に育ちました！', 'りっぱな木になりました！', '大きな木に育ちました！', 'とうとう、大樹になりました！'], WOW = ['', '芽が出た！', 'つぼみだ！', '咲いた！', '木になった！', '大きくなった！', 'おっきい！', '大樹だ！'];
   function play(from, to) { // from・to: { level, stageIndex, stages }
     if (show) return; fx ??= makeFx(); fx.g.visible = true; const grew = from.stageIndex !== to.stageIndex, cast = X.begin(['26', '14', '19', '09', '01', '13', '20', '17', '03', '21'], 10), r = mul(5), mid = 0; // cast[0] は自分
     const order = cast.length > 1 ? [...cast.slice(1, 1 + (cast.length >> 1)), cast[0], ...cast.slice(1 + (cast.length >> 1))] : cast, centre = order.indexOf(cast[mid]), wide = to.stageIndex > 5 ? 1.25 : 1;
     show = { t: calm ? POP - .4 : 0, from, to, grew, said: 0, list: order.map((f, i) => { const a = lerp(64, 296, order.length > 1 ? i / (order.length - 1) : .5) * PI / 180, R = [2.75, 3.2][i % 2] * wide, t0 = r() * .5; return { f, i, to: [Math.sin(a) * R, Math.cos(a) * R], from: [Math.sin(a) * (R + 2.2), Math.cos(a) * (R + 2.2)], t0, t1: t0 + 1.9 + r() * .4, cheer: POP + .1 + Math.abs(i - centre) * .2, ph: r() * 9 }; }) };
     show.says = [[POP + .45, centre, 'うわー！'], [POP + 1.2, centre + 1, grew ? WOW[to.stageIndex] : '育った！'], [POP + 2, centre - 1, 'すごい！'], [POP + 2.9, centre + 2, 'やったー！']];
-    put(from.stageIndex, sizeOf(from)); document.body.classList.add('showing'); $('#tr-up').hidden = false; $('#tr-lv').hidden = true; $('#tr-b').textContent = `レベル ${to.level}`; $('#tr-t').textContent = grew ? UP[to.stageIndex] : '木が、ひとまわり育ちました！'; $('#tr-s').textContent = `みんなで話した時間　合計 ${hours(to.talkMinutes)}`;
+    put(from.stageIndex, sizeOf(from)); document.body.classList.add('showing'); $('#tr-up').hidden = false; $('#tr-lv').hidden = true; $('#tr-b').textContent = `レベル ${to.level}`; $('#tr-t').textContent = grew ? UP[to.stageIndex] : '木が、ひとまわり育ちました！'; $('#tr-s').hidden = to.level !== cur.level; $('#tr-s').textContent = `みんなで話した時間　合計 ${hours(cur.talkMinutes)}`; $('#tr-skip').textContent = 'とばす';
   }
-  function stop() { if (!show) return; const d = show.to; show = null; fx.g.visible = false; X.end(); document.body.classList.remove('showing'); $('#tr-up').hidden = true; put(d.stageIndex, sizeOf(d)); remember(d.level); }
+  function stop() { if (!show) return; const d = show.to; show = null; fx.g.visible = false; X.end(); document.body.classList.remove('showing'); $('#tr-up').hidden = true; remember(Math.max(seen(), d.level)); const o = old(cur); put(o.stageIndex, sizeOf(o)); }
   function act(dt) {
     const s = show, t = s.t += dt, F = FORM[s.to.stageIndex], bloom = s.from.stageIndex === 2 && s.to.stageIndex === 3, shake = t < POP && !calm ? prog(t, POP - 1.8, POP) ** 2 : 0, a = sizeOf(s.from), b = sizeOf(s.to);
     let g; if (t < POP) { g = plants[FORM[s.from.stageIndex].key]; g.rotation.z = Math.sin(t * 42) * (s.from.stageIndex ? .06 : .25) * shake; g.scale.setScalar(a * (1 + .05 * shake * Math.abs(Math.sin(t * 20)))); }
     else { if (!s.popped) { s.popped = true; put(s.to.stageIndex, b); $('#tr-lv').hidden = true; } g = plants[F.key]; const k = elastic(prog(t, POP, POP + 1)); if (bloom) { g.userData.bloom(k); g.scale.setScalar(lerp(a, b, clamp(k))); } else { const v = s.grew ? Math.max(.001, k) : lerp(a / b, 1, k); g.scale.set(b * (s.grew ? Math.max(.001, backOut(prog(t, POP, POP + .6))) : v), b * v, b * (s.grew ? Math.max(.001, backOut(prog(t, POP, POP + .6))) : v)); } g.rotation.z = Math.sin(t * 2.1) * .025; }
     for (const m of s.list) { let x, z, pose; if (t < m.t1) { const k = prog(t, m.t0, m.t1), e = 1 - (1 - k) ** 1.5; x = lerp(m.from[0], m.to[0], e); z = lerp(m.from[1], m.to[1], e); pose = k > 0 ? 'walk' : 'idle'; } else { [x, z] = m.to; pose = t < POP - 1.9 ? 'idle' : t < m.cheer ? (m.i % 3 === 1 ? 'think' : 'idle') : m.i % 4 === 2 && t > m.cheer + 1.8 ? 'wave' : 'cheer'; } m.f.root.position.set(AT[0] + x, 0, AT[1] + z); m.f.root.rotation.y = Math.atan2(-x, -z); animate(m.f, pose, t + m.ph, dt); }
     while (s.says[s.said]?.[0] <= t) { const [, i, w] = s.says[s.said++]; const m = s.list[(i + s.list.length) % s.list.length]; X.say(m.f, w, 1.8); }
-    fx.at(t - POP, F.top, clamp(F.far, 1, 1.7)); if (t > POP + 1.3) $('#tr-lv').hidden = false; if (t > END) stop();
+    fx.at(t - POP, F.top, clamp(F.far, 1, 1.7)); if (t > POP + 1.3 && $('#tr-lv').hidden) { $('#tr-lv').hidden = false; $('#tr-skip').textContent = '閉じる'; } if (t > HOLD) stop(); // 終わりの場面は、つぶやくか閉じるまで少し待つ
   }
   // 場面のあいだのカメラ。縦長の画面では、横に広がった仲間が入るように引く
   function lens(cam) { const { t, to, from } = show, k = lerp(FORM[from.stageIndex].far, FORM[to.stageIndex].far, ss(prog(t, POP - .3, POP + 1.2))) * Math.max(1, 1.12 / cam.aspect), p = keys(t, [[0, [0, 7.5, 15]], [2.6, [1.6, 4.8, 11.8]], [POP - .6, [.7, 3, 8.4]], [POP, [.4, 2.6, 7.4]], [POP + .7, [.3, 2.8, 8.2]], [8, [-1, 3.4, 9.6]], [END, [-1.6, 4.1, 11]]]), y = lerp(1, FORM[to.stageIndex].top * .55, ss(prog(t, POP, POP + 1.4))); cam.position.set(AT[0] + p[0] * k, p[1] * k, AT[1] + p[2] * k); cam.lookAt(AT[0], y, AT[1]); }
+
+  /* ---- つぶやきで紹介：場面の写真と、同じアニメーションを見られるリンクを付けて、本人が投稿する ---- */
+  let photo = null, sharing = 0;
+  function share() {
+    const { level } = show.to, title = $('#tr-t').textContent, c = X.snap(1200, 675), x = c.getContext('2d'), F = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif';
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.fillStyle = '#ffcb1f'; x.beginPath(); x.roundRect(490, 516, 220, 56, 28); x.fill(); x.fillStyle = '#22315a'; x.font = `800 34px ${F}`; x.fillText(`レベル ${level}`, 600, 546); x.font = `800 48px ${F}`; x.strokeStyle = '#14615d'; x.lineWidth = 12; x.strokeText(title, 600, 616); x.fillStyle = '#fff'; x.fillText(title, 600, 616);
+    photo = c; sharing = level; $('#ts-img').src = c.toDataURL('image/jpeg', .85); $('#ts-in').value = `みんなの木が、レベル${level}になりました🌱\n${title}`; stop(); $('#dl-share').showModal();
+  }
+  $('#tr-share').onclick = share;
+  $('#dl-share form').onsubmit = async e => {
+    e.preventDefault(); const b = $('#ts-go'), text = $('#ts-in').value.trim(); if (b.disabled || !text) return; b.disabled = true;
+    try {
+      const f = new FormData(), jpg = await new Promise(r => photo.toBlob(r, 'image/jpeg', .85)); f.append('body', `${text}\n${location.origin}/office/?tree=${sharing}`); if (jpg) f.append('images', jpg, 'tree.jpg');
+      const r = await fetch('/api/haruka/tweets', { method: 'POST', body: f }), d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || '投稿できませんでした。もう一度お試しください'); $('#dl-share').close(); O.toast('つぶやきに投稿しました！');
+    } catch (x) { $('#ts-err').textContent = x.message; } finally { b.disabled = false; }
+  };
+  $('#dl-share').addEventListener('close', () => { photo = null; $('#ts-err').textContent = ''; $('#ts-img').removeAttribute('src'); });
+  // つぶやきの「アニメーションを見る」から来たとき（/office/?tree=レベル）：まだ育っていないレベルは見せない
+  let asked = +new URLSearchParams(location.search).get('tree') || 0; if (asked) history.replaceState(null, '', location.pathname);
+  const atLevel = level => ({ ...cur, level, stageIndex: stageAt(cur, level) });
 
   /* ---- 木を見る ---- */
   const hours = m => { m = Math.round(m || 0); return m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ''}`; };
@@ -107,7 +127,7 @@
     $('#tc-live').hidden = !d.live?.length; $('#tc-road').replaceChildren(...d.stages.map((s, i) => { const l = document.createElement('li'); l.textContent = s.name; l.className = i === d.stageIndex ? 'on' : i < d.stageIndex ? 'done' : ''; return l; }));
     $('#tc-bonus').textContent = d.rules?.bonus > 1 ? `ひとことでも、全員が話した会議は${d.rules.bonus}倍育ちます！` : ''; $('#tc-again').hidden = d.level < 2; $('#dl-tree').showModal();
   }
-  $('#tr-skip').onclick = stop; const before = d => ({ ...d, level: d.level - 1, stageIndex: d.stages[d.stageIndex]?.fromLevel === d.level ? d.stageIndex - 1 : d.stageIndex }); $('#tc-again').onclick = () => { $('#dl-tree').close(); play(before(cur), cur); };
+  $('#tr-skip').onclick = stop; $('#tc-again').onclick = () => { $('#dl-tree').close(); play(atLevel(cur.level - 1), cur); };
   const remember = lv => { try { localStorage.setItem(seenKey, lv); } catch { /* 覚えられなければ、次も出る */ } }, seen = () => { try { return Math.max(1, +localStorage.getItem(seenKey) || 1); } catch { return cur.level; } };
   const free = () => !show && !document.hidden && !O.picking() && !O.talking() && $('#chat').hidden && $('#list').hidden && $('#ring').hidden && ![...document.querySelectorAll('dialog')].some(d => d.open) && !window.officeGuide?.pending();
   const ok = d => d && Number.isInteger(d.level) && d.level >= 1 && Number.isInteger(d.stageIndex) && d.stageIndex >= 0 && d.stageIndex < FORM.length && Array.isArray(d.stages);
@@ -115,14 +135,14 @@
   async function read() {
     try { const r = await fetch(O.talkOrigin + '/api/tree', { credentials: 'omit' }); if (r.status !== 200) return; const d = await r.json(); if (!ok(d)) return; cur = d; if (!root) { build(); X.onFrame = tick; X.onTap = tap; X.lens = lens; put(...start(d)); } board(d.level); if (!show && seen() >= d.level) put(d.stageIndex, sizeOf(d)); } catch { /* 読めないときは、いまの木のまま */ }
   }
-  const old = d => { const level = Math.min(seen(), d.level); return { ...d, level, stageIndex: stageAt(d, level) }; }, start = d => { const o = old(d); return [o.stageIndex, sizeOf(o)]; }; // まだ見ていない分は、場面で育つまで前の姿で見せる
+  const old = d => atLevel(Math.min(seen(), d.level)), start = d => { const o = old(d); return [o.stageIndex, sizeOf(o)]; }; // まだ見ていない分は、場面で育つまで前の姿で見せる
   let sway = 0, check = 0;
   function tick(dt) {
     if (show) { if (!$('#ring').hidden) return stop(); return act(dt); }
     sway += dt; const g = plants[FORM[stageNow()].key]; if (g && !calm) g.rotation.z = Math.sin(sway * 1.3) * .012;
     if (leafMat) { const v = X.gap(AT[0], FORM[stageNow()].top, AT[1]) < FORM[stageNow()].top * .62 ? .05 : 1; leafMat.opacity += (v - leafMat.opacity) * Math.min(1, dt * 8); leafMat.depthWrite = leafMat.opacity > .9; } // 自分が木のうしろに入ったら、透かす
     if (want && X.arrived()) { want = false; const [x, z] = O.pos(); if (Math.hypot(x - AT[0], z - AT[1]) < 4 && free()) card(); }
-    if ((check += dt) > 1.2) { check = 0; if (cur.level > seen() && free()) play(old(cur), cur); }
+    if ((check += dt) > 1.2) { check = 0; if (!free()) return; if (asked > 1) { const n = Math.min(Math.floor(asked), cur.level); asked = 0; if (n > 1) return play(atLevel(n - 1), n === cur.level ? cur : atLevel(n)); } if (cur.level > seen()) play(old(cur), cur); }
   }
   const stageNow = () => stageAt(cur, Math.min(seen(), cur.level));
   function tap(ray) { if (!ray.intersectObject(root, true).length) { want = false; return false; } walk(); return true; }
