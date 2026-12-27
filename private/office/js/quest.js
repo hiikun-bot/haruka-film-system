@@ -6,33 +6,43 @@
   const X = O.stage, { scene, mat } = X, AT = [-4.7, 6.5], FONT = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif', W = 1024, H = 640;
   const name = id => Q.san(Q.nameOf(id)), KIND = { help: ['🙏', '困ってます', '手伝えそう！'], join: ['🙌', '募集中', '参加したい！'] }, state = q => q.done ? 'done' : q.helpers.length ? 'going' : q.kind;
   const EX = { help: ['このカットのつなぎ、見てほしいです', '素材の探し方を教えてください', '5分だけ相談にのってほしいです'], join: ['いっしょに作業する人、いませんか？', 'サムネの感想を聞かせてください', '勉強会をひらきたいです！'] };
-  let list = null, root, face, lamp, ctx, tex, want = false, check = 0, glow = 0, kind = 'help';
+  let list = null, fresh = new Set(), root, face, lamp, ctx, tex, ink, want = false, check = 0, glow = 0, kind = 'help';
 
   /* ---- 板 ---- */
   function build() {
     root = new THREE.Group(); const b = new Bag(), c = document.createElement('canvas'); c.width = W; c.height = H; ctx = c.getContext('2d'); tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     for (const s of [-1, 1]) b.add(G.cyl, C.brown, [AT[0] + s * 1.3, .8, AT[1] - .1], [0, 0, 0], [.09, 1.6, .09]).add(G.box, C.brown, [AT[0] + s * 1.3, .05, AT[1]], [0, 0, 0], [.22, .1, .9]);
-    b.add(G.box, C.brown, [AT[0], 1.75, AT[1] - .06], [-.3, 0, 0], [3.1, 2.02, .1]).add(G.box, 0xe5533d, [AT[0], 2.76, AT[1] - .37], [-.3, 0, 0], [3.4, .16, .3]);
+    b.add(G.box, C.brown, [AT[0], 1.75, AT[1] - .06], [-.3, 0, 0], [3.14, 2.06, .1]).add(G.box, 0x14615d, [AT[0], 2.76, AT[1] - .37], [-.3, 0, 0], [3.5, .16, .36]).add(G.box, 0xf0b429, [AT[0], 2.66, AT[1] - .2], [-.3, 0, 0], [3.5, .05, .05]);
+    for (const s of [-1, 1]) b.add(G.box, C.brown, [AT[0] + s * 1.72, 2.62, AT[1] - .3], [0, 0, 0], [.3, .07, .07]).add(G.cyl, 0x4a2c17, [AT[0] + s * 1.82, 2.53, AT[1] - .3], [0, 0, 0], [.13, .05, .13]).add(G.cyl, 0x4a2c17, [AT[0] + s * 1.82, 2.17, AT[1] - .3], [0, 0, 0], [.13, .05, .13]);
     root.add(b.mesh(mat)); face = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 1.8125), new THREE.MeshBasicMaterial({ map: tex })); face.position.set(AT[0], 1.77, AT[1] + .005); face.rotation.x = -.3; root.add(face);
-    lamp = new THREE.Mesh(G.ball, new THREE.MeshStandardMaterial({ color: 0xffe07a, emissive: 0xffc23a, emissiveIntensity: .2, roughness: .4 })); lamp.position.set(AT[0] + 1.62, 2.95, AT[1] - .4); lamp.scale.setScalar(.12); root.add(lamp);
-    scene.add(root); X.sign('🗺 クエストボード', AT[0], 3.55, AT[1] - .5); Nav.block(...AT, 3.1, .9); Nav.bake();
+    const lm = new THREE.MeshStandardMaterial({ color: 0xffe07a, emissive: 0xffb02a, emissiveIntensity: .7, roughness: .4 }); lamp = [-1, 1].map(s => { const m = new THREE.Mesh(G.ball, lm); m.position.set(AT[0] + s * 1.82, 2.35, AT[1] - .3); m.scale.setScalar(.13); root.add(m); return m; });
+    ink = new Image(); ink.onload = () => list && paint(); ink.src = 'img/guild-ink.webp';
+    scene.add(root); X.sign('📜 クエストボード', AT[0], 3.55, AT[1] - .5); Nav.block(...AT, 3.1, .9); Nav.bake();
     const btn = el('button', '', 'クエストボード'); btn.onclick = e => { e.stopPropagation(); $('#list-x').click(); walk(); }; $('#rooms').prepend(btn);
   }
   function lines(s, w, n) { const out = []; let t = ''; for (const ch of s) { if (ctx.measureText(t + ch).width > w) { out.push(t); t = ch; if (out.length === n) return [...out.slice(0, -1), out[n - 1].slice(0, -1) + '…']; } else t += ch; } return t ? [...out, t] : out; }
+  const COL = { help: '#a8321f', join: '#14615d', going: '#2f4f8f', done: '#8a5a12' }, CELL = { help: [0, 0], join: [1, 0], going: [0, 1], done: [1, 1] };
+  function sheet_(g, w, h) { // 羊皮紙：ふちを少しぎざぎざに
+    g.beginPath(); const P = [[-w, -h], [w, -h], [w, h], [-w, h]]; P.forEach(([x, y], i) => { const [u, v] = P[(i + 1) % 4]; for (let k = 0; k < 8; k++) { const j = k % 2 ? 3 : 0; g.lineTo(x + (u - x) * k / 8 + (x === u ? j : 0), y + (v - y) * k / 8 + (y === v ? j : 0)); } }); g.closePath();
+  }
   function paint() {
-    const g = ctx, open = list.filter(q => !q.done), show = [...open, ...list.filter(q => q.done)].slice(0, 6); g.fillStyle = '#d9a970'; g.fillRect(0, 0, W, H); g.fillStyle = '#cf9c60'; for (let i = 0; i < 260; i++) g.fillRect((i * 397) % W, (i * 211) % H, 5, 3); g.textBaseline = 'middle';
-    if (!show.length) { g.fillStyle = '#fffaf0'; g.fillRect(212, 170, 600, 300); g.fillStyle = '#22315a'; g.textAlign = 'center'; g.font = `800 48px ${FONT}`; g.fillText('最初の1枚を', W / 2, 285); g.fillText('貼ってみよう！', W / 2, 355); }
+    const g = ctx, show = [...list.filter(q => !q.done), ...list.filter(q => q.done)].slice(0, 6); g.globalCompositeOperation = 'source-over'; g.fillStyle = '#5b3018'; g.fillRect(0, 0, W, H); g.textBaseline = 'middle';
+    for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#653720' : '#54290f'; g.fillRect(0, i * 80, W, 78); g.fillStyle = '#3b1d1055'; for (let k = 0; k < 5; k++) g.fillRect((i * 331 + k * 217) % W, i * 80 + 12 + k * 13, 150, 2); }
+    if (!show.length) { g.save(); g.translate(W / 2, H / 2); g.fillStyle = '#f7e6bb'; sheet_(g, 300, 160); g.fill(); g.fillStyle = '#3b2413'; g.textAlign = 'center'; g.font = `800 50px ${FONT}`; g.fillText('最初の1枚を', 0, -36); g.fillText('貼ってみよう！', 0, 36); g.restore(); }
     show.forEach((q, i) => {
-      const x = 24 + (i % 3) * 330, y = 26 + (i / 3 | 0) * 300, s = state(q), col = { help: '#ffe08a', join: '#bfe8df', going: '#cfe0ff', done: '#eee6d6' }[s]; g.save(); g.translate(x + 158, y + 140); g.rotate([-.025, .02, -.012, .022, -.02, .015][i]); g.fillStyle = '#0002'; g.fillRect(-152, -132, 312, 276); g.fillStyle = col; g.fillRect(-158, -138, 312, 276);
-      g.fillStyle = '#d6402b'; g.beginPath(); g.arc(0, -124, 12, 0, 7); g.fill(); g.textAlign = 'left'; g.fillStyle = '#14615d'; g.font = `800 30px ${FONT}`; g.fillText({ help: '🙏 困ってます', join: '🙌 募集中', going: '🏃 進行中', done: '🎉 できた！' }[s], -140, -84);
-      g.fillStyle = '#22315a'; g.font = `800 34px ${FONT}`; lines(q.title, 280, 4).forEach((t, k) => g.fillText(t, -140, -34 + k * 42)); g.restore();
+      const s = state(q); g.save(); g.translate(182 + (i % 3) * 330, 166 + (i / 3 | 0) * 306); g.rotate([-.025, .02, -.012, .022, -.02, .015][i]);
+      g.fillStyle = '#0005'; g.save(); g.translate(6, 8); sheet_(g, 154, 140); g.fill(); g.restore(); const r = g.createRadialGradient(0, 0, 60, 0, 0, 215); r.addColorStop(0, '#fbeecb'); r.addColorStop(1, '#dcb676'); g.fillStyle = r; sheet_(g, 154, 140); g.fill();
+      if (ink.naturalWidth) { const c = ink.naturalWidth / 2; g.globalCompositeOperation = 'multiply'; g.drawImage(ink, CELL[s][0] * c, CELL[s][1] * c, c, c, -66, -112, 132, 132); g.globalCompositeOperation = 'source-over'; }
+      g.fillStyle = '#e8a922'; g.beginPath(); g.arc(0, -128, 12, 0, 7); g.fill(); g.textAlign = 'center'; g.font = `800 25px ${FONT}`; const k = { help: '困ってます', join: '募集中', going: '進行中', done: 'できた！' }[s], w = g.measureText(k).width + 26; g.fillStyle = COL[s]; g.fillRect(-w / 2, 16, w, 36); g.fillStyle = '#fff6e0'; g.fillText(k, 0, 35);
+      g.fillStyle = '#3b2413'; g.font = `800 31px ${FONT}`; const L = lines(q.title, 280, 2); L.forEach((t, n) => g.fillText(t, 0, (L.length > 1 ? 76 : 94) + n * 38));
+      if (q.done) { g.translate(74, -66); g.rotate(-.24); g.strokeStyle = g.fillStyle = '#c22a1a'; g.lineWidth = 6; g.strokeRect(-56, -30, 112, 60); g.font = `800 42px ${FONT}`; g.fillText('達成', 0, 2); } g.restore();
     }); tex.needsUpdate = true;
   }
 
   /* ---- 読む ---- */
   const seenKey = () => 'hvo-quest-' + Q.me(), seen = () => { try { return +localStorage.getItem(seenKey()) || 0; } catch { return 0; } }, remember = () => { try { localStorage.setItem(seenKey(), Math.max(seen(), ...list.map(q => q.id))); } catch { /* 覚えられなければ、次も知らせる */ } };
   function take(d) {
-    const old = list, me = Q.me(); list = d.quests; if (!root) build(); paint(); if ($('#dl-quest').open) draw();
+    const old = list, me = Q.me(); list = d.quests; if (!root) build(); paint(); if (old) fresh = new Set(list.filter(q => { const o = old.find(x => x.id === q.id); return !o || (q.done && !o.done); }).map(q => q.id)); if ($('#dl-quest').open) draw();
     const news = list.filter(q => !q.done && q.author !== me && q.id > Math.max(seen(), ...(old ?? []).map(x => x.id))), was = id => old?.find(x => x.id === id);
     const hand = old && list.find(q => q.author === me && was(q.id) && q.helpers.some(h => !was(q.id).helpers.includes(h))), done = old && list.find(q => q.done && was(q.id) && !was(q.id).done && q.author !== me);
     if (hand) { glow = 40; O.toast(`🙋 ${name(hand.helpers.at(-1))}が「${hand.title}」に手をあげました！`); }
@@ -43,20 +53,26 @@
   async function read() { if (busy) return; busy = true; const n = turn; try { const d = await Q.api('/quests'); if (n === turn) take(d); } catch { /* 読めないときは、いまのまま */ } finally { busy = false; } } // 押したあとに届いた、古い返事は使わない
 
   /* ---- 札 ---- */
-  const walk = () => { want = true; X.go(AT[0] + (Math.random() < .5 ? -1.8 : 1.8) + Math.random() * .4 - .2, 8.1 + Math.random() * .8); }; // 板をかくさないよう、左右どちらかの前に立つ
+  const T = window.guildTune, walk = () => { T.wake(); want = true; X.go(AT[0] + (Math.random() < .5 ? -1.8 : 1.8) + Math.random() * .4 - .2, 8.1 + Math.random() * .8); }; // 板をかくさないよう、左右どちらかの前に立つ
   const act = (q, a, b, said) => async () => { if (b.disabled) return; b.disabled = true; $('#qb-err').textContent = ''; turn++; try { const d = await Q.api('/quests/' + q.id, { act: a }); turn++; take(d); if (said) O.toast(said); } catch (e) { $('#qb-err').textContent = e.message; b.disabled = false; read(); } };
   function card(q) {
     const me = Q.me(), own = q.author === me, li = el('li', state(q)), row = el('div', 'row'), k = KIND[q.kind], btn = (t, f, go) => { const b = el('button', go ? 'go' : '', t); b.type = 'button'; b.onclick = f(b); row.append(b); return b; }, talk = id => () => () => { $('#dl-quest').close(); Q.open(id); };
-    li.append(el('small', 'qb-k', q.done ? '🎉 できた！' : q.helpers.length ? `🏃 進行中（${k[1]}）` : `${k[0]} ${k[1]}`), el('b', '', q.title)); if (q.body) li.append(el('p', '', q.body)); li.append(el('small', '', `${own ? 'あなた' : name(q.author)}${q.helpers.length ? `　🙋 ${q.helpers.map(h => h === me ? 'あなた' : name(h)).join('・')}` : ''}`));
+    const paper = el('div', 'qb-paper'), art = el('div', 'qb-ink'), meta = el('div', 'qb-meta'), day = new Date(q.at).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Tokyo' }); art.setAttribute('aria-hidden', 'true');
+    paper.append(art, el('span', 'qb-k', q.done ? 'できた！' : q.helpers.length ? '進行中' : k[1]), el('b', '', q.title)); if (q.body) paper.append(el('p', '', q.body));
+    meta.append(el('small', '', `🪶 ${q.kind === 'help' ? '依頼人' : 'リーダー'}：${own ? 'あなた' : name(q.author)}（${day}）`)); if (q.helpers.length) meta.append(el('small', '', `🙋 仲間：${q.helpers.map(h => h === me ? 'あなた' : name(h)).join('・')}`)); if (!q.done && Q.has('bond')) meta.append(el('small', '', '🎁 ほうび：いっしょに達成すると、なかよし度アップ')); paper.append(meta); li.append(paper);
+    if (q.done) { const s = el('span', 'qb-stamp', '達成'); s.setAttribute('aria-hidden', 'true'); li.append(s); } if (fresh.has(q.id)) li.classList.add(q.done ? 'now' : 'new');
     if (!q.done) {
       if (own) { btn('🎉 できた！', b => act(q, 'done', b), true); for (const h of q.helpers.slice(0, 3)) btn(`💬 ${name(h)}`, talk(h)); btn('はがす', b => { let sure = false; return () => { if (!sure) { sure = true; b.textContent = 'もう一度押すとはがします'; return; } act(q, 'remove', b)(); }; }); }
       else { if (q.helpers.includes(me)) btn('手をおろす', b => act(q, 'unhand', b)); else btn(`🙋 ${k[2]}`, b => act(q, 'hand', b, `${name(q.author)}に伝わりました！`), true); btn('💬 話を聞く', talk(q.author)); }
     } if (!own && Q.boss()) btn('はがす（管理者）', b => { let sure = false; return () => { if (!sure) { sure = true; b.textContent = 'もう一度押すとはがします'; return; } act(q, 'remove', b)(); }; });
-    if (row.children.length) li.append(row); return li;
+    if (row.children.length) paper.append(row); return li;
   }
-  function draw() { $('#qb-list').replaceChildren(...list.map(card)); $('#qb-none').hidden = list.length > 0; }
-  function open() { if (!list) return; glow = 0; $('#qb-err').textContent = ''; draw(); remember(); $('#dl-quest').showModal(); read(); }
-  $('#dl-quest').addEventListener('close', () => { if (list) remember(); });
+  function draw() { $('#qb-list').replaceChildren(...list.map(card)); $('#qb-none').hidden = list.length > 0; fresh.clear(); }
+  function open() { if (!list) return; glow = 0; $('#qb-err').textContent = ''; draw(); remember(); $('#dl-quest').showModal(); T.show(true); read(); }
+  $('#dl-quest').addEventListener('close', () => { T.show(false); if (list) remember(); });
+
+  const note = () => { $('#qb-tune').textContent = T.on() ? '♪ 音楽を止める' : '♪ 音楽を流す'; }; note(); $('#qb-tune').onclick = () => { T.set(!T.on()); note(); };
+  for (const d of ['#dl-quest', '#dl-quest-new']) $(d).addEventListener('click', T.sync);
 
   /* ---- 貼る ---- */
   function pick(k) {
@@ -73,7 +89,7 @@
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   X.ticks.push(dt => {
     if (!root) return; if (want && X.arrived()) { const [x, z] = O.pos(); want = false; if (Math.hypot(x - AT[0], z - AT[1]) < 4 && !O.picking() && !document.querySelector('dialog[open]')) open(); }
-    glow = Math.max(0, glow - dt); lamp.material.emissiveIntensity = glow ? (calm ? 2 : 1.4 + Math.sin(glow * 5)) : .2; lamp.scale.setScalar(glow ? .19 : .12);
+    glow = Math.max(0, glow - dt); lamp[0].material.emissiveIntensity = glow ? (calm ? 2 : 1.6 + Math.sin(glow * 5)) : .7; for (const m of lamp) m.scale.setScalar(glow ? .19 : .13);
   });
   X.taps.push(ray => { if (root && ray.intersectObject(face).length) { walk(); return true; } want = false; return false; });
   const asked = new URLSearchParams(location.search).has('quest'); if (asked) history.replaceState(null, '', location.pathname);
