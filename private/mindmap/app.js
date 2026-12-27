@@ -279,13 +279,14 @@
       const text = n.t || (isEd ? '\u200b' : '（文字なし）');
       const html = `<span class="tx">${esc(text)}${/\n$/.test(text) ? '\u200b' : ''}</span>`
         + (n.note || n.link ? `<span class="mk">${n.note ? '<span>メモ</span>' : ''}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener" title="${esc(n.link)}">リンク</a>` : ''}</span>` : '')
-        + (n.c.length && d ? `<button class="fold" tabindex="-1" aria-label="${n.fold ? 'ひらく' : 'たたむ'}">${n.fold ? n.c.length : '−'}</button>` : '');
+        + (n.c.length && d ? `<button class="fold" tabindex="-1" aria-label="${n.fold ? 'ひらく' : 'たたむ'}">${n.fold ? n.c.length : '−'}</button>` : '')
+        + (ro() ? '' : `<button class="plus in${n.c.length && d ? ' far' : ''}" data-add="child" tabindex="-1" title="この中に足す" aria-label="この中に足す">＋</button>${d ? '<button class="plus next" data-add="sibling" tabindex="-1" title="この下に足す" aria-label="この下に足す">＋</button>' : ''}`);
       if (el._h !== html) { el.innerHTML = html; el._h = html; }
     }
     els.forEach((el, id) => { if (!live.has(id)) { el.remove(); els.delete(id); } });
     const sizes = {};
     els.forEach((el, id) => { sizes[id] = { w: el.offsetWidth, h: el.offsetHeight }; });
-    ({ pos, box } = M.layout(doc.data, sizes));
+    ({ pos, box } = M.layout(doc.data, sizes, { gapX: 50, gapY: 16 }));
     let d = '';
     for (const [n, parent] of vis) {
       const q = pos[n.id];
@@ -304,19 +305,100 @@
     ed.style.transform = `translate(${q.x}px,${q.y}px)`;
     ed.style.width = q.w + 1 + 'px'; ed.style.height = q.h + 'px';
   }
+  // リスト: 文字を押すと直せる。＋で足す。左の印をつかんで並べ替える
+  let listEdit = null;   // { id, orig, isNew, back }
   function drawList() {
     const rows = [];
     M.each(doc.data, (n, p, d) => {
       if (!p) return;
-      rows.push(`<div class="row l${d}${n.done ? ' done' : ''}" data-id="${n.id}" style="margin-left:${Math.min(d - 1, 8) * 26}px"><input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}"><span class="rt">${esc(n.t || '（文字なし）')}</span>${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}</div>`);
+      const text = listEdit && listEdit.id === n.id
+        ? `<textarea class="rt" rows="1" maxlength="${M.MAX_TEXT}" aria-label="項目の文字">${esc(n.t)}</textarea>`
+        : `<span class="rt">${esc(n.t || '（文字なし）')}</span>`;
+      rows.push(`<div class="row l${d}${n.done ? ' done' : ''}" data-id="${n.id}" data-d="${d}" style="margin-left:${Math.min(d - 1, 8) * 26}px">${ro() ? '' : '<span class="grip" title="つかんで動かす" aria-hidden="true"></span>'}<input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}">${text}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}${ro() ? '' : `<button data-plus title="${d === 1 ? 'この中に足す' : 'この下に足す'}" aria-label="${d === 1 ? 'この中に足す' : 'この下に足す'}">＋</button>`}</div>`);
     });
-    $('list').innerHTML = `<div class="li-in"><h2>${esc(doc.data.t)}</h2>${rows.join('') || '<p class="empty">まだ項目がありません。「マップ」で足してください</p>'}</div>`;
+    $('list').innerHTML = `<div class="li-in"><h2>${esc(doc.data.t)}</h2>${rows.join('')}${ro() ? '' : '<button class="btn small line" data-top>＋ 見出しを足す</button>'}</div>`;
+    const ta = $('list').querySelector('textarea');
+    if (ta) { grow(ta); ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); ta.scrollIntoView({ block: 'nearest' }); }
   }
+  const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+  function listStart(isNew, back) {
+    const { n } = find(sel);
+    if (!isNew) mark();
+    listEdit = { id: sel, orig: n.t, isNew, back }; drawList();
+  }
+  function listCommit(cancel) {
+    const e = listEdit, f = find(e.id); listEdit = null;
+    if (f) {
+      f.n.t = cancel ? e.orig : f.n.t.trim();
+      if (e.isNew && !f.n.t && !f.n.c.length) { f.p.c.splice(f.i, 1); undo.pop(); sel = e.back; changed(); }
+      else if (f.n.t !== e.orig || cancel) changed();
+      else if (!e.isNew) undo.pop();
+    }
+    draw(); side();
+  }
+  // 文字を打っている途中で別の場所を押しても、押したことが消えないように、焦点は移さない
+  $('list').addEventListener('mousedown', e => { if (!e.target.closest('textarea,a')) e.preventDefault(); });
   $('list').onclick = e => {
-    const r = e.target.closest('.row'); if (!r) return;
-    if (e.target.matches('input')) { sel = r.dataset.id; toggleDone(); }
-    else if (e.target.closest('[data-note]')) { sel = r.dataset.id; openSide(); }
+    if (e.target.closest('textarea,a')) return;
+    const id = e.target.closest('.row')?.dataset.id;
+    commit();
+    if (e.target.closest('[data-top]')) { sel = doc.data.id; return add('child'); }
+    if (!id || !find(id)) return;
+    sel = id;
+    if (e.target.matches('input')) toggleDone();
+    else if (e.target.closest('[data-note]')) openSide();
+    else if (e.target.closest('[data-plus]')) add(find(id).d === 1 ? 'child' : 'sibling');
+    else if (e.target.closest('.rt') && !ro()) listStart();
   };
+  $('list').addEventListener('input', e => { if (listEdit && e.target.matches('textarea')) { find(listEdit.id).n.t = e.target.value; grow(e.target); changed(); } });
+  $('list').addEventListener('keydown', e => {
+    if (!listEdit || !e.target.matches('textarea') || e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') { e.preventDefault(); commit(true); }
+    if (e.key === 'Enter' && !e.shiftKey) {   // 続けて打てるように、書き終えたら次の項目を足す
+      e.preventDefault(); const id = listEdit.id; commit();
+      if (find(id) && find(id).n.t) { sel = id; add(find(id).d === 1 ? 'child' : 'sibling'); }
+    }
+  });
+  $('list').addEventListener('focusout', () => { setTimeout(() => { if (listEdit && !$('list').contains(document.activeElement) && document.hasFocus()) commit(); }, 0); });
+
+  // リストの並べ替え
+  let grab = null;
+  $('list').addEventListener('pointerdown', e => {
+    const g = e.target.closest('.grip'); if (!g || e.button) return;
+    e.preventDefault(); const id = g.closest('.row').dataset.id; commit();
+    if (find(id)) grab = { id, pid: e.pointerId, y: e.clientY };
+  });
+  function grabMove(e) {
+    if (!grab || grab.pid !== e.pointerId || (!grab.on && Math.abs(e.clientY - grab.y) < 5)) return;
+    grab.on = true;
+    const me = find(grab.id), L = $('list'), R = L.getBoundingClientRect();
+    if (e.clientY < R.top + 50) L.scrollTop -= 12; else if (e.clientY > R.bottom - 50) L.scrollTop += 12;
+    const rows = [...L.querySelectorAll('.row')];
+    rows.forEach(r => { r.classList.remove('before', 'after'); r.classList.toggle('drag', !!find(r.dataset.id, me.n)); });
+    grab.drop = null;
+    // 見出しは見出しどうしで、それ以外は、いちばん近い行の上か下へ
+    const blocks = me.d === 1
+      ? doc.data.c.map(c => { const own = rows.filter(r => find(r.dataset.id, c)); return { id: c.id, first: own[0], last: own[own.length - 1] }; })
+      : rows.filter(r => !r.classList.contains('drag')).map(r => ({ id: r.dataset.id, first: r, last: r }));
+    let best = null;
+    for (const b of blocks) {
+      const y0 = b.first.getBoundingClientRect().top, y1 = b.last.getBoundingClientRect().bottom, m = (y0 + y1) / 2;
+      const far = Math.max(y0 - e.clientY, e.clientY - y1, 0);
+      if (!best || far < best.far) best = { ...b, far, how: e.clientY < m ? 'before' : 'after' };
+    }
+    if (!best || best.id === grab.id) return;
+    const t = find(best.id);
+    if (me.d !== 1 && t.d === 1) best.how = 'after';            // 見出しの行の上には置かず、その中のいちばん上へ
+    (best.how === 'before' ? best.first : best.last).classList.add(best.how);
+    grab.drop = { id: best.id, how: me.d !== 1 && best.how === 'after' && (t.d === 1 || t.n.c.length) ? 'first' : best.how };
+  }
+  function grabEnd(e) {
+    if (!grab || grab.pid !== e.pointerId) return;
+    const g = grab; grab = null;
+    if (g.drop && e.type === 'pointerup') place(g.id, g.drop); else if (doc) draw();
+  }
+  addEventListener('pointermove', grabMove); addEventListener('pointerup', grabEnd); addEventListener('pointercancel', grabEnd);
+
   function setView(v) {
     commit(); view = v;
     document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === v));
@@ -381,6 +463,7 @@
     draw();
   }
   function commit(cancel) {
+    if (listEdit) return listCommit(cancel);
     if (!editing) return;
     const e = editing, f = find(e.id); editing = null;
     const t = cancel ? e.orig : ed.value.trim();
@@ -424,7 +507,9 @@
     const f = find(sel), back = sel, n = M.node('');
     mark();
     if (where === 'child' || !f.p) { delete f.n.fold; f.n.c.push(n); } else f.p.c.splice(f.i + 1, 0, n);
-    sel = n.id; startEdit(false, true, back); reveal();
+    sel = n.id;
+    if (view === 'list') return listStart(true, back);
+    startEdit(false, true, back); reveal();
   }
   function remove() {
     const f = find(sel); if (ro() || !f.p) return;
@@ -435,6 +520,17 @@
   function move(dir) {
     const f = find(sel); if (ro() || !f.p || !f.p.c[f.i + dir]) return;
     mark(); f.p.c.splice(f.i, 1); f.p.c.splice(f.i + dir, 0, f.n); changed(); draw(); reveal();
+  }
+  /** 項目 id を、drop.id の 前 / 後 / 中のいちばん下 / 中のいちばん上 へ移す */
+  function place(id, drop) {
+    const f = find(id); if (ro() || !f || !f.p || find(drop.id, f.n)) return draw();
+    const before = JSON.stringify(doc.data);
+    mark(); f.p.c.splice(f.i, 1);
+    const t = find(drop.id);
+    if (drop.how === 'into' || drop.how === 'first') { delete t.n.fold; t.n.c[drop.how === 'first' ? 'unshift' : 'push'](f.n); }
+    else t.p.c.splice(t.i + (drop.how === 'after' ? 1 : 0), 0, f.n);
+    if (JSON.stringify(doc.data) === before) undo.pop(); else changed();
+    draw(); focusEd();
   }
   function toggleDone() {
     const f = find(sel); if (ro() || !f.p) return;
@@ -492,10 +588,11 @@
   });
 
   // ---------- マウス・指 ----------
-  const ptrs = new Map(); let gesture = null;
+  const ptrs = new Map(); let gesture = null, hold;
   stage.addEventListener('pointerdown', e => {
     if (e.target === ed || e.target.closest('a')) return;
     if (e.button > 1) return;
+    if (e.target.closest('.plus')) { e.preventDefault(); return; }   // 足すのは click で（スマホのキーボードを出すため）
     const el = e.target.closest('.n');
     if (e.pointerType === 'mouse' || !el) e.preventDefault();
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -505,6 +602,18 @@
     if (e.target.closest('.fold')) { gesture = null; toggleFold(el.dataset.id); return; }
     if (el) select(el.dataset.id); else { commit(); focusEd(); }
     gesture = { type: el && e.pointerType === 'mouse' && e.button === 0 ? 'node' : 'pan', id: el && el.dataset.id, x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y };
+    // 指では、少し長く押すと項目をつかめる（すぐ動かすと、画面が動く）
+    clearTimeout(hold);
+    if (el && e.pointerType !== 'mouse' && !ro()) {
+      const g = gesture;
+      hold = setTimeout(() => { const f = gesture === g && !g.on && doc && find(g.id); if (f && f.p) { g.type = 'node'; els.get(g.id)?.classList.add('drag'); navigator.vibrate?.(15); } }, 350);
+    }
+  });
+  stage.addEventListener('contextmenu', e => { if (touch) e.preventDefault(); });
+  stage.addEventListener('click', e => {
+    const b = e.target.closest('.plus'); if (!b) return;
+    const { id } = b.closest('.n').dataset; commit(); if (!find(id)) return;
+    sel = id; add(b.dataset.add);
   });
   addEventListener('pointermove', e => {
     if (!ptrs.has(e.pointerId) || !gesture || !doc) return;
@@ -519,30 +628,41 @@
     gesture.on = true;
     if (gesture.type === 'pan') { stage.classList.add('pan'); cam.x = gesture.cx + dx; cam.y = gesture.cy + dy; applyCam(); return; }
     const f = find(gesture.id); if (ro() || !f || !f.p) return;
-    els.get(gesture.id)?.classList.add('drag');
+    M.each(f.n, n => els.get(n.id)?.classList.add('drag'));
     clearDrop();
-    const t = document.elementFromPoint(e.clientX, e.clientY)?.closest('.n');
-    gesture.drop = null;
-    if (!t || find(t.dataset.id, f.n)) return;
-    const r = t.getBoundingClientRect(), y = (e.clientY - r.top) / r.height;
-    const how = !find(t.dataset.id).p ? 'into' : y < 0.28 ? 'before' : y > 0.72 ? 'after' : 'into';
-    t.classList.add(how); gesture.drop = { id: t.dataset.id, how };
+    const R = stage.getBoundingClientRect(), x = e.clientX - R.left, y = e.clientY - R.top;
+    if (x < 16) cam.x += 12; else if (x > R.width - 16) cam.x -= 12;
+    if (y < 16) cam.y += 12; else if (y > R.height - 16) cam.y -= 12;
+    applyCam();
+    gesture.drop = dropAt(f, (x - cam.x) / cam.k, (y - cam.y) / cam.k);
+    if (gesture.drop) els.get(gesture.drop.id).classList.add(gesture.drop.how);
+    const g = $('ghost'); g.hidden = false; g.style.transform = `translate(${x + 14}px,${y + 14}px)`;
+    g.textContent = (f.n.t || '（文字なし）').slice(0, 24) + (gesture.drop ? { before: ' → 上に入れる', after: ' → 下に入れる', into: ' → 中に入れる' }[gesture.drop.how] : '');
   });
+  /** 落とす場所。項目の上でなくても、近くの項目の上・下・中を選ぶ */
+  function dropAt(f, x, y) {
+    let best = null;
+    for (const id in pos) {
+      if (find(id, f.n)) continue;
+      const q = pos[id], t = find(id);
+      const dx = Math.max(q.x - x, x - (q.x + q.w), 0), dy = Math.max(q.y - y, y - (q.y + q.h), 0), far = dx + dy * 1.5;
+      if (far > 90 || (best && far >= best.far)) continue;
+      const v = (y - q.y) / q.h;
+      const how = !t.p || (dx && x > q.x && v > 0 && v < 1) ? 'into' : v < 0.35 ? 'before' : v > 0.65 ? 'after' : 'into';
+      best = { id, how, far };
+    }
+    return best;
+  }
   const clearDrop = () => els.forEach(x => x.classList.remove('into', 'before', 'after'));
   function endPtr(e) {
     if (!ptrs.delete(e.pointerId)) return;
-    const g = gesture; gesture = null; stage.classList.remove('pan');
+    const g = gesture; gesture = null; clearTimeout(hold); stage.classList.remove('pan');
     if (!doc || !g || g.type !== 'node' || !g.on) return;
-    clearDrop(); els.get(g.id)?.classList.remove('drag');
-    if (!g.drop || e.type === 'pointercancel') return;
-    mark();
-    const f = find(g.id); f.p.c.splice(f.i, 1);
-    const t = find(g.drop.id);
-    if (g.drop.how === 'into') { delete t.n.fold; t.n.c.push(f.n); } else t.p.c.splice(t.i + (g.drop.how === 'after' ? 1 : 0), 0, f.n);
-    changed(); draw(); focusEd();
+    clearDrop(); els.forEach(x => x.classList.remove('drag')); $('ghost').hidden = true;
+    if (g.drop && e.type !== 'pointercancel') place(g.id, g.drop); else draw();
   }
   addEventListener('pointerup', endPtr); addEventListener('pointercancel', endPtr);
-  stage.addEventListener('dblclick', e => { if (e.target.closest('.n') && !e.target.closest('.fold,a')) startEdit(); });
+  stage.addEventListener('dblclick', e => { if (e.target.closest('.n') && !e.target.closest('.fold,.plus,a')) startEdit(); });
 
   // ---------- 手元メモ・リンク ----------
   function openSide() { $('side').hidden = false; side(); if (view === 'map') reveal(); $('s-note').focus(); }
@@ -605,7 +725,7 @@
     const r = await api('/' + doc.id, { method: 'PUT', body: { rev: doc.rev, shared: v } });
     doc.rev = r.rev; doc.shared = v; toast(v ? '公開しました' : '公開をやめました');
   }
-  const keys = () => dialog('キー操作', '<dl class="keys">' + [['Tab', '子を足す'], ['Enter', '下に足す（入力中は決定）'], ['そのまま入力', '文字を書き換える'], ['F2・空白・ダブルクリック', '続きから直す'], ['⇧Enter', '入力中に改行'], ['Delete', '消す'], ['矢印', '選ぶ項目を移る'], ['⌥↑・⌥↓', '順番を入れ替える'], ['⌘Enter', 'チェックを付ける'], ['⌘Z・⇧⌘Z', '戻す・やり直す'], ['⌘C・⌘V', '文章としてコピー・枝として貼り付け'], ['ドラッグ', '別の枝へ移す'], ['2本指・⌘＋スクロール', '動かす・拡大縮小']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('') + '</dl>');
+  const keys = () => dialog('キー操作', '<dl class="keys">' + [['Tab', '子を足す'], ['Enter', '下に足す（入力中は決定）'], ['そのまま入力', '文字を書き換える'], ['F2・空白・ダブルクリック', '続きから直す'], ['⇧Enter', '入力中に改行'], ['Delete', '消す'], ['矢印', '選ぶ項目を移る'], ['⌥↑・⌥↓', '順番を入れ替える'], ['⌘Enter', 'チェックを付ける'], ['⌘Z・⇧⌘Z', '戻す・やり直す'], ['⌘C・⌘V', '文章としてコピー・枝として貼り付け'], ['項目の＋', '右は中に、下は次に足す'], ['ドラッグ', '順番を変える・別の枝へ移す（スマホは長押ししてから）'], ['2本指・⌘＋スクロール', '動かす・拡大縮小']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('') + '</dl>');
 
   // ---------- 入口 ----------
   async function route() {
