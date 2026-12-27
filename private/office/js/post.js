@@ -10,14 +10,14 @@
   /* ---- スクリーンとポスト ---- */
   function build() {
     root = new THREE.Group(); const b = new Bag(), c = document.createElement('canvas'); c.width = W; c.height = H; ctx = c.getContext('2d'); tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-    for (const s of [-1, 1]) b.add(G.cyl, C.navy, [AT[0] + s * 1.35, .5, AT[1]], [0, 0, 0], [.07, 1, .07]).add(G.box, C.navy, [AT[0] + s * 1.35, .05, AT[1]], [0, 0, 0], [.2, .1, .9]);
-    b.add(G.box, C.navy, [AT[0], 1.9, AT[1] - .06], [-.12, 0, 0], [3.5, 2.26, .1]).add(STAR, C.yellow, [AT[0], 3.16, AT[1] - .2], [0, 0, 0], .24);
-    b.add(G.cyl, C.navy, [POST[0], .3, POST[1]], [0, 0, 0], [.13, .6, .13]).add(G.cyl, C.navy, [POST[0], .04, POST[1]], [0, 0, 0], [.4, .08, .4]).add(G.box, 0xe5533d, [POST[0], 1, POST[1]], [0, 0, 0], [.86, .9, .66]).add(G.ball, 0xe5533d, [POST[0], 1.45, POST[1]], [0, 0, 0], [.43, .26, .33])
+    const scr = Q.has('screen'), box_ = Q.has('letter'); if (scr) for (const s of [-1, 1]) b.add(G.cyl, C.navy, [AT[0] + s * 1.35, .5, AT[1]], [0, 0, 0], [.07, 1, .07]).add(G.box, C.navy, [AT[0] + s * 1.35, .05, AT[1]], [0, 0, 0], [.2, .1, .9]);
+    if (scr) b.add(G.box, C.navy, [AT[0], 1.9, AT[1] - .06], [-.12, 0, 0], [3.5, 2.26, .1]).add(STAR, C.yellow, [AT[0], 3.16, AT[1] - .2], [0, 0, 0], .24);
+    if (box_) b.add(G.cyl, C.navy, [POST[0], .3, POST[1]], [0, 0, 0], [.13, .6, .13]).add(G.cyl, C.navy, [POST[0], .04, POST[1]], [0, 0, 0], [.4, .08, .4]).add(G.box, 0xe5533d, [POST[0], 1, POST[1]], [0, 0, 0], [.86, .9, .66]).add(G.ball, 0xe5533d, [POST[0], 1.45, POST[1]], [0, 0, 0], [.43, .26, .33])
       .add(G.box, C.dark, [POST[0], 1.22, POST[1] + .335], [0, 0, 0], [.56, .1, .02]).add(G.box, C.cream, [POST[0], .9, POST[1] + .335], [0, 0, 0], [.5, .34, .02]).add(STAR, C.yellow, [POST[0], .9, POST[1] + .35], [0, 0, 0], .13);
-    root.add(b.mesh(mat)); screen = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 2.0625), new THREE.MeshBasicMaterial({ map: tex })); screen.position.set(AT[0], 1.9, AT[1] + .005); screen.rotation.x = -.12; root.add(screen);
-    lamp = new THREE.Mesh(G.ball, new THREE.MeshStandardMaterial({ color: 0xffe07a, emissive: 0xffc23a, emissiveIntensity: .2, roughness: .4 })); lamp.position.set(POST[0], 1.8, POST[1]); lamp.scale.setScalar(.13); root.add(lamp);
-    scene.add(root); X.sign('📮 おてがみポスト', POST[0], 2.55, POST[1]); Nav.block(...AT, 3.5, .9); Nav.block(...POST, .9, .8); Nav.bake();
-    for (const [t, k] of [['作品スクリーン', 'screen'], ['おてがみポスト', 'post']]) { const btn = document.createElement('button'); btn.textContent = t; btn.onclick = e => { e.stopPropagation(); $('#list-x').click(); walk(k); }; $('#rooms').append(btn); }
+    root.add(b.mesh(mat)); screen = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 2.0625), new THREE.MeshBasicMaterial({ map: tex })); screen.position.set(AT[0], 1.9, AT[1] + .005); screen.rotation.x = -.12; if (scr) root.add(screen);
+    lamp = new THREE.Mesh(G.ball, new THREE.MeshStandardMaterial({ color: 0xffe07a, emissive: 0xffc23a, emissiveIntensity: .2, roughness: .4 })); lamp.position.set(POST[0], 1.8, POST[1]); lamp.scale.setScalar(.13); if (box_) root.add(lamp);
+    scene.add(root); if (scr) Nav.block(...AT, 3.5, .9); if (box_) { X.sign('📮 おてがみポスト', POST[0], 2.55, POST[1]); Nav.block(...POST, .9, .8); } Nav.bake();
+    for (const [t, k] of [['作品スクリーン', 'screen'], ['おてがみポスト', 'post']]) { if (!(k === 'screen' ? scr : box_)) continue; const btn = document.createElement('button'); btn.textContent = t; btn.onclick = e => { e.stopPropagation(); $('#list-x').click(); walk(k); }; $('#rooms').append(btn); }
   }
   // 自分の作品に届いた「ナイス！」のぶんだけ、席に花が咲く（5本まで。数は出さない）
   function bloom(n) {
@@ -84,10 +84,10 @@
     if (!root) return; if (want && X.arrived()) { const k = want, [x, z] = O.pos(); want = false; if (Math.hypot(x - SPOT[k][0], z - SPOT[k][1]) < 3 && !O.picking() && !document.querySelector('dialog[open]')) k === 'post' ? window.officePlay?.write() : open(); }
     age += dt; if (age > 9) { age = 0; if (works.length > 1 && Math.hypot(O.pos()[0] - AT[0], O.pos()[1] - AT[1]) < 18) { at = (at + 1) % works.length; paint(works[at]); } }
     glow = Math.max(0, glow - dt); lamp.material.emissiveIntensity = glow ? (calm ? 2 : 1.4 + Math.sin(glow * 5)) : .2; lamp.scale.setScalar(glow ? .2 : .13);
-    if ((check += dt) > 180) { check = 0; if (!document.hidden) { read(); claps(); } }
+    if (Q.has('screen') && (check += dt) > 180) { check = 0; if (!document.hidden) { read(); claps(); } }
   });
   const box = new THREE.Box3(new THREE.Vector3(POST[0] - .55, 0, POST[1] - .5), new THREE.Vector3(POST[0] + .55, 2, POST[1] + .5)), hit = new THREE.Vector3();
-  X.taps.push(ray => { if (root) for (const [k, on] of [['post', ray.ray.intersectBox(box, hit)], ['screen', ray.intersectObject(screen).length]]) if (on) { walk(k); return true; } want = false; return false; });
-  const wait = setInterval(() => { if (!Q.me() || O.picking()) return; clearInterval(wait); read(); claps(); }, 500);
+  X.taps.push(ray => { if (root) for (const [k, on] of [['post', Q.has('letter') && ray.ray.intersectBox(box, hit)], ['screen', Q.has('screen') && ray.intersectObject(screen).length]]) if (on) { walk(k); return true; } want = false; return false; });
+  const wait = setInterval(() => { if (!Q.me() || O.picking()) return; clearInterval(wait); if (Q.has('screen')) { read(); claps(); } else if (Q.has('letter')) build(); }, 500);
   window.officePost = { read, open, claps, works: () => works, at: () => at, glow: () => glow, flowers: () => !!flowers };
 })();

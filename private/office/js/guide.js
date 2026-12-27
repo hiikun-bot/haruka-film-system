@@ -13,8 +13,8 @@
     { id: 'chat', n: 3, t: '本物のメンバーと話そう', p: '「チャット」を押してみましょう。', at: '#chat-btn', done: () => shown('#chat') },
     { n: 3, t: 'ふたりだけで話そう', p: '聞きにくいことは「個別」へ。ふたりだけの場所で、ほかの人には見えません。', at: '#ch-dm', done: () => shown('#ch-people'), back: 5 },
     { n: 3, t: '相手を選ぼう', p: 'メンバーをひとり選んでみましょう。選んだだけでは、何も送られません。', at: '#ch-people', done: () => shown('#ch-tools'), back: 5 },
-    { n: 4, t: '席に置き手紙', p: '相手がいないときも大丈夫。「席に置き手紙」を押してみましょう。', at: '#ct-letter', done: () => $('#dl-write').open, back: 5 },
-    { n: 4, t: 'おみやげも置けます', p: 'コーヒーやお花に、ひとことをそえて置けます。いまは「やめる」で閉じましょう。', at: '#dl-write [data-close]', done: () => !$('#dl-write').open },
+    { n: 4, on: 'letter', t: '席に置き手紙', p: '相手がいないときも大丈夫。「席に置き手紙」を押してみましょう。', at: '#ct-letter', done: () => $('#dl-write').open, back: 5 },
+    { n: 4, on: 'letter', t: 'おみやげも置けます', p: 'コーヒーやお花に、ひとことをそえて置けます。いまは「やめる」で閉じましょう。', at: '#dl-write [data-close]', done: () => !$('#dl-write').open },
     { n: 4, t: 'お知らせを受け取ろう', p: '押しておくと、メッセージが来たときに、この端末へ知らせます。あとからでも選べます。', at: '#ch-push', next: '次へ', back: 5 },
     { n: 5, t: 'チャットを閉じよう', p: '「閉じる」を押してください。', at: '#ch-x', done: () => !shown('#chat') },
     { id: 'call', n: 5, t: '会議に呼ぼう', p: '「会議に呼ぶ」を押してみましょう。', at: '#call', done: () => $('#dl-call').open },
@@ -39,7 +39,7 @@
     i = n; lost = 0; const s = STEPS[i]; s.start?.(); $('#gd-t').textContent = s.t; $('#gd-p').textContent = s.p; $('#gd-n').textContent = s.n ? `${s.n} / ${TOTAL}` : '';
     $('#gd-next').hidden = !s.next; $('#gd-next').textContent = s.next ?? ''; $('#gd-skip').hidden = !!s.next; $('#gd-x').hidden = i === STEPS.length - 1; if (s.at && !modal()) $(s.at)?.scrollIntoView?.({ block: 'nearest' }); place();
   }
-  const next = () => i + 1 < STEPS.length ? go(i + 1) : end();
+  const next = () => { let n = i + 1; while (STEPS[n]?.on && !Q.has(STEPS[n].on)) n++; n < STEPS.length ? go(n) : end(); }; // 閉じている機能の段は、とばす
   function end() { remember(); clearInterval(timer); timer = null; i = -1; if (box.showPopover && box.matches(':popover-open')) box.hidePopover(); box.hidden = true; }
   // 「とばす」：次のまとまりへ（置き手紙は個別チャットの中なので、チャットと一緒にとばす）
   const tidy = () => { if (O.talking()) $('#bye').click(); if (shown('#list')) $('#list-x').click(); Q.close(); }, at = id => STEPS.findIndex(s => s.id === id);

@@ -17,7 +17,7 @@ const knocked = new Map();   // user_id → 最後にノックした時刻（続
 const told = new Map();      // zone → {url, at} HARUKA TALK にロック中だと伝えてある部屋（ADR 069）
 const queue = new Map();     // zone → 送っている途中の Promise（かける・外すの順番を守る）
 
-module.exports = function officeTalk(router, { wrap, online, isOnline, called, roomUrls }) {
+module.exports = function officeTalk(router, { wrap, gate, online, isOnline, called, roomUrls }) {
   /** 部屋のロックのいまを、つながっている通話に伝える。かけたあとは、期限が切れないよう送り直す */
   function tell(zone) {
     const run = async () => {
@@ -56,7 +56,7 @@ module.exports = function officeTalk(router, { wrap, online, isOnline, called, r
     while (talks.length && now - talks[0].at > T.SHOW_MS) talks.shift();
   }
 
-  router.post('/lock', wrap(async (req, res, me) => {
+  router.post('/lock', gate('lock'), wrap(async (req, res, me) => {
     const { zone, on } = req.body; tidy(me); const inside = locks.get(zone);
     if (!Object.hasOwn(T.ROOMS, String(zone)) || typeof on !== 'boolean') return res.status(400).json({ error: '部屋が正しくありません' });
     if (inside ? !inside.has(me) : !isOnline(me) || !T.inRoom(zone, online.get(me))) return res.status(409).json({ error: inside ? 'この部屋は、いまロック中です' : '部屋の中に入ってから、もう一度押してください' });
@@ -67,7 +67,7 @@ module.exports = function officeTalk(router, { wrap, online, isOnline, called, r
     res.json({ locks: locksFor(me), talk });
   }));
 
-  router.post('/knock', wrap(async (req, res, me) => {
+  router.post('/knock', gate('lock'), wrap(async (req, res, me) => {
     const { zone, on } = req.body; const now = Date.now(); tidy(me);
     if (!Object.hasOwn(T.ROOMS, String(zone)) || typeof on !== 'boolean') return res.status(400).json({ error: '部屋が正しくありません' });
     const inside = locks.get(zone); const k = knocks.get(me);
@@ -101,6 +101,8 @@ module.exports = function officeTalk(router, { wrap, online, isOnline, called, r
 
   return {
     tellAll,
+    /** ロックの機能を閉じたとき：いまのロックも全部はずす */
+    unlockAll() { locks.clear(); knocks.clear(); tellAll(); },
     locked: (zone) => locks.has(zone),
     /** 近くにいるか。離れていれば、まわりに見せない個別チャットとして送る */
     close: (a, b) => isOnline(a) && isOnline(b) && T.far(online.get(a), online.get(b)) <= T.REACH,
