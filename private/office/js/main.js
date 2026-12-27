@@ -316,7 +316,7 @@
 
   /* ---- キャラ決め：だれがどのキャラか ---- */
   let cast; try { cast = JSON.parse(store.get('cast')); } catch { /* 壊れていたら案に戻す */ }
-  if (!Array.isArray(cast)) cast = MEMBERS.map(m => ({ ...m, ok: true }));
+  if (!Array.isArray(cast)) cast = MEMBERS.map(m => ({ ...m, ok: true && !!m.pick }));
   function who(id) { return cast.find(m => m.pick === id)?.name ?? ''; }
   function san(n) { return /ちゃん$|さん$|本人$/.test(n) ? n : n + 'さん'; }
   const castBox = $('#cast'), castRows = $('#cast-rows');

@@ -57,7 +57,7 @@ const CHARS = [
     say: 'くり返しの作業を見つけたら教えて。ひとっ飛びで片づけるよ！', c: 0xb98a5e, f: 0xfcebd6, coat: C.navy, neck: ['none'], ears: 'round', hat: ['goggles', C.teal], membrane: 0xf4dcbc, tail: 'ring', hold: 'gear' },
   { id: '25', animal: 'クジラ', name: 'カイ', role: 'データ分析', cm: 120, trait: 'おおらか', skill: '傾向分析', item: 'グラフ', phrase: '深く潜ろう', zone: 'lab', home: [20.5, 7.6],
     say: '数字の海は深いけれど、底にはちゃんと理由があるんだよ。', c: 0x4662ad, f: 0xfcefe0, coat: C.navy, neck: ['bow', C.teal], hat: ['beret', C.navy], snout: 1, spout: 1, tail: 'fluke', wide: 1.18, hold: 'chart' },
-  { id: '26', animal: 'カワウソ', name: 'ひーくん', role: '代表候補', cm: 90, trait: '明るい', skill: '仲間集め', item: 'メガホン', phrase: '光を当てよう！', zone: 'cafe', home: [0, 5.4],
+  { id: '26', animal: 'カワウソ', name: 'リク', role: 'ムードメーカー', cm: 90, trait: '明るい', skill: '仲間集め', item: 'メガホン', phrase: '光を当てよう！', zone: 'cafe', home: [0, 5.4],
     say: 'ひとりだと小さな光でも、集まるとすごく明るいんだ！', c: 0x8f5530, f: 0xf7d8b4, coat: C.teal, neck: ['scarf', C.yellow], ears: 'round', bolt: 1, tail: 'thick', hold: 'mega' },
   { id: '27', animal: 'カバ', name: 'ポポ', role: '音声・BGM', cm: 112, trait: 'のんびり', skill: '音づくり', item: 'ヘッドホン', phrase: 'ゆったりいこう', zone: 'shoot', home: [19.6, -8.4],
     say: '大きな口は、大きな声で「いいね！」って言うためにあるんだよ。', c: 0x9c8fb0, f: 0xe3b3bd, coat: C.navy, neck: ['scarf', C.teal], hippo: 1, phones: C.dark, tail: 'thin', wide: 1.16, hold: 'note' },
