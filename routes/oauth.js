@@ -161,7 +161,7 @@ router.post('/google/disconnect', async (req, res) => {
 router.get('/chatwork/start', (req, res) => {
   if (!chatwork.isConfigured()) return res.redirect('/office/?chatwork=off');
   req.session.chatworkOAuthState = crypto.randomBytes(16).toString('hex');
-  res.redirect(chatwork.consentUrl(req.session.chatworkOAuthState));
+  res.redirect(chatwork.consentUrl(req.session.chatworkOAuthState, req.get('host')));
 });
 router.get('/chatwork/callback', async (req, res) => {
   const back = (r) => res.redirect('/office/?chatwork=' + r);
@@ -170,7 +170,7 @@ router.get('/chatwork/callback', async (req, res) => {
   if (!expected || typeof state !== 'string' || state !== expected) return back('retry');
   if (error || typeof code !== 'string' || !code) return back('denied');
   try {
-    const tokens = await chatwork.exchange(code);
+    const tokens = await chatwork.exchange(code, req.get('host'));
     // 登録してある Chatwork と違うアカウントなら、つながない（別の人の名前で送るのを防ぐ）
     const { data, error: dbError } = await supabase.from('users').select('chatwork_dm_id').eq('id', req.user.id).maybeSingle();
     if (dbError) throw dbError;
