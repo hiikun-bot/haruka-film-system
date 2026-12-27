@@ -89,7 +89,16 @@ button{cursor:pointer}
 .fold{position:absolute;right:-13px;top:50%;transform:translateY(-50%);min-width:22px;height:22px;padding:0 5px;border-radius:11px;border:1.5px solid var(--teal);background:#fff;color:var(--deep);font-size:11px;font-weight:700;line-height:1;opacity:0}
 .n:hover .fold,.n.sel .fold,.n.folded .fold{opacity:1}
 .n.folded .fold{background:var(--deep);border-color:var(--deep);color:#fff}
-#ed{position:absolute;left:0;top:0;margin:0;resize:none;overflow:hidden;background:none;outline:0;opacity:0;pointer-events:none;z-index:2;max-width:none}
+.plus{position:absolute;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:var(--deep);color:#fff;font-size:14px;font-weight:700;line-height:22px;text-align:center;opacity:0;pointer-events:none}
+.plus::after{content:'';position:absolute;inset:-4px}
+.plus:hover{background:var(--abyss)}
+.plus.in{right:-23px;top:50%;transform:translateY(-50%)}.plus.in.far{right:-39px}
+.plus.next{left:50%;bottom:-20px;transform:translateX(-50%)}
+.n:hover,.n.sel{z-index:1}.n:hover{z-index:2}
+.n:hover .plus,.n.sel .plus{opacity:1;pointer-events:auto}
+#stage:has(.drag) .plus{opacity:0!important;pointer-events:none}
+#ghost{position:absolute;left:0;top:0;z-index:7;pointer-events:none;background:var(--abyss);color:#fff;font-size:12.5px;font-weight:700;border-radius:8px;padding:5px 12px;white-space:nowrap;box-shadow:var(--shadow)}
+#ed{position:absolute;left:0;top:0;margin:0;resize:none;overflow:hidden;background:none;outline:0;opacity:0;pointer-events:none;z-index:3;max-width:none}
 #ed.on{opacity:1;pointer-events:auto}
 .n.editing .tx{color:transparent}
 .n.editing .mk{display:none}
@@ -122,6 +131,18 @@ button{cursor:pointer}
 .row .rt{flex:1;overflow-wrap:anywhere;white-space:pre-wrap}
 .row.done .rt{color:var(--slate);text-decoration:line-through}
 .row a,.row button{border:0;background:var(--mist);color:var(--deep);border-radius:6px;font-size:12px;font-weight:700;padding:3px 9px;text-decoration:none;white-space:nowrap}
+
+.row{position:relative}
+.row textarea.rt{border:0;border-bottom:2px solid var(--deep);background:none;padding:0;margin:0;resize:none;overflow:hidden;outline:0;font-weight:inherit;min-width:0}
+.row span.rt{cursor:text}
+.row [data-plus]{width:28px;height:26px;padding:0;background:var(--deep);color:#fff;font-size:15px;line-height:1;flex:none}
+.grip{flex:none;width:18px;height:24px;display:grid;place-items:center;cursor:grab;touch-action:none;opacity:.55}
+.grip::before{content:'';width:16px;height:24px;background:radial-gradient(circle,var(--slate) 1.6px,transparent 2px) 0 0/8px 8px}
+.grip:hover{opacity:1}
+.row.drag{opacity:.35}
+.row.before::before,.row.after::after{content:'';position:absolute;left:0;right:0;height:4px;border-radius:2px;background:var(--deep)}
+.row.before::before{top:-3px}.row.after::after{bottom:-3px}
+.li-in>[data-top]{margin-top:22px}
 
 /* 小さなメニュー・入力の窓・お知らせ */
 #menu{position:fixed;z-index:20;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:6px;min-width:220px;max-height:80vh;overflow:auto}
@@ -159,5 +180,6 @@ button{cursor:pointer}
   #zoom{bottom:66px;right:10px}
   input,textarea{font-size:16px!important}
   .fold{opacity:1}
+  .row{gap:8px}.grip{width:24px;height:28px}.row [data-plus]{width:34px;height:30px}
 }
 @media print{.bar,#tools,#zoom,#side{display:none!important}}
