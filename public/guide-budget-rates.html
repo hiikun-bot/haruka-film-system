@@ -278,6 +278,30 @@ body{background:linear-gradient(180deg,#F5FCFC 0%,#fff 100%);color:var(--text);l
     <p style="margin-top:6px">過去のクリエイティブが紐付いたグループは <b>削除</b> せず、使わなくなったら <b>停止</b> にしてください。</p>
   </div>
 
+  <div class="step-card" id="change-price">
+    <div class="step-card-title">🧭 こういう時は、こうします（単価の変え方）</div>
+    <div class="flow-row">
+      <div class="flow-step">
+        <div class="flow-step-icon">🗂</div>
+        <div class="flow-step-label">いま使っている<br>グループの「編集」</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step">
+        <div class="flow-step-icon">✏️</div>
+        <div class="flow-step-label">単価だけを<br>書き換えて保存</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step">
+        <div class="flow-step-icon">✅</div>
+        <div class="flow-step-label">今月の納品分から<br>新しい単価</div>
+      </div>
+    </div>
+    <p>・<b>単価だけが変わる</b>：いまのグループを <b>「編集」</b> して書き換えます。停止や作り直しは要りません。A・B・C とランクで分かれているときは、変えるグループをそれぞれ直します。</p>
+    <p style="margin-top:6px">・<b>新しいグループに作り替える</b>：前のグループと <b>同じカテゴリ・同じランク</b> を付けてください。単価はカテゴリとランクを手がかりに選ばれるため、ランクを「なし」にすると見つけられず、前の単価が出ることがあります。</p>
+    <p style="margin-top:6px">・<b>作業の種類ごとに単価を分けたい</b>（例：流用と新規）：種類の違いは自動では見分けられません。請求書を作る人に、どの作品がいくらかを伝えてください。</p>
+    <p style="margin-top:6px">・<b>前の単価が参考単価に出てしまった</b>：請求書を作る人が単価を書き換えれば、正しい金額で請求できます。手順は <a href="/guide-invoice-editor.html#price-changed" style="color:var(--em-dark);font-weight:700">参考単価と、聞いている単価が違うとき</a> を案内してください。</p>
+  </div>
+
   <div class="next-btn-wrap"><a class="next-btn" href="#step3">STEP 3 へ進む</a></div>
 </section>
 
@@ -397,13 +421,13 @@ body{background:linear-gradient(180deg,#F5FCFC 0%,#fff 100%);color:var(--text);l
   <div class="step-card" style="margin-top:14px">
     <div class="step-card-title">📊 集計・請求プレビューの単価は「締め月末時点で有効なグループ」で決まる</div>
     <p>作成本数集計（分析 → 👤クリエイター別作成本数）と請求書プレビューの単価は、クリエイティブに紐付いたグループの値をそのまま使うのではなく、<b>そのクリエイティブが所属する案件</b> の同じカテゴリ／ランクのグループのうち、<b>締め月の月末時点で有効（停止されていない）なもの</b> から解決されます。グループに紐付いていないクリエイティブでも、案件側の成果物グループから単価を拾います。</p>
-    <p style="margin-top:6px">だからこそ「旧単価は停止 → 新単価を追加」の運用が効きます。改定月の月末に有効なグループの単価で、その月の集計・請求が組み上がります。</p>
+    <p style="margin-top:6px">「旧単価は停止 → 新単価を追加」で変えるときは、新しいグループにも <b>同じカテゴリ・同じランク</b> を付けてください（<a href="#change-price" style="color:var(--em-dark);font-weight:700">単価の変え方</a>）。改定月の月末に有効なグループの単価で、その月の集計・請求が組み上がります。</p>
     <p style="margin-top:6px;font-size:12px;color:var(--text-muted)">💡 内訳に「<b>単価不明</b>」バッジが出た行は、案件側にそのロールの単価が無い状態です。バッジをクリックすると、その案件の単価設定（成果物グループ）がそのまま開きます。管理者・秘書（全員の請求一覧を見られる人）は、請求書の明細画面の「<b>💴 案件の価格</b>」ボタンからも案件の支払単価を確認できます。</p>
   </div>
 
   <div class="wanpoint">
     <div class="wanpoint-title">恒久変更と一時変更を使い分ける</div>
-    <p>来月以降もずっと変わるなら <strong>案件の成果物グループを更新（旧グループは停止）</strong>。今月だけの特例なら <strong>請求画面で上書き＋理由を記録</strong>。</p>
+    <p>来月以降もずっと変わるなら <strong>案件の成果物グループの単価を「編集」で更新</strong>。今月だけの特例なら <strong>請求画面で上書き＋理由を記録</strong>。</p>
   </div>
 
   <div class="done-banner">
