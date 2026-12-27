@@ -30,7 +30,11 @@ const online = new Map();     // user_id → {at, char, code, x, z, face, emote}
 const sent = new Map();       // user_id → 直近 1 分の送信時刻（連投の歯止め）
 let lastAllPush = 0;
 
-const isOnline = (id) => { const s = online.get(id); return !!s && Date.now() - s.at < U.ONLINE_MS; };
+// 画面を見ているか。別のタブにいる人（bg）は「席にはいるが見ていない」ので、お知らせは端末へ送る
+const isOnline = (id) => { const s = online.get(id); return !!s && !s.bg && Date.now() - s.at < U.ONLINE_MS; };
+const isHere = (id) => { const s = online.get(id); return !!s && Date.now() - s.at < (s.bg ? U.HIDE_MS : U.ONLINE_MS); };
+/** 会議に呼んでよいか。「チャットだけOK」「作業中」の人は呼ばない */
+const noCall = (id) => isHere(id) && ['chat', 'work'].includes(online.get(id).st);
 const notReady = (e) => e.code === '42P01' || e.code === 'PGRST205';
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 const wrap = (fn) => async (req, res) => {
@@ -42,7 +46,7 @@ const wrap = (fn) => async (req, res) => {
   }
 };
 const members = async () => ok(await supabase.from('users').select('id, full_name, nickname').eq('is_active', true));
-const play = require('./office-play')(router, { wrap, ok, isOnline, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone) });   // 置き手紙・なかよし度・会議（ADR 066）
+const play = require('./office-play')(router, { wrap, ok, isOnline, isHere, noCall, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone) });   // 置き手紙・なかよし度・会議（ADR 066）
 const talk = require('./office-talk')(router, { wrap, online, isOnline, called: play.called, roomUrls: play.roomUrls });   // 近くで話す・部屋のロック（ADR 067）
 
 async function unread(me) {
@@ -93,11 +97,15 @@ router.post('/enter', wrap(async (req, res, me) => {
 router.post('/sync', wrap(async (req, res, me) => {
   const after = Number(req.body.after);
   if (!Number.isSafeInteger(after) || after < 0) return res.status(400).json({ error: '形が正しくありません' });
+  if (req.body.bg === true) {   // 別のタブを見ている。席に残すだけで、中身は返さない（同じ人が別の画面で見ていれば、そちらを優先）
+    if (!isOnline(me) || Date.now() - online.get(me).at > 5000) online.set(me, { ...U.cleanState(req.body), at: Date.now(), bg: true });
+    return res.json({ online: [], messages: [], last: after, calls: [] });
+  }
   online.set(me, { ...U.cleanState(req.body), at: Date.now() });
   const rows = ok(await supabase.from('office_messages').select(COLS).or(`recipient_id.is.null,recipient_id.eq.${me},sender_id.eq.${me}`).gt('id', after).order('id').limit(100));
-  for (const id of online.keys()) if (!isOnline(id)) online.delete(id);
+  for (const id of online.keys()) if (!isHere(id)) online.delete(id);
   res.json({
-    online: [...online].filter(([id]) => id !== me).map(([id, { at, ...s }]) => ({ id, ...s })),
+    online: [...online].filter(([id]) => id !== me).map(([id, { at, bg, ...s }]) => ({ id, ...s, st: play.inCall(id) ? 'call' : bg && s.st !== 'work' ? 'away' : s.st })),
     messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me), ...talk.sync(me),
   });
 }));

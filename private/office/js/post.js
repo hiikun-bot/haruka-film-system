@@ -1,4 +1,4 @@
-/* 納品ポスト：納品された作品がスクリーンに流れ、その場で「ナイス！」できる。HFS の中（/office/）だけ。
+/* 作品スクリーンと、おてがみポスト：納品された作品がスクリーンに流れ、その場で「ナイス！」できる。ポストからは、相手を選んで置き手紙を出せる（2026-12-27 に「納品」の入口はやめた）。HFS の中（/office/）だけ。
    作品は HFS の「新着納品」（/api/haruka/showcase）から読む。遅れ・修正回数・順位は来ないし、出さない。読めないときは、スクリーンを出さずに何もしない */
 (() => {
   const Q = window.officeChat, O = window.__office; if (!Q || !O) return;
@@ -16,8 +16,8 @@
       .add(G.box, C.dark, [POST[0], 1.22, POST[1] + .335], [0, 0, 0], [.56, .1, .02]).add(G.box, C.cream, [POST[0], .9, POST[1] + .335], [0, 0, 0], [.5, .34, .02]).add(STAR, C.yellow, [POST[0], .9, POST[1] + .35], [0, 0, 0], .13);
     root.add(b.mesh(mat)); screen = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 2.0625), new THREE.MeshBasicMaterial({ map: tex })); screen.position.set(AT[0], 1.9, AT[1] + .005); screen.rotation.x = -.12; root.add(screen);
     lamp = new THREE.Mesh(G.ball, new THREE.MeshStandardMaterial({ color: 0xffe07a, emissive: 0xffc23a, emissiveIntensity: .2, roughness: .4 })); lamp.position.set(POST[0], 1.8, POST[1]); lamp.scale.setScalar(.13); root.add(lamp);
-    scene.add(root); Nav.block(...AT, 3.5, .9); Nav.block(...POST, .9, .8); Nav.bake();
-    const btn = document.createElement('button'); btn.textContent = '納品ポスト'; btn.onclick = e => { e.stopPropagation(); $('#list-x').click(); walk(); }; $('#rooms').append(btn);
+    scene.add(root); X.sign('📮 おてがみポスト', POST[0], 2.55, POST[1]); Nav.block(...AT, 3.5, .9); Nav.block(...POST, .9, .8); Nav.bake();
+    for (const [t, k] of [['作品スクリーン', 'screen'], ['おてがみポスト', 'post']]) { const btn = document.createElement('button'); btn.textContent = t; btn.onclick = e => { e.stopPropagation(); $('#list-x').click(); walk(k); }; $('#rooms').append(btn); }
   }
   // 自分の作品に届いた「ナイス！」のぶんだけ、席に花が咲く（5本まで。数は出さない）
   function bloom(n) {
@@ -36,7 +36,7 @@
     const n = ++drawn, img = w && await load(w, 800); if (n !== drawn) return; const g = ctx; g.fillStyle = '#14315a'; g.fillRect(0, 0, W, H); g.textBaseline = 'middle'; g.textAlign = 'center';
     if (img?.naturalWidth) { const put = (k, x, y, bw, bh) => { const s = k * Math[k === 1 ? 'min' : 'max'](bw / img.naturalWidth, bh / img.naturalHeight), iw = img.naturalWidth * s, ih = img.naturalHeight * s; g.drawImage(img, x + (bw - iw) / 2, y + (bh - ih) / 2, iw, ih); }; g.save(); g.beginPath(); g.rect(0, 0, W, 520); g.clip(); g.globalAlpha = .35; put(1.05, 0, 0, W, 520); g.globalAlpha = 1; put(1, 0, 0, W, 520); g.restore(); }
     else { g.fillStyle = '#ffcb1f'; g.font = `800 64px ${FONT}`; g.fillText(w ? '新しい作品' : 'ここに作品が届きます', W / 2, 250); }
-    g.fillStyle = '#fffaf0'; g.fillRect(0, 520, W, 120); g.fillStyle = '#22315a'; g.textAlign = 'left'; g.font = `800 40px ${FONT}`; const who = w ? makers(w) : ''; g.fillText(fitText(w ? w.project_name : '納品ポスト', W - 60), 30, who ? 556 : 580); if (who) { g.fillStyle = '#1f8580'; g.font = `800 32px ${FONT}`; g.fillText(fitText(who, W - 60), 30, 606); }
+    g.fillStyle = '#fffaf0'; g.fillRect(0, 520, W, 120); g.fillStyle = '#22315a'; g.textAlign = 'left'; g.font = `800 40px ${FONT}`; const who = w ? makers(w) : ''; g.fillText(fitText(w ? w.project_name : '作品スクリーン', W - 60), 30, who ? 556 : 580); if (who) { g.fillStyle = '#1f8580'; g.font = `800 32px ${FONT}`; g.fillText(fitText(who, W - 60), 30, 606); }
     tex.needsUpdate = true;
   }
   const flat = items => { const seen = new Set(); return (items || []).flatMap(i => i.type === 'bundle' ? i.creatives : [i.creative]).filter(w => w?.file_id && !seen.has(w.creative_id) && seen.add(w.creative_id)); };
@@ -47,7 +47,7 @@
       const d = await get('/api/haruka/showcase?days=7&office=1'), now = view && $('#dl-post').open ? works[view - 1]?.creative_id : null, next = flat(d.items), old = kept('seen'), fresh = Array.isArray(old) ? next.filter(w => !old.includes(w.creative_id)) : [];
       if (!root) build(); const first = !works.length, here = works[at]?.creative_id; works = next; if (now) view = Math.max(0, works.findIndex(w => w.creative_id === now)) + 1; // 見ている途中で、別の作品に変わらないようにする
       keep('seen', next.map(w => w.creative_id));
-      if (fresh.length) { at = works.indexOf(fresh[0]); age = 0; glow = 40; paint(works[at]); const who = makers(fresh[0]); O.toast(fresh.length > 1 ? `📮 新しい作品が${fresh.length}本届きました！` : `📮 ${who ? `${who}の` : ''}新しい作品が届きました！`); }
+      if (fresh.length) { at = works.indexOf(fresh[0]); age = 0; glow = 40; paint(works[at]); const who = makers(fresh[0]); O.toast(fresh.length > 1 ? `🎬 新しい作品が${fresh.length}本届きました！` : `🎬 ${who ? `${who}の` : ''}新しい作品が届きました！`); }
       else { at = Math.max(0, works.findIndex(w => w.creative_id === here)); if (first || works[at]?.creative_id !== here) paint(works[at]); }
     } catch { /* 読めないときは、いまのまま */ } finally { busy = false; }
   }
@@ -60,7 +60,7 @@
   }
 
   /* ---- 札 ---- */
-  const walk = () => { want = true; X.go(2.3, 7.7); };
+  const SPOT = { post: [3.3, 7.7], screen: [5.6, 8] }, walk = k => { want = k; X.go(...SPOT[k]); };
   function show() {
     const w = works[view - 1], img = $('#po-img'); $('#po-work').hidden = !w; $('#po-none').hidden = !!w; if (!w) return; const who = makers(w);
     img.removeAttribute('src'); load(w, 800).then(i => { if (works[view - 1] === w && i) img.src = i.src; }); img.alt = `${w.project_name}の作品`;
@@ -81,13 +81,13 @@
 
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   X.ticks.push(dt => {
-    if (!root) return; if (want && X.arrived()) { want = false; const [x, z] = O.pos(); if (Math.hypot(x - 2.3, z - 7.7) < 3 && !O.picking() && !document.querySelector('dialog[open]')) open(); }
+    if (!root) return; if (want && X.arrived()) { const k = want, [x, z] = O.pos(); want = false; if (Math.hypot(x - SPOT[k][0], z - SPOT[k][1]) < 3 && !O.picking() && !document.querySelector('dialog[open]')) k === 'post' ? window.officePlay?.write() : open(); }
     age += dt; if (age > 9) { age = 0; if (works.length > 1 && Math.hypot(O.pos()[0] - AT[0], O.pos()[1] - AT[1]) < 18) { at = (at + 1) % works.length; paint(works[at]); } }
     glow = Math.max(0, glow - dt); lamp.material.emissiveIntensity = glow ? (calm ? 2 : 1.4 + Math.sin(glow * 5)) : .2; lamp.scale.setScalar(glow ? .2 : .13);
     if ((check += dt) > 180) { check = 0; if (!document.hidden) { read(); claps(); } }
   });
   const box = new THREE.Box3(new THREE.Vector3(POST[0] - .55, 0, POST[1] - .5), new THREE.Vector3(POST[0] + .55, 2, POST[1] + .5)), hit = new THREE.Vector3();
-  X.taps.push(ray => { if (root && (ray.intersectObject(screen).length || ray.ray.intersectBox(box, hit))) { walk(); return true; } want = false; return false; });
+  X.taps.push(ray => { if (root) for (const [k, on] of [['post', ray.ray.intersectBox(box, hit)], ['screen', ray.intersectObject(screen).length]]) if (on) { walk(k); return true; } want = false; return false; });
   const wait = setInterval(() => { if (!Q.me() || O.picking()) return; clearInterval(wait); read(); claps(); }, 500);
   window.officePost = { read, open, claps, works: () => works, at: () => at, glow: () => glow, flowers: () => !!flowers };
 })();

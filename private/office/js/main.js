@@ -52,10 +52,10 @@
     if (no.length) { const old = [Nav.solids, Nav.g]; Nav.solids = [...old[0], ...no.map(r => r.box)]; Nav.bake(); barred = [Nav.solids, Nav.g]; [Nav.solids, Nav.g] = old; if (me.path.length && no.some(r => within(r.box, ...me.path[me.path.length - 1]))) me.path = []; }
     if (drew === sig(rows)) return; ropes.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); }); ropes.clear();
     for (const r of rows) { // ロープと札で、ロック中だと外から分かるようにする
-      const [a, b, c, d] = r.box, g = new Bag(), w = c - a, h = d - b; for (const y of [.55, .95]) g.add(G.box, C.yellow, [(a + c) / 2, y, b], [0, 0, 0], [w, .07, .07]).add(G.box, C.yellow, [(a + c) / 2, y, d], [0, 0, 0], [w, .07, .07]).add(G.box, C.yellow, [a, y, (b + d) / 2], [0, 0, 0], [.07, .07, h]).add(G.box, C.yellow, [c, y, (b + d) / 2], [0, 0, 0], [.07, .07, h]);
-      for (const [x, z] of [[a, b], [c, b], [a, d], [c, d], [(a + c) / 2, d], [(a + c) / 2, b]]) g.add(G.cyl, C.teal, [x, .55, z], [0, 0, 0], [.09, 1.1, .09]).add(G.ball, C.yellow, [x, 1.14, z], [0, 0, 0], .13); ropes.add(g.mesh(plain)); if (r.open) continue; // 中の人の手前は、札でふさがない
+      const [a, b, c, d] = r.box, g = new Bag(), w = c - a, h = d - b; for (const y of [.72]) g.add(G.box, C.yellow, [(a + c) / 2, y, b], [0, 0, 0], [w, .07, .07]).add(G.box, C.yellow, [(a + c) / 2, y, d], [0, 0, 0], [w, .07, .07]).add(G.box, C.yellow, [a, y, (b + d) / 2], [0, 0, 0], [.07, .07, h]).add(G.box, C.yellow, [c, y, (b + d) / 2], [0, 0, 0], [.07, .07, h]);
+      for (const [x, z] of [[a, b], [c, b], [a, d], [c, d], ...(r.open ? [[(a + c) / 2, d]] : []), [(a + c) / 2, b]]) g.add(G.cyl, C.teal, [x, .55, z], [0, 0, 0], [.09, 1.1, .09]).add(G.ball, C.yellow, [x, 1.14, z], [0, 0, 0], .13); if (!r.open) { const X = (a + c) / 2; g.add(G.box, C.brown, [X, 1.05, d], [0, 0, 0], [1.3, 2.1, .12]).add(G.box, C.cream, [X, 1.45, d + .065], [0, 0, 0], [.8, .7, .03]).add(G.ball, C.yellow, [X + .48, .95, d + .12], [0, 0, 0], .08).add(G.box, C.navy, [X, 2.17, d], [0, 0, 0], [1.62, .16, .2]); for (const q of [-1, 1]) g.add(G.box, C.navy, [X + q * .73, 1.08, d], [0, 0, 0], [.16, 2.16, .2]); } ropes.add(g.mesh(plain)); if (r.open) continue; // 中の人の手前は、札でふさがない
       const k = document.createElement('canvas'); k.width = 384; k.height = 96; const q = k.getContext('2d'); q.fillStyle = '#22315a'; q.beginPath(); q.roundRect(4, 4, 376, 88, 44); q.fill(); q.fillStyle = '#fffaf0'; q.font = '800 38px "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🔐 ノックして入る', 192, 52);
-      const m = new THREE.CanvasTexture(k); m.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: m, transparent: true, depthWrite: false, toneMapped: false })); s.scale.set(2.6, .65, 1); s.position.set((a + c) / 2, 1.95, d); ropes.add(s);
+      const m = new THREE.CanvasTexture(k); m.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: m, transparent: true, depthWrite: false, toneMapped: false })); s.scale.set(2.6, .65, 1); s.position.set((a + c) / 2, 2.7, d); ropes.add(s);
     }
   }
   const door = (r, id) => window.officeTalk ? officeTalk.door(r.id, id) : toast(`${r.name}はロック中です`);
@@ -67,7 +67,19 @@
   const emote = (f, k, sec = 2.4) => { f.emote = k; f.emoteT = sec; };
 
   /* ---- いま入っているメンバー（HFS の中だけ）：本人のキャラで歩く。同じキャラの置き人形はその間だけ隠す ---- */
-  const guests = [], everyone = () => folk.filter(f => !f.away).concat(guests);
+  const guests = [], everyone = () => folk.filter(f => !gone(f)).concat(guests);
+  /* HFS の中では、いつもいる仲間（人が動かしていないキャラ）は 3 体だけ。にぎやかしと、季節や時間のつぶやき役。本人やメンバーが使っているキャラは選ばない */
+  const HFS = !!window.HFS_OFFICE, RESIDENTS = ['23', '10', '04', '22', '17', '19', '13', '20'], gone = f => f.away || f.off;
+  function residents() { if (!HFS) return; const keep = RESIDENTS.filter(id => id !== me.d.id && !guests.some(g => g.look === id)).slice(0, 3); folk.forEach(f => { f.off = f !== me && !keep.includes(f.d.id); }); }
+  const pickOf = a => a[Math.floor(Math.random() * a.length)];
+  function mutter() { // 日本時間の日付と時刻で変わる、ひとりごと
+    const [mo, day, h] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23' }).formatToParts(new Date()).filter(p => p.type !== 'literal').map(p => +p.value), y = +new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric' }), end = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    if (h >= 23 || h < 4) return pickOf(['遅くまでありがとう。今日はここまでにしない？', '続きは明日でも大丈夫だよ', 'あたたかくして、ゆっくり休んでね']);
+    const a = ['ひとりで悩むより、だれかに聞いてみようかな', '5分だけ相談、って言いやすいよね', 'ちょっと肩を回そうっと', '置き手紙、書いてみようかな', '小さなことほど、早めに聞くのが好き'];
+    if (h < 10) a.push('おはよう！今日もゆっくりいこう', '朝の一杯がおいしいね'); else if (h === 12) a.push('お昼、なに食べよう？', 'お昼休みにしよう'); else if (h >= 21) a.push('今日もおつかれさま', '早めに休むのも仕事のうちだよ'); else if (h >= 18) a.push('今日はなにが進んだ？', 'ひと息いれようか');
+    if (day >= end - 4 || day <= 2) a.push('月末月初だね。請求書の準備、始めようかな', '請求書、出し忘れてないかな？', '請求書でわからないことは、早めに聞こうっと');
+    return pickOf(a);
+  }
   /* なかよし度のごほうび：レベル2＝ふたりで飛びはねてあいさつ／3＝おそろいの星かざり／5＝記念写真を飾る（どれも自分の画面だけ） */
   const pinMat = new THREE.MeshStandardMaterial({ color: 0xff7f96, roughness: .7 });
   function charm(f, on) { if (!!f.pin === on) return; if (on) { f.pin = new THREE.Mesh(STAR, pinMat); f.pin.position.set(-.34, .4, .4); f.pin.rotation.set(-.4, -.5, .2); f.pin.scale.setScalar(.13); f.head.add(f.pin); } else { f.head.remove(f.pin); f.pin = null; } }
@@ -90,6 +102,7 @@
   const boxes = Array.from({ length: 3 }, (_, i) => { const b = new Bag(), c = [0xf7938f, C.yellow, 0x55b98a][i]; b.add(G.box, c, [0, .2, 0], [0, 0, 0], [.4, .4, .4]).add(G.box, C.cream, [0, .2, 0], [0, 0, 0], [.42, .42, .09]).add(G.box, C.cream, [0, .2, 0], [0, 0, 0], [.09, .42, .42]); for (const s of [-1, 1]) b.add(G.ball, C.cream, [s * .09, .46, 0], [0, 0, s * .5], [.1, .06, .06]); const m = b.mesh(plain); m.visible = false; scene.add(m); return m; });
   const gifts = n => boxes.forEach((m, i) => { m.visible = i < n; m.position.set(me.d.home[0] + .95, i === 2 ? .4 : 0, me.d.home[1] + .75 + (i === 1 ? .5 : i === 2 ? .2 : 0)); });
 
+  const ST = { open: '　📞 会議もOK', chat: '　💬 チャットだけOK', work: '　🎧 作業中', away: '　☕ 席をはずし中', call: '　🔴 通話中' }; let working = false;
   function setGuests(rows) {
     for (const f of [...guests]) if (!rows.some(r => r.id === f.guest && r.char + r.code === f.look)) { scene.remove(f.root); f.root.traverse(o => o.geometry?.dispose()); f.el.remove(); guests.splice(guests.indexOf(f), 1); if (goal === f) goal = null; }
     for (const r of rows) {
@@ -102,14 +115,16 @@
       }
       const e = f.path.length ? f.path[f.path.length - 1] : [P(f).x, P(f).z];
       if (Math.hypot(e[0] - r.x, e[1] - r.z) > .3 && !go(f, r.x, r.z)) f.root.position.set(r.x, 0, r.z);
-      if (!f.path.length) f.face = r.face; if (r.emote && r.emote !== f.sent) emote(f, r.emote); f.sent = r.emote; f.lv = r.lv ?? 1; charm(f, f.lv >= 3);
+      f.st = r.st ?? ''; const nm = r.name + (ST[f.st] ?? ''); if (f.el.lastChild.textContent !== nm) f.el.lastChild.textContent = nm; f.el.classList.toggle('quiet', ['work', 'away', 'call'].includes(f.st)); f.el.classList.toggle('chat', f.st === 'chat'); if (!f.path.length) f.face = r.face; if (r.emote && r.emote !== f.sent) emote(f, r.emote); f.sent = r.emote; f.lv = r.lv ?? 1; charm(f, f.lv >= 3);
     }
-    folk.forEach(f => { f.away = f !== me && guests.some(g => g.look === f.d.id); charm(f, f === me && guests.some(g => g.lv >= 3)); });
+    residents(); folk.forEach(f => { f.away = f !== me && guests.some(g => g.look === f.d.id); charm(f, f === me && guests.some(g => g.lv >= 3)); });
+    const nb = $('#here-n'); nb.hidden = !rows.length; nb.textContent = `${rows.length}人`; if (!$('#list').hidden) drawMates();
   }
 
   let meeting = false, talk = null, goal = null, user = null;
   /* 庭の「みんなの木」（js/tree.js）に貸す口。場面のあいだ、出演する子は木の側が動かし、終わったら元の場所へもどす */
-  let acting = null; const stageOf = { scene, mat: plain, onFrame: null, onTap: null, lens: null, ticks: [], taps: [], now: 0,
+  const sign = (text, x, y, z) => { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const q = c.getContext('2d'); q.fillStyle = '#ffcb1f'; q.beginPath(); q.roundRect(8, 8, 496, 112, 56); q.fill(); q.lineWidth = 7; q.strokeStyle = '#fffaf0'; q.stroke(); q.fillStyle = '#22315a'; q.font = '800 54px "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(text, 256, 68); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false })); s.scale.set(2.8, .7, 1); s.position.set(x, y, z); scene.add(s); return s; };
+  let acting = null; const stageOf = { sign, scene, mat: plain, onFrame: null, onTap: null, lens: null, ticks: [], taps: [], now: 0,
     project: v => { v.project(cam); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, behind: v.z > 1 }; },
     begin(ids, n) { closeTalk(); hideList(); hideCast(); hideCall(); keys.clear(); goal = null; mark.visible = false; acting = [me, ...ids.map(id => folk.find(f => f.d.id === id)).filter(f => f && f !== me && !f.away)].slice(0, n); for (const f of acting) { f.cast = { x: P(f).x, z: P(f).z, ry: f.root.rotation.y, face: f.face }; f.path = []; f.emote = null; } return acting; },
     end() { for (const f of acting ?? []) { const c = f.cast; f.cast = null; f.root.position.set(c.x, 0, c.z); f.root.rotation.y = c.ry; f.face = c.face; f.bubT = 0; if (f !== me) { f.mode = meeting ? 'meet' : 'back'; f.wait = 1 + Math.random() * 4; } } acting = null; },
@@ -127,14 +142,38 @@
     toast('みんなが集まってきます'); view.dist = Math.max(view.dist, 21);
   }
 
+  /* 思いやりのある住人：長くいる人・夜おそくまでいる人のところへ、ひとりが歩いてきて、ねぎらう。
+     しつこくしない：同じ話は1日1回（休憩のすすめだけは2回まで）、次に来るまで1時間はあける。会話中・会議中・作品を見ている間は来ない */
+  const came = Date.now(); let carer = null, careT = 0;
+  function careFor() {
+    const now = new Date(), h = +now.toLocaleTimeString('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit' }).slice(0, 2), day = new Date(now - 5 * 36e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Tokyo' }); // 朝5時までは、前の日の続きとして数える
+    let m; try { m = JSON.parse(store.get('care')); } catch { /* 読めなければ、はじめから */ } if (m?.day !== day) m = { day, at: 0, n: {} };
+    if (now - m.at < 36e5) return null; const stay = (now - came) / 6e4, call = user?.call ? (/(さん|ちゃん|くん)$/.test(user.call) ? user.call : user.call + 'さん') + '、' : '', done = k => m.n[k] ?? 0;
+    const k = (h >= 22 || h < 5) && stay > 5 && !done('late') ? 'late' : stay > 75 * (done('rest') + 1) && done('rest') < 2 ? 'rest' : stay > 2 && h >= 5 && h < 22 && !done('thanks') ? 'thanks' : null; if (!k) return null;
+    const words = pickOf({ late: ['遅くまで、いつも本当にありがとう。むりしないでね', 'こんな時間までありがとう。あなたのおかげで助かっているよ'], rest: ['長い時間おつかれさま。そろそろ、ひと休みしない？', 'たくさんがんばったね。お茶でも飲んで、少し休もう'], thanks: ['来てくれてありがとう。今日も会えてうれしいな', 'いつもありがとう。困ったら、いつでも声をかけてね'] }[k]);
+    return { text: call + words, done: () => { m.at = +now; m.n[k] = done(k) + 1; store.set('care', JSON.stringify(m)); } };
+  }
+  // 画面で見て、自分の横に立つ（うしろに隠れない）
+  const near = () => { const x = Math.cos(view.yaw), z = -Math.sin(view.yaw), s = [1.8, -1.8, 2.4, -2.4].find(k => !Nav.hit(P(me).x + x * k, P(me).z + z * k, .4)) ?? 1.8; return [P(me).x + x * s, P(me).z + z * s]; };
+  function care(dt) {
+    if (!HFS || (careT += dt) < 1) return; careT = 0; const busy = talk || meeting || acting || buddy || goal || !box.hidden || document.querySelector('dialog[open]') || !$('#guide').hidden || !$('#ring').hidden || !$('#chat').hidden;
+    if (carer) { // 歩いている途中
+      const { f, c, until } = carer; if (f === me || gone(f) || Date.now() > until || busy) { if (f !== me) f.mode = 'back'; carer = null; return; }
+      if (!f.path.length && dist(f, me) < 3.4) { f.path = []; turn(f, P(me).x, P(me).z); emote(f, 'bow', 1.8); say(f, c.text, 10); f.bub.className = 'pop'; c.done(); f.mode = 'back'; f.wait = 11; carer = null; } else if (!f.path.length) go(f, ...near()) || (f.mode = 'back', carer = null); return;
+    }
+    if (busy || me.path.length) return; const c = careFor(), f = c && folk.filter(x => x !== me && !gone(x)).sort((a, b) => dist(a, me) - dist(b, me))[0]; if (!f) return;
+    f.mode = 'care'; f.emote = null; carer = { f, c, until: Date.now() + 40000 }; if (!go(f, ...near())) { f.mode = 'back'; carer = null; }
+  }
+
   function think(f, dt) { // 自分で動く子の一日
-    if (f === me || f.away || talk === f || f.mode === 'meet') return;
+    if (f === me || gone(f) || talk === f || f.mode === 'meet' || f.mode === 'care') return;
+    if (HFS && (f.mut = (f.mut ?? 15 + Math.random() * 120) - dt) < 0) { f.mut = 200 + Math.random() * 200; if (dist(f, me) < 14 && !working && !guests.some(g => g.bubT > 0)) say(f, mutter(), 6); }
     if (f.path.length) return; f.wait -= dt; if (f.wait > 0) return;
     if (f.mode === 'home') { // ひとやすみ：近くを散歩するか、カフェへ
       const cafe = Math.random() < .35, [cx, cz] = cafe ? [0, 3] : f.d.home, R = cafe ? 5 : 4;
       for (let k = 0; k < 12; k++) { const x = cx + (Math.random() - .5) * 2 * R, z = cz + (Math.random() - .5) * 2 * R; if (!Nav.hit(x, z, .5) && go(f, x, z)) break; }
       f.mode = 'break'; f.wait = 4 + Math.random() * 6;
-    } else { const m = folk.find(o => o !== f && o !== me && !o.away && dist(o, f) < 2.6 && !o.path.length); if (m && Math.random() < .6 && f.mode === 'break') { turn(f, P(m).x, P(m).z); say(f, f.d.phrase); emote(f, Math.random() < .5 ? 'wave' : 'think'); f.mode = 'back'; f.wait = 3; } else { f.mode = 'home'; go(f, ...f.d.home); f.wait = 14 + Math.random() * 24; } }
+    } else { const m = folk.find(o => o !== f && o !== me && !gone(o) && dist(o, f) < 2.6 && !o.path.length); if (m && Math.random() < .6 && f.mode === 'break') { turn(f, P(m).x, P(m).z); say(f, f.d.phrase); emote(f, Math.random() < .5 ? 'wave' : 'think'); f.mode = 'back'; f.wait = 3; } else { f.mode = 'home'; go(f, ...f.d.home); f.wait = 14 + Math.random() * 24; } }
   }
 
   /* ---- カメラ ---- */
@@ -168,7 +207,10 @@
   const SKY = { day: ['昼', 0xbfe6ee, 0xffffff, 1.5, 0xfff2dc, 2.5, 0], eve: ['夕方', 0xf7bd92, 0xffdcc4, 1.15, 0xffa860, 2.3, 14], night: ['夜', 0x1b2750, 0x8fa2e0, .75, 0x9db2ff, .75, 42] };
   const jst = () => new Date().toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hour12: false });
   let sky = null; const auto = () => { const h = +jst().slice(0, 2); return h >= 6 && h < 16 ? 'day' : h >= 16 && h < 18 ? 'eve' : 'night'; };
-  function paint() { const s = SKY[sky ?? auto()]; scene.background.set(s[1]); scene.fog.color.set(s[1]); hemi.color.set(s[2]); hemi.intensity = s[3]; sun.color.set(s[4]); sun.intensity = s[5]; lamps.forEach(l => l.intensity = s[6]); $('#sky').textContent = s[0]; $('#clock').textContent = jst(); }
+  // [変わり始める時刻, 変わり終わる時刻, 前, 後]。一気に変えず、1時間あまりかけて少しずつ
+  const FADE = [[5, 6.5, 'night', 'day'], [15.5, 16.75, 'day', 'eve'], [17.5, 18.75, 'eve', 'night']];
+  const mixed = h => { const f = FADE.find(([a, b]) => h >= a && h < b); if (!f) return SKY[h < 5 || h >= 18.75 ? 'night' : h < 15.5 ? 'day' : 'eve']; const k = (h - f[0]) / (f[1] - f[0]), a = SKY[f[2]], b = SKY[f[3]]; return a.map((v, i) => i === 0 ? (k < .5 ? v : b[0]) : [1, 2, 4].includes(i) ? new THREE.Color(v).lerp(new THREE.Color(b[i]), k) : v + (b[i] - v) * k); };
+  function paint() { const [hh, mm] = jst().split(':').map(Number), s = sky ? SKY[sky] : mixed(hh + mm / 60); scene.background.set(s[1]); scene.fog.color.set(s[1]); hemi.color.set(s[2]); hemi.intensity = s[3]; sun.color.set(s[4]); sun.intensity = s[5]; lamps.forEach(l => l.intensity = s[6]); $('#sky').textContent = s[0]; $('#clock').textContent = jst(); }
   paint(); setInterval(paint, 5000);
   $('#sky').onclick = () => { const o = ['day', 'eve', 'night']; sky = o[(o.indexOf(sky ?? auto()) + 1) % 3]; paint(); };
 
@@ -176,16 +218,17 @@
   const box = $('#talk'); let typing;
   function openTalk(f) {
     hideCall();
+    if (f.guest && ['work', 'away', 'call'].includes(f.st) && window.officeChat) { goal = null; me.path = []; turn(me, P(f).x, P(f).z); officeChat.open(f.guest); toast(f.st === 'work' ? `${f.d.name}さんは作業中です。急ぎでなければ、ここに書いておくと、あとで読めます` : f.st === 'call' ? `${f.d.name}さんは通話中です。ここに書いておくと、あとで読めます` : `${f.d.name}さんは席をはずしています。ここに書いておくと、あとで読めます`); return; }
     if (f.guest) { const close = f.lv >= 2; goal = null; me.path = []; turn(me, P(f).x, P(f).z); emote(me, close ? 'cheer' : 'wave', 1.8); if (close) { emote(f, 'cheer', 1.8); say(f, 'やっほー！'); } if (window.officeTalk) officeTalk.open(f.guest); else if (window.officeChat) officeChat.open(f.guest); else toast('チャットを準備しています'); return; }
     talk = f; goal = null; me.path = []; f.path = []; f.emote = null; turn(f, P(me).x, P(me).z); turn(me, P(f).x, P(f).z); emote(f, 'wave', 1.8);
     const d = f.d; $('#face').src = pic(d); $('#face').alt = `${d.animal}の${d.name}`; $('#who').textContent = d.name; $('#role').textContent = `${d.animal}・${d.role}${who(d.id) ? `　担当メンバー ${san(who(d.id))}` : ''}`;
     $('#facts').textContent = `性格 ${d.trait}　得意 ${d.skill}　持ちもの ${d.item}　身長 ${d.cm}cm`;
-    const s = `${d.phrase}${/[！？。]$/.test(d.phrase) ? '' : '。'}${d.say}`; let i = 0; clearInterval(typing); $('#words').textContent = ''; typing = setInterval(() => { $('#words').textContent = s.slice(0, ++i); if (i >= s.length) clearInterval(typing); }, 32);
+    const s = `${d.phrase}${/[！？。]$/.test(d.phrase) ? '' : '。'}${HFS ? mutter() : d.say}`; let i = 0; clearInterval(typing); $('#words').textContent = ''; typing = setInterval(() => { $('#words').textContent = s.slice(0, ++i); if (i >= s.length) clearInterval(typing); }, 32);
     box.hidden = false; document.body.classList.add('talking');
   }
   function closeTalk() { if (!talk) return; clearInterval(typing); talk.wait = 3; if (talk.mode !== 'meet') { talk.mode = 'back'; } talk = null; box.hidden = true; document.body.classList.remove('talking'); }
   $('#bye').onclick = closeTalk; $('#become').onclick = () => { const f = talk; closeTalk(); become(f); };
-  function become(f) { if (f === me) return; const old = me; me = f; f.path = []; goal = null; old.mode = meeting ? 'meet' : 'back'; old.wait = 4; if (f.mode === 'meet') f.mode = 'back'; store.set('me', f.d.id); emote(f, 'cheer', 1.6); mine(); drawCast(); toast(`${f.d.name}になりました`); }
+  function become(f) { if (f === me) return; const old = me; me = f; f.path = []; goal = null; old.mode = meeting ? 'meet' : 'back'; old.wait = 4; if (f.mode === 'meet') f.mode = 'back'; store.set('me', f.d.id); emote(f, 'cheer', 1.6); residents(); mine(); drawCast(); toast(`${f.d.name}になりました`); }
   function visit(f) { if (f === me) return; closeTalk(); if (f.guest && closed(P(f).x, P(f).z)) { door(closed(P(f).x, P(f).z), f.guest); return; } view.all = false; showAll(); goal = f; go(me, P(f).x, P(f).z); hideList(); }
   const nearest = () => everyone().filter(f => f !== me && dist(f, me) < 2.3).sort((a, b) => dist(a, me) - dist(b, me))[0];
 
@@ -193,9 +236,22 @@
   const list = $('#list'), rows = $('#rows');
   rows.innerHTML = CHARS.map(c => `<li data-k="${esc(c.name + c.animal + c.role + c.skill)}"><button data-id="${c.id}"><img src="${pic(c)}" alt="" loading="lazy"><b>${esc(c.name)}</b><span>${esc(c.role)}</span></button></li>`).join('');
   rows.onclick = e => { const b = e.target.closest('button'); if (b) visit(folk.find(f => f.d.id === b.dataset.id)); };
-  $('#find').oninput = e => { const q = e.target.value.trim(); let c = 0; for (const li of rows.children) { li.hidden = !li.dataset.k.includes(q); c += !li.hidden; } $('#none').hidden = c > 0; };
+  $('#find').oninput = e => { const q = e.target.value.trim(); let c = 0; for (const li of rows.children) { li.hidden = !li.dataset.k.includes(q); c += !li.hidden; } $('#none').hidden = HFS || c > 0; };
   const hideList = () => { list.hidden = true; $('#who-btn').setAttribute('aria-expanded', false); };
-  $('#who-btn').onclick = () => { list.hidden = !list.hidden; $('#who-btn').setAttribute('aria-expanded', !list.hidden); if (!list.hidden) { closeTalk(); hideCast(); } }; $('#list-x').onclick = hideList;
+  /* いま入っているメンバー：名前でさがせる。いない人も見つかり、そのままチャットや置き手紙へ進める */
+  const mates = $('#mates'); let matesKey = '';
+  function drawMates() {
+    mates.hidden = !HFS; if (!HFS) return; $('#mates-t').hidden = $('#rows-t').hidden = false; $('#mates-t').textContent = `いま入っているメンバー（${guests.length}人）`;
+    folk.forEach((f, i) => { if (rows.children[i]) rows.children[i].classList.toggle('off', !!f.off || f === me); });
+    const norm = s => String(s).normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/\s/g, ''), q = norm($('#find').value), Q = window.officeChat, on = guests.filter(g => norm(g.d.name).includes(q));
+    const out = q && Q ? Q.people().filter(p => p.id !== Q.me() && !guests.some(g => g.guest === p.id) && norm(p.name).includes(q)).slice(0, 6) : [];
+    const key = JSON.stringify([q, on.map(g => [g.guest, g.d.name, g.d.id, g.st]), out.map(p => p.id)]); if (key === matesKey) return; matesKey = key;
+    const row = (name, note, img, f) => { const li = document.createElement('li'), b = document.createElement('button'), i = document.createElement('img'), n = document.createElement('b'), s = document.createElement('span'); i.alt = ''; if (/^\d\d$/.test(img)) i.src = `img/${img}.png`; else i.style.visibility = 'hidden'; n.textContent = name; s.textContent = note; b.append(i, n, s); b.onclick = f; li.append(b); return li; };
+    const none = s => Object.assign(document.createElement('li'), { className: 'none', textContent: s });
+    mates.replaceChildren(...on.map(g => row(g.d.name, (ST[g.st] ?? 'オフィスにいます').trim(), g.d.id, () => visit(g))), ...out.map(p => row(p.name, 'いまはいません（チャットや手紙は送れます）', p.char, () => { hideList(); Q.open(p.id); })), ...(on.length + out.length ? [] : [none(q ? 'その名前のメンバーは見つかりませんでした' : 'いまは、ほかにだれもいません')]));
+  }
+  $('#find').addEventListener('input', drawMates);
+  $('#who-btn').onclick = () => { list.hidden = !list.hidden; if (!list.hidden) drawMates(); $('#who-btn').setAttribute('aria-expanded', !list.hidden); if (!list.hidden) { closeTalk(); hideCast(); } }; $('#list-x').onclick = hideList;
   $('#rooms').innerHTML = ZONES.map((z, i) => `<button data-i="${i}">${z.name}</button>`).join('');
   $('#rooms').onclick = e => { const b = e.target.closest('button'); if (!b) return; closeTalk(); goal = null; view.all = false; showAll(); go(me, ...ZONES[b.dataset.i].view); hideList(); };
   const mine = () => { $('#me-img').src = pic(me.d); $('#me-name').textContent = me.d.name; for (const b of rows.querySelectorAll('button')) b.disabled = b.dataset.id === me.d.id; folk.forEach(f => f.el.classList.toggle('me', f === me)); }; mine();
@@ -275,7 +331,7 @@
     } else if (f.path.length) {
       const [x, z] = f.path[0], dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz), v = (f === me ? 5 : f.mode === 'meet' ? 5.2 : f.speed) * dt; pose = 'walk'; f.emote = null;
       if (d <= v) { p.x = x; p.z = z; f.path.shift(); if (!f.path.length) { if (f.mode === 'meet' && f !== me) { turn(f, P(me).x, P(me).z); emote(f, 'cheer', 1.8); } else if (f.mode === 'home' && f !== me) f.face = 0; } } else { p.x += dx / d * v; p.z += dz / d * v; f.face = Math.atan2(dx, dz); }
-    } else if (f !== me && f.mode === 'home' && f !== talk && seat(f)) pose = 'work';
+    } else if ((f !== me && f.mode === 'home' && f !== talk && seat(f)) || (f === me && working) || f.st === 'work') pose = 'work';
     if (f.emoteT > 0 && pose !== 'walk') { pose = f.emote ?? pose; if ((f.emoteT -= dt) <= 0) f.emote = null; }
     let q = (f.face - f.root.rotation.y) % 6.28318; if (q > Math.PI) q -= 6.28318; if (q < -Math.PI) q += 6.28318; f.root.rotation.y += q * Math.min(1, dt * 11);
     animate(f, pose, f.t, dt);
@@ -346,7 +402,7 @@
   $('#p-make').onclick = openMake; $('#m-x').onclick = closeMake; $('#m-back').onclick = () => { $('#m-edit').hidden = false; $('#m-done').hidden = true; };
   $('#m-form').onsubmit = e => {
     e.preventDefault(); sel = cleanSel(sel); if (!sel.name) { toast('キャラの名前を入れてください'); $('#m-name').focus(); return; }
-    editId = Made.put(sel, editId); if (!editId) { toast('このブラウザでは保存できませんでした'); return; } store.set('me', editId); doll.emote = 'cheer'; doll.emoteT = 5;
+    editId = Made.put(sel, editId); if (!editId) { toast('このブラウザでは保存できませんでした'); return; } store.set('me', editId); doll.emote = 'cheer'; doll.emoteT = 5; if (HFS) { restart(); return; }
     $('#m-text').value = `${user ? user.call + 'です！\n' : ''}オリジナルのキャラを作りました！\n名前は「${sel.name}」です。\n\n${toCode(sel)}`; $('#m-edit').hidden = true; $('#m-done').hidden = false;
   };
   $('#m-copy').onclick = async () => { try { await navigator.clipboard.writeText($('#m-text').value); toast('コピーしました'); } catch { $('#m-text').select(); toast('文章を選びました。長押しか ⌘C でコピーしてください'); } };
@@ -364,7 +420,7 @@
     if (location.hash === '#choose') history.replaceState(null, '', location.pathname);
   }
   function choose(i) {
-    cur = (i + folk.length) % folk.length; const f = folk[cur], d = f.d, own = cast.find(m => m.ok && m.pick === d.id); spin = spinV = 0; emote(f, 'wave', 1.8);
+    cur = (i + folk.length) % folk.length; const f = folk[cur], d = f.d, own = !HFS && cast.find(m => m.ok && m.pick === d.id); spin = spinV = 0; emote(f, 'wave', 1.8);
     $('#p-name').textContent = d.name; $('#p-role').textContent = `${d.animal}・${d.role}`; $('#p-say').textContent = `「${d.phrase}」`; $('#p-facts').textContent = `性格 ${d.trait}　得意 ${d.skill}　持ちもの ${d.item}`;
     $('#p-make').textContent = d.made ? 'このキャラを直す' : '自分で作る'; $('#p-own').hidden = !own; $('#p-own').textContent = own ? `${san(own.name)}に決まっています` : ''; for (const k of [0, 1]) { const b = $('#wish-' + k); b.disabled = !!own; b.setAttribute('aria-pressed', wish[k] === d.id); } $('#p-quick').disabled = !!own;
     for (const b of $('#strip').children) { const on = b.dataset.id === d.id; b.setAttribute('aria-current', on); if (on) $('#strip').scrollTo({ left: b.offsetLeft - $('#strip').clientWidth / 2 + b.clientWidth / 2, behavior: 'smooth' }); }
@@ -403,10 +459,11 @@
 
   let last = performance.now(), T = 0;
   function frame(now) {
-    const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt;
+    if (!document.hasFocus() && now - last < 62) { requestAnimationFrame(frame); return; } // 通話など別の画面を使っているあいだは、描く回数を減らしてPCを軽くする
+    const dt = Math.min(.1, (now - last) / 1000); last = now; T += dt;
     if (picking) { pickFrame(dt); requestAnimationFrame(frame); return; }
-    for (const f of folk) { f.root.visible = !f.away || !!f.cast; if (f.cast) continue; think(f, dt); step(f, dt); } for (const f of guests) step(f, dt);
-    if (goal && closed(P(goal).x, P(goal).z)) goal = null;
+    for (const f of folk) { f.root.visible = !gone(f) || !!f.cast; if (f.cast) continue; think(f, dt); step(f, dt); } for (const f of guests) step(f, dt);
+    care(dt); if (goal && closed(P(goal).x, P(goal).z)) goal = null;
     if (goal) { if (dist(goal, me) < 1.75) openTalk(goal); else if (!me.path.length || (T % 1 < dt && goal.path.length)) { if (!go(me, P(goal).x, P(goal).z) || (!goal.path.length && dist(goal, me) < 2.9 && me.path.length < 2 && Math.hypot(me.path[0][0] - P(me).x, me.path[0][1] - P(me).z) < .3)) { dist(goal, me) < 3.2 ? openTalk(goal) : goal = null; } } }
     if (talk && dist(talk, me) > 4.5) closeTalk();
     const s = folk[9], w = folk[22]; office.drone.position.set(13 + Math.sin(T * .7) * 2.2, 3.4 + Math.sin(T * 1.9) * .3, 21.4 + Math.cos(T * .7) * 1.6); office.drone.rotation.set(Math.cos(T * .7) * .12, T * .7 + 1.57, 0); office.props.forEach((p, i) => p.rotation.y = T * 34 * (i % 2 ? 1 : -1)); if (s !== me && !s.path.length && !s.emote && s.mode === 'home' && s !== talk) turn(s, office.drone.position.x, office.drone.position.z);
@@ -415,12 +472,12 @@
     if (mark.visible) { mark.scale.setScalar(1 + Math.sin(T * 8) * .12); if (!me.path.length) mark.visible = false; }
     stageOf.onFrame?.(dt); camera(dt); const R = view.all ? 40 : 24, sc = sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
     sun.target.position.copy(view.at); sun.position.set(view.at.x - 14, 32, view.at.z + 17);
-    stageOf.now = now; for (const f of stageOf.ticks) f(dt); renderer.render(scene, cam); for (const f of folk) f.away ? f.el.style.display = 'none' : label(f, dt); for (const f of guests) label(f, dt);
+    stageOf.now = now; for (const f of stageOf.ticks) f(dt); renderer.render(scene, cam); for (const f of folk) gone(f) && !f.cast ? f.el.style.display = 'none' : label(f, dt); for (const f of guests) label(f, dt);
     const nr = !talk && !goal && !view.all && !acting && nearest(); $('#hint').hidden = !nr; if (nr) $('#hint-n').textContent = nr.d.name;
     requestAnimationFrame(frame);
   }
   $('#hint').onclick = () => { const f = nearest(); if (f) openTalk(f); };
-  turn(me, P(me).x, 99); requestAnimationFrame(frame); $('#load').remove(); setTimeout(() => { say(me, me.d.phrase, 4); emote(me, 'wave', 3); }, 700);
+  residents(); turn(me, P(me).x, 99); requestAnimationFrame(frame); $('#load').remove(); setTimeout(() => { say(me, me.d.phrase, 4); emote(me, 'wave', 3); }, 700);
   /* HFS の中で開いたとき（/office/）：ログイン中の人の名前とニックネームを、最初から入れておく */
   if (window.HFS_OFFICE) {
     document.body.classList.add('hfs');
@@ -433,7 +490,8 @@
     $('#p-quick').onclick = () => { const f = folk[cur]; closePick(); if (f === me) { store.set('me', f.d.id); emote(f, 'cheer', 1.6); } else become(f); };
   }
   const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); const skip = store.get('skip'); store.set('skip', ''); if (!skip && (window.HFS_OFFICE || !store.get('me'))) openPick(); else byHash();
-  window.__office = { stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone: id => { closeTalk(); goal = null; view.all = false; showAll(); const [x, z] = ZONES.find(z => z.id === id).view; for (let i = 0; i < 12; i++) { const a = x + (Math.random() - .5) * 5, b = z + (Math.random() - .5) * 1.4; if (!Nav.hit(a, b, .4) && !everyone().some(f => f !== me && Math.hypot(P(f).x - a, P(f).z - b) < 1.3)) { go(me, a, b); return; } } go(me, x, z); }, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+  window.__office = { care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone: id => { closeTalk(); goal = null; view.all = false; showAll(); const [x, z] = ZONES.find(z => z.id === id).view; for (let i = 0; i < 12; i++) { const a = x + (Math.random() - .5) * 5, b = z + (Math.random() - .5) * 1.4; if (!Nav.hit(a, b, .4) && !everyone().some(f => f !== me && Math.hypot(P(f).x - a, P(f).z - b) < 1.3)) { go(me, a, b); return; } } go(me, x, z); }, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+    working: () => working, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...me.d.home); } }, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
     speak: (id, s, hush) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) speak(f, s, hush); }, far: id => { const f = guests.find(g => g.guest === id); return f ? dist(f, me) : Infinity; }, nearby: r => guests.filter(g => dist(g, me) <= r).map(g => g.guest), face: id => { const f = guests.find(g => g.guest === id); if (f && !me.path.length) turn(me, P(f).x, P(f).z); }, shut: setShut, buddy: (id, step) => { buddy = guests.find(g => g.guest === id) ?? null; if (buddy && step) beside(buddy); },
     say: (id, s) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) say(f, s.length > 24 ? s.slice(0, 24) + '…' : s, 5); },
     state: () => { const m = me.d.made && Made.all().find(x => x.id === me.d.id); const e = me.path.length ? me.path[me.path.length - 1] : [P(me).x, P(me).z]; return { char: me.d.id, code: m ? toCode(m.sel) : '', x: me.cast?.x ?? e[0], z: me.cast?.z ?? e[1], face: me.face, emote: me.emoteT > 0 ? me.emote : null }; },

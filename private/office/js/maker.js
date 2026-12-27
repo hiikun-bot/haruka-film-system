@@ -32,6 +32,7 @@ function selToChar(sel, id, k = 0) {
   if (v.face === 'pig') d.pig = 1; if (v.mask) { d.mask = SHADE[v.mask]; d.inkEye = v.mask === 'cream'; } if (v.limb) { d.limb = SHADE[v.limb]; d.hands = d.limb; d.feet ??= d.limb; }
   if ([5, 13].includes(s.c) && v.mask !== 'cream') d.lightEye = 1;
   if (v.glasses) d.glasses = 1; if (v.arm || v.tail === 'fan') d.wings = v.arm ? col.c : undefined;
+  if (s.kind === 'ゴリラ') { d.gorilla = 1; d.ears = ''; d.wide = 1.2; delete d.lightEye; }
   if (v.pat) d[v.pat] = { spots: 0x6b4022, mane: 0x8c4420, wool: 0xfaf1e4, spikes: 0x6f4a34, shell: 0x2f7a45, stripes: s.c === 5 ? 0xfaf0e0 : 0x35333d }[v.pat];
   return d;
 }

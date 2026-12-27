@@ -1,4 +1,4 @@
-/* HARUKA FILM の27体（01〜26 は設定画 00_設定一覧.txt から。27 のカバは 2026-12-25 に要望で追加）。設定と、立体の組み立て。
+/* HARUKA FILM の28体（01〜26 は設定画 00_設定一覧.txt から。27 のカバは 2026-12-25、28 のゴリラは 2026-12-27 に要望で追加）。設定と、立体の組み立て。
    1体は「頭・胴・左右の腕・左右の足・しっぽ」の7つに分け、それぞれ1つの形にまとめて軽くしている。 */
 const C = {
   navy: 0x2a3a66, teal: 0x1f8580, cream: 0xf8e8d0, yellow: 0xffcb1f, pink: 0xf7938f, ink: 0x2b2230,
@@ -61,6 +61,8 @@ const CHARS = [
     say: 'ひとりだと小さな光でも、集まるとすごく明るいんだ！', c: 0x8f5530, f: 0xf7d8b4, coat: C.teal, neck: ['scarf', C.yellow], ears: 'round', bolt: 1, tail: 'thick', hold: 'mega' },
   { id: '27', animal: 'カバ', name: 'ポポ', role: '音声・BGM', cm: 112, trait: 'のんびり', skill: '音づくり', item: 'ヘッドホン', phrase: 'ゆったりいこう', zone: 'shoot', home: [19.6, -8.4],
     say: '大きな口は、大きな声で「いいね！」って言うためにあるんだよ。', c: 0x9c8fb0, f: 0xe3b3bd, coat: C.navy, neck: ['scarf', C.teal], hippo: 1, phones: C.dark, tail: 'thin', wide: 1.16, hold: 'note' },
+  { id: '28', animal: 'ゴリラ', name: 'ゴウ', role: '現場の応援団長', cm: 118, trait: '心やさしい', skill: 'はげます', item: 'ノートPC', phrase: 'どんと来い！', zone: 'desk', home: [4.6, 12.4],
+    say: '力持ちだけど、いちばん得意なのは話を聞くことなんだ。', c: 0x4a4855, f: 0x9b8f98, coat: C.teal, neck: ['bow', C.yellow], gorilla: 1, tail: 'none', wide: 1.2, hold: 'laptop' },
 ];
 
 /* ---- 形をまとめる袋 ---- */
@@ -117,6 +119,7 @@ function buildChar(d, mat) {
   const patch = (c, x, y, z, a, b, k) => { ell.push([x, y, z, a, b, k]); H.add(G.ball, c, [x, y, z], [0, 0, 0], [a, b, k]); };
   if (d.f) {
     if (d.bigface) { patch(d.f, -.17, -.02, .13, .33, .36, .43); patch(d.f, .17, -.02, .13, .33, .36, .43); }
+    else if (d.gorilla) { patch(d.f, -.18, .07, .17, .25, .23, .39); patch(d.f, .18, .07, .17, .25, .23, .39); patch(d.f, 0, -.23, .24, .4, .25, .38); } // 目のまわりがハート形、口もとは大きくまるい
     else if (d.hippo) patch(d.f, 0, -.23, .25, .5, .27, .43);
     else if (d.snout) patch(d.f, 0, -.24, .16, .47, .25, .46);
     else if (d.beak) patch(d.f, 0, -.13, .11, .46, .33, .45);
@@ -135,13 +138,14 @@ function buildChar(d, mat) {
     else H.add(G.cone, d.beak, [0, -.05, .62], [B + .12, 0, 0], [.13, .2, .085]).add(G.bowl, C.mouth, [0, -.09, .545], [.3, 0, 0], [.1, .11, .07]).add(G.bowl, d.beak, [0, -.13, .54], [.3, 0, 0], [.095, .095, .075]);
   } else {
     const mz = surf(0, -.2);
-    if (!d.trunk && !d.hippo) H.add(G.ball, d.bignose ? 0x3b3138 : 0x3a2420, [0, d.bignose ? -.04 : -.06, surf(0, -.06) + (d.snout ? -.2 : .005)], [0, 0, 0], d.bignose ? [.095, .145, .07] : [.062, .043, .04]);
+    if (d.gorilla) for (const s of S) H.add(G.ball, d.f, [s * .075, -.06, surf(s * .075, -.06) - .015], [0, s * .3, 0], [.085, .062, .05]).add(G.ball, C.ink, [s * .07, -.072, surf(s * .07, -.072) + .025], [0, s * .3, 0], [.034, .026, .018]);
+    if (!d.trunk && !d.hippo && !d.gorilla) H.add(G.ball, d.bignose ? 0x3b3138 : 0x3a2420, [0, d.bignose ? -.04 : -.06, surf(0, -.06) + (d.snout ? -.2 : .005)], [0, 0, 0], d.bignose ? [.095, .145, .07] : [.062, .043, .04]);
     if (d.hippo) { // 大きな鼻づら：上に鼻の穴、横に広い口、下から出た歯
       for (const s of S) H.add(G.ball, 0x7d5266, [s * .15, -.035, surf(s * .15, -.035) - .004], [-.7, s * .2, 0], [.05, .036, .022]).add(G.ball, C.white, [s * .13, -.285, surf(s * .13, -.285) + .012], [.3, 0, 0], [.034, .05, .026]);
       H.add(G.bowl, C.mouth, [0, -.16, mz - .022], [.3, 0, 0], [.23, .19, .05]).add(G.bowl, C.tongue, [0, -.24, mz - .02], [.38, 0, 0], [.13, .095, .052]);
     } else H.add(G.bowl, C.mouth, [0, -.17, mz - .012], [.35, 0, 0], [.125, .16, .045]).add(G.bowl, C.tongue, [0, -.235, mz - .012], [.42, 0, 0], [.08, .085, .05]);
     if (d.teeth) H.add(G.box, C.white, [0, -.2, mz + .02], [.1, 0, 0], [.1, .075, .03]);
-    if (!d.trunk && !d.snout && !d.hippo && !d.bignose && !d.octo && !d.shell && !d.horn && !d.wool && d.tail !== 'spiral')
+    if (!d.trunk && !d.snout && !d.hippo && !d.gorilla && !d.bignose && !d.octo && !d.shell && !d.horn && !d.wool && d.tail !== 'spiral')
       for (const s of S) for (const k of [0, 1]) H.add(G.box, 0x4b332a, [s * .43, -.17 - k * .075, surf(s * .43, -.17 - k * .075) + .012], [0, s * .85, s * (-.12 + k * .28)], [.13, .016, .016]);
   }
   if (d.trunk) H.add(tube([[0, -.04, .46], [0, -.12, .7], [.05, -.1, .88], [.1, .06, .98]], .095), d.c).add(G.ball, d.c, [.1, .07, .98], [0, 0, 0], [.1, .085, .095]);
@@ -155,6 +159,7 @@ function buildChar(d, mat) {
     if (d.ears === 'sheep') H.add(G.ball, d.c, [s * .66, .03, .05], [0, 0, -s * .35], [.2, .09, .08]).add(G.ball, inner, [s * .67, .02, .1], [0, 0, -s * .35], [.13, .05, .05]);
     if (d.ears === 'elephant') H.add(G.ball, d.c, [s * .72, .03, -.08], [0, s * .25, 0], [.36, .42, .08]).add(G.ball, inner, [s * .73, .01, -.01], [0, s * .25, 0], [.25, .31, .05]);
   }
+  if (d.gorilla) { for (const s of S) H.add(G.ball, d.f, [s * .6, .05, .02], [0, s * .3, 0], [.09, .12, .07]).add(G.ball, d.c, [s * .2, .23, surf(s * .2, .2) - .045], [.1, 0, -s * .1], [.21, .045, .07]); H.add(G.ball, d.c, [0, .3, -.06], [0, 0, 0], [.47, .33, .46]); } // 横の小さな耳・眉のでっぱり・高い頭
   if (d.hippo) for (const s of S) H.add(G.ball, d.c, [s * .33, .5, .02], [0, 0, -s * .5], [.1, .13, .07]).add(G.ball, inner, [s * .335, .5, .07], [0, 0, -s * .5], [.055, .08, .035]);
   /* 頭まわりの特徴 */
   if (d.mane) for (let r = 0; r < 3; r++) for (let i = 0; i < 13; i++) { const a = i / 13 * Math.PI * 2 + r * .24, R = .6 - r * .1; H.add(G.lowball, r % 2 ? 0x9c5028 : d.mane, [Math.cos(a) * R * 1.05, Math.sin(a) * R, -.02 - r * .2], [0, 0, a], [.21, .14, .19]); }

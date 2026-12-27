@@ -90,8 +90,8 @@
     for (const t of d.talks ?? []) {
       if (seen.has(t.id)) continue; seen.add(t.id); if (t.from === me) continue; last = Date.now();
       O.speak(t.from, t.body ?? '🔒 …', t.body == null);
-      if (t.to === me) { O.face(t.from); if (!peer && free()) open(t.from, false); if (peer === t.from) add({ id: t.id, from: t.from, body: t.body }); }
-      else if (t.body != null && !peer && Date.now() > quiet && free()) { // 通りかかった人にも、ふたりの会話が見える
+      if (t.to === me) { O.face(t.from); if (!peer && free() && !O.working()) open(t.from, false); if (peer === t.from) add({ id: t.id, from: t.from, body: t.body }); }
+      else if (t.body != null && !peer && !O.working() && Date.now() > quiet && free()) { // 通りかかった人にも、ふたりの会話が見える
         const pair = [t.from, t.to].sort().join(); if (heard?.pair !== pair) heard = { pair, rows: [] }; heard.rows.push({ id: t.id, from: t.from, body: t.body }); heard.at = Date.now();
         $('#tb-title').textContent = `💬 ${name(t.from)}と${name(t.to)}`; $('#tb-join').textContent = '話しかける'; $('#tb-note').textContent = '近くの話し声が聞こえています'; noteKey = ''; box.classList.add('listen'); show(true); draw();
       }

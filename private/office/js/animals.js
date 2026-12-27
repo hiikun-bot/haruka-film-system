@@ -47,7 +47,7 @@ const ANIMALS = `
 アルパカ|beige,white|ears=point pat=wool tail=ball cm=108
 鹿、しか、トナカイ|brown,white|ears=sheep deco=antler tail=ball cm=108
 猿、さる、チンパンジー|brown,peach|ears=round tail=long
-ゴリラ|black,gray|ears=round tail=none cm=118
+ゴリラ|black,gray|ears= tail=none cm=118
 ナマケモノ、なまけもの|beige,white|ears= mask=brown tail=none
 カンガルー|orange,beige|ears=long tail=thick cm=108
 スカンク|black,white|ears=round pat=stripes tail=bushy
