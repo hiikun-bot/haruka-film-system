@@ -3,8 +3,8 @@
 //   GET  /letters          … 自分に届いた、まだ開けていないもの（中身は返さない）
 //   POST /letters/:id/open … 開ける（中身が返る・自分あてだけ）
 //   GET  /bond/:peer       … ふたりのなかよし度。ふたり以外には出さない（管理者も）
-//   POST /calls            … {to: [id], zone, note} 会議に呼ぶ
-//   POST /calls/:id        … {answer: join|later|end}
+//   POST /calls            … {to: [id], zone, note} 会議に呼ぶ ／ {open: true, zone, note} この指とまれ（だれでも入れる・ADR 068）
+//   POST /calls/:id        … {answer: join|later|end|here} here は、通話中（画面が裏）でも参加中だと知らせる
 //   GET/PUT /rooms         … 部屋の通話 URL（最高管理者だけ）
 // 呼びかけは 15 分で消えるので、サーバーのメモリだけに持つ。順位や、だれかの点の一覧は作らない。
 const { randomUUID } = require('crypto');
@@ -14,10 +14,10 @@ const U = require('../utils/office');
 const P = require('../utils/office-play');
 const push = require('../utils/office-push');
 
-const calls = new Map();   // id → {id, from, zone, note, at, who: {user_id: 'wait'|'join'|'later'}}
+const calls = new Map();   // id → {id, from, zone, note, at, open, who: {user_id: 'wait'|'join'|'later'}, seen: {user_id: 時刻}}
 let rooms = null; let roomsAt = 0;
 
-module.exports = function officePlay(router, { wrap, ok, isOnline, members }) {
+module.exports = function officePlay(router, { wrap, ok, isOnline, members, barred, keepLock }) {
   /** なかよし度を足す。失敗しても、手紙やチャットそのものは止めない */
   async function bond(user, peer, kind) {
     try { ok(await supabase.rpc('office_bond_add', { p_user: user, p_peer: peer, p_kind: kind, p_day: U.jst(Date.now()).date, p_points: P.POINTS[kind] })); } catch (e) { console.error('[office] なかよし度', e.message); }
@@ -31,13 +31,21 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, members }) {
     if (!rooms || Date.now() - roomsAt > 60000) { rooms = Object.fromEntries(ok(await supabase.from('office_rooms').select('zone, url')).map((r) => [r.zone, r.url])); roomsAt = Date.now(); }
     return rooms;
   }
-  /** 自分が呼んだ・呼ばれた会議。関係のない人には出さない */
+  /** 自分が呼んだ・呼ばれた会議と、「この指とまれ」。人を選んで呼んだ会議は、関係のない人には出さない */
   async function callsFor(me) {
-    for (const c of calls.values()) if (Date.now() - c.at > P.CALL_MS) calls.delete(c.id);
-    const mine = [...calls.values()].filter((c) => c.from === me || c.who[me]);
+    const now = Date.now();
+    for (const c of calls.values()) {
+      if (c.who[me] === 'join') c.seen[me] = now;
+      if (c.open) for (const id of Object.keys(c.who)) if (now - c.seen[id] > P.LIVE_MS) delete c.who[id];
+      if (!P.isLive(c, now)) calls.delete(c.id);
+    }
+    const mine = [...calls.values()].filter((c) => c.open || c.from === me || c.who[me]);
     if (!mine.length) return [];
     const urls = await roomUrls();
-    return mine.map((c) => ({ ...c, room: P.ZONES[c.zone], url: urls[c.zone] || null }));
+    return mine.map(({ seen, ...c }) => {
+      const shut = barred(me, c.zone);   // ロックの外の人には、話の中身も通話 URL も渡さない
+      return { ...c, note: shut ? '' : c.note, room: P.ZONES[c.zone], url: (!shut && urls[c.zone]) || null, ...(shut ? { shut: true } : {}) };
+    });
   }
   const active = async (id) => U.isUuid(id) && ok(await supabase.from('users').select('id').eq('id', id).eq('is_active', true).maybeSingle());
 
@@ -75,24 +83,31 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, members }) {
   }));
 
   router.post('/calls', wrap(async (req, res, me) => {
-    const { zone } = req.body; const now = Date.now(); const note = req.body.note ? U.cleanBody(req.body.note) : '';
+    const { zone } = req.body; const open = req.body.open === true; const now = Date.now(); const note = req.body.note ? U.cleanBody(req.body.note) : '';
     const all = new Set((await members()).map((u) => u.id));
-    const to = Array.isArray(req.body.to) ? [...new Set(req.body.to)].filter((id) => id !== me && all.has(id)) : [];
-    if (!Object.hasOwn(P.ZONES, String(zone)) || !to.length || to.length > 20 || note === null || note.length > 60) return res.status(400).json({ error: '呼ぶ人と部屋を選んでください（20人まで・ひとことは60文字まで）' });
+    const to = !open && Array.isArray(req.body.to) ? [...new Set(req.body.to)].filter((id) => id !== me && all.has(id)) : [];
+    if (!Object.hasOwn(P.ZONES, String(zone)) || (!open && !to.length) || to.length > 20 || note === null || note.length > 60) return res.status(400).json({ error: '呼ぶ人と部屋を選んでください（20人まで・ひとことは60文字まで）' });
     await callsFor(me);   // 期限切れを片づける
     if ([...calls.values()].some((c) => c.zone === zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いま使われています。別の部屋を選んでください` });
+    if (barred(me, zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いまロック中です。別の部屋を選んでください` });
     if ([...calls.values()].some((c) => c.from === me)) return res.status(409).json({ error: 'ほかの会議に呼んでいる途中です。先にそちらを終わりにしてください' });
-    const c = { id: randomUUID(), from: me, zone, note, at: now, who: Object.fromEntries(to.map((id) => [id, 'wait'])) };
+    const c = { id: randomUUID(), from: me, zone, note, at: now, open, who: open ? { [me]: 'join' } : Object.fromEntries(to.map((id) => [id, 'wait'])), seen: { [me]: now } };
+    if (open) quit(me);
     calls.set(c.id, c);
     res.json({ calls: await callsFor(me) });
-    push.pushTo(to.filter((id) => !isOnline(id)), { title: `${U.withSan(U.callName(req.user))}が会議に呼んでいます`, body: `${P.ZONES[zone]}${note ? `「${note}」` : ''}`, tag: 'office-call', url: '/office/' });
+    if (!open) push.pushTo(to.filter((id) => !isOnline(id)), { title: `${U.withSan(U.callName(req.user))}が会議に呼んでいます`, body: `${P.ZONES[zone]}${note ? `「${note}」` : ''}`, tag: 'office-call', url: '/office/' });
   }));
 
   router.post('/calls/:id', wrap(async (req, res, me) => {
     await callsFor(me);
     const c = calls.get(req.params.id); const { answer } = req.body;
-    if (!c || (c.from !== me && !c.who[me])) return res.status(404).json({ error: 'この呼びかけは終わりました' });
+    if (!c || (!c.open && c.from !== me && !c.who[me])) return res.status(404).json({ error: 'この呼びかけは終わりました' });
+    if (c.open && answer === 'join' && barred(me, c.zone)) return res.status(409).json({ error: 'この部屋は、いまロック中です' });
     if (answer === 'end' && c.from === me) calls.delete(c.id);
+    else if (answer === 'here') { if (c.who[me] === 'join' || c.from === me) keepLock(me); }   // 時刻は callsFor で付いている
+    else if (c.open && answer === 'later') { delete c.who[me]; if (!Object.keys(c.who).length) calls.delete(c.id); }
+    else if (c.open && answer === 'join' && !c.who[me]) { quit(me); c.who[me] = 'join'; c.seen[me] = Date.now(); for (const id of Object.keys(c.who)) if (id !== me) await bond(me, id, 'meet'); }
+    else if (c.open && answer === 'join') c.seen[me] = Date.now();
     else if ((answer === 'join' || answer === 'later') && c.who[me]) {
       const first = answer === 'join' && c.who[me] !== 'join'; c.who[me] = answer;
       if (first) for (const id of [c.from, ...Object.keys(c.who).filter((x) => x !== me && c.who[x] === 'join')]) await bond(me, id, 'meet');
@@ -108,8 +123,12 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, members }) {
     rooms = null; res.json({ ok: true, rooms: await roomUrls() });
   }));
 
+  /** ほかの「この指とまれ」から抜ける（同時に入れるのは 1 つ） */
+  function quit(me) { for (const c of calls.values()) if (c.open && c.who[me]) { delete c.who[me]; if (!Object.keys(c.who).length) calls.delete(c.id); } }
+  /** オフィスを閉じた。通話には残っていることがあるので、5 分だけ待つ */
+  function leave(me) { for (const c of calls.values()) if (c.who[me] === 'join') c.seen[me] = Math.min(c.seen[me] || 0, Date.now() - P.LIVE_MS + 5 * 60000); }
   /** その部屋の会議に呼ばれているか（ロック中でも入ってよい人） */
-  const called = (me, zone) => [...calls.values()].some((c) => c.zone === zone && Date.now() - c.at <= P.CALL_MS && (c.from === me || !!c.who[me]));
+  const called = (me, zone) => [...calls.values()].some((c) => c.zone === zone && P.isLive(c, Date.now()) && (c.from === me || !!c.who[me]));
 
-  return { bond, levels, letters, callsFor, called };
+  return { bond, levels, letters, callsFor, called, leave };
 };

@@ -5,6 +5,15 @@ const POINTS = { hello: 1, letter: 2, thanks: 2, ask: 4, answer: 4, meet: 4 };
 const LEVELS = [0, 5, 15, 30, 50];   // レベル 1〜5 に必要な点。下がることはない
 const ZONES = { meet: '作戦会議室', cafe: 'ひらめきカフェ', edit: '編集スタジオ' };
 const CALL_MS = 15 * 60 * 1000;
+const LIVE_MS = 30 * 60 * 1000;      // 参加中の人の画面から、これだけ何も届かなければ「抜けた」とみなす
+const MAX_MS = 4 * 3600 * 1000;      // 終わりにするのを忘れても、ここで消える
+
+/** 呼びかけがまだ続いているか。だれかが参加中なら続く。だれも来ない呼びかけは 15 分で消える */
+function isLive(c, now) {
+  if (now - c.at > MAX_MS) return false;
+  const here = Object.keys(c.who).some((id) => c.who[id] === 'join' && now - (c.seen[id] || 0) <= LIVE_MS);
+  return here || (!c.open && now - c.at <= CALL_MS);
+}
 
 function levelOf(points) {
   const p = Number(points) || 0;
@@ -33,4 +42,4 @@ function isAnswer(rows, me) {
   return false;
 }
 
-module.exports = { ITEMS, POINTS, LEVELS, ZONES, CALL_MS, levelOf, pair, cleanLetter, cleanRoomUrl, isAnswer };
+module.exports = { ITEMS, POINTS, LEVELS, ZONES, CALL_MS, LIVE_MS, MAX_MS, isLive, levelOf, pair, cleanLetter, cleanRoomUrl, isAnswer };
