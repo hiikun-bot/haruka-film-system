@@ -26,6 +26,7 @@
 <link rel="stylesheet" href="/css/invoice-editor.css?v=20261227a">
 <link rel="stylesheet" href="/css/memories.css">
 <link rel="stylesheet" href="/css/sales.css">
+<link rel="stylesheet" href="/css/client-documents.css">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Noto Sans JP',sans-serif}
 :root{
@@ -5005,7 +5006,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
         <div class="sec-label" style="color:var(--em-dark)">全員の請求書（管理者）</div>
         <div style="display:flex;gap:8px;align-items:center">
-          <button class="btn-primary" onclick="openClientInvoiceModal()" style="font-size:13px;padding:7px 16px;white-space:nowrap">＋ クライアントへ請求書を発行</button>
+          <button id="inv-client-docs-btn" class="btn-primary" onclick="showPage('client-docs')" style="display:none;font-size:13px;padding:7px 16px;white-space:nowrap">🧾 クライアントへの請求</button>
+          <button id="inv-client-old-btn" class="btn-primary" onclick="openClientInvoiceModal()" style="font-size:13px;padding:7px 16px;white-space:nowrap">＋ クライアントへ請求書を発行</button>
           <select id="inv-filter-status" class="form-select" style="width:130px" onchange="loadAdminInvoices()">
             <option value="">全ステータス</option>
             <option value="submitted">提出済み</option>
@@ -10088,6 +10090,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
 
 <!-- 🤝 営業・名刺（ADR 056）: 描画は public/js/sales.js の loadSalesPage() -->
 <div id="page-sales" class="page"></div>
+<!-- 🧾 クライアントへの請求（ADR 068）: 描画は public/js/client-documents.js の loadClientDocsPage() -->
+<div id="page-client-docs" class="page"></div>
 
 <!-- 📝 契約・登録手続き（本人用・ADR 035）: 描画は public/js/contract-wizard.js の loadContractPage() -->
 <div id="page-contract" class="page">
@@ -27324,6 +27328,7 @@ function showPage(name, btn) {
   if(name==='contract-admin' && typeof loadContractAdminPage === 'function') loadContractAdminPage();
   if(name==='memories' && typeof loadMemoriesPage === 'function') loadMemoriesPage();
   if(name==='sales' && typeof loadSalesPage === 'function') loadSalesPage();
+  if(name==='client-docs' && typeof loadClientDocsPage === 'function') loadClientDocsPage();
   if(name==='material-square') loadMaterialSquarePage();
   else { try { if (typeof msStopListPolling === 'function') msStopListPolling(); } catch (_) {} }
 
@@ -39518,6 +39523,10 @@ function renderEditorDash(today) {
 async function loadInvoices() {
   await Promise.all([loadMyInvoices(), hasPermission('invoice.all_view') ? loadAdminInvoices() : Promise.resolve()]);
   document.getElementById('inv-admin-section').style.display = hasPermission('invoice.all_view') ? '' : 'none';
+  // ADR 068: 新しい「クライアントへの請求」を使える人には、旧ボタンの代わりに新しい入口を出す
+  const canClientDocs = hasPermission('client_document.manage') && isSuperAdmin(); // 本人だけ（ほかの admin にも出さない）
+  document.getElementById('inv-client-docs-btn').style.display = canClientDocs ? '' : 'none';
+  document.getElementById('inv-client-old-btn').style.display = canClientDocs ? 'none' : '';
 }
 
 // 新方式の請求書の「ご請求金額」＝報酬の税込（total_amount）＋立替経費（実費）。立替経費は専用の列を持たない
@@ -42926,6 +42935,7 @@ const ROLE_PERM_LIST = [
   { section:'チーム管理',     key:'team.delete',                 label:'チーム削除（完全）' },
   { section:'請求管理',       key:'invoice.own',                 label:'自分の請求作成・確認' },
   { section:'請求管理',       key:'invoice.all_view',            label:'全員の請求一覧閲覧' },
+  { section:'請求管理',       key:'client_document.manage',      label:'クライアントへの請求書（最高管理者だけ。ほかの人に付けても見えません）' },
   { section:'オンボーディング', key:'onboarding.page',           label:'オンボーディング管理ページ（新メンバー受け入れ）' },
   { section:'オンボーディング', key:'onboarding.view',           label:'オンボーディング参照のみ（全レコード閲覧・操作不可）' },
   { section:'マスター管理',   key:'master.page',                 label:'マスター管理ページ' },
@@ -65636,6 +65646,8 @@ function votStatusBadge(status) {
 <script src="/js/memories.js"></script>
 <!-- 🤝 営業・名刺（ADR 056） -->
 <script src="/js/sales.js"></script>
+<script src="/js/client-documents-calc.js"></script>
+<script src="/js/client-documents.js"></script>
 <!-- 🧾 源泉徴収（ADR 054 §5）: 振込管理の「🧾 源泉徴収」モーダル（集計・スプレッドシート出力） -->
 <script src="/js/withholding.js"></script>
 <!-- 🧾 請求書エディタ（ADR 046）: 計算・判定はサーバーと同じ utils/invoice-editor.js を server.js が配信 → 画面 -->

@@ -345,6 +345,8 @@ app.use('/api/haruka/admin/withholding', require('./routes/withholding'));
 app.use('/api/haruka/memories', require('./routes/memories'));
 // 🤝 営業・名刺管理 API（ADR 056）。メール送信は本人か代理のみ・AI は ENABLE_SALES_AI=true のときだけ
 app.use('/api/haruka/sales', require('./routes/sales'));
+// 🧾 クライアントへの請求書 API（ADR 068）。だれにも自動では送らない
+app.use('/api/haruka/client-documents', require('./routes/client-documents'));
 // 🏦 あおぞら銀行 API 総合振込（ADR 054）。/admin/bank/* と /admin/payouts/transfer/* だけを受け、
 // それ以外の /api/haruka/admin/* は next() で harukaRouter へ流れる。ENABLE_AOZORA_TRANSFER=true でなければ 404
 app.use('/api/haruka/admin', require('./routes/bank-transfer'));
@@ -473,6 +475,8 @@ app.use('/js/invoice-unlock.js', express.static(path.join(__dirname, 'utils/invo
 // 📨 アップロードに続けてチェック依頼まで送る: 出してよい場面の判定と文面の下書き（utils/upload-submit.js・UMD形式）。
 // 画面（public/js/cd-auto-submit.js）と jest で同じロジックを使う
 app.use('/js/upload-submit.js', express.static(path.join(__dirname, 'utils/upload-submit.js')));
+// 🧾 クライアントへの請求の計算・検査（ADR 068・UMD形式）。画面とサーバーで同じものを使う
+app.use('/js/client-documents-calc.js', express.static(path.join(__dirname, 'utils/client-documents.js')));
 // haruka.html は認証後のみ配信（ミニファイ + 事前圧縮 + ETag/304 の最適化配信）
 app.get('/haruka.html', requireAuth, (req, res) => {
   harukaHtmlDelivery.serve(req, res);
