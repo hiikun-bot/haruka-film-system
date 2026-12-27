@@ -97,6 +97,11 @@ dialog textarea,#cl-note{width:100%;border:2px solid var(--line);border-radius:1
 #cl-who{list-style:none;margin:0;padding:0;max-height:34vh;overflow-y:auto;display:grid;gap:6px}#cl-who label{display:flex;align-items:center;gap:10px;background:#fff;border-radius:14px;min-height:46px;padding:4px 12px;font-weight:700;cursor:pointer}#cl-who span{flex:1;overflow-wrap:anywhere}#cl-who small{color:var(--deep);font-size:13px}#cl-who input{width:22px;height:22px;accent-color:var(--teal)}
 .picking #mail,.picking #ring{display:none!important}@media(max-width:820px){#mail,#ring{top:118px}}
 .picking #chat{display:none!important}@media(max-width:820px){#chat{top:10px;bottom:10px;left:10px;right:10px;width:auto}#ch-push{font-size:13px}}
+#guide{position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;color:inherit;overflow:hidden;pointer-events:none;z-index:60}
+#gd-ring{position:fixed;border-radius:20px;border:4px solid var(--sun);box-shadow:0 0 0 200vmax #121c3873;animation:gd 1.2s ease-in-out infinite alternate}.in-modal #gd-ring{box-shadow:0 0 0 6px #ffcb1f55}@keyframes gd{to{border-color:#fff3b8}}
+#gd-card{position:fixed;width:min(350px,calc(100vw - 20px));background:var(--cream);border-radius:22px;padding:14px 18px 14px 96px;min-height:124px;box-shadow:0 5px 0 var(--line),0 14px 34px #22315a66;pointer-events:auto}#gd-card img{position:absolute;left:8px;top:14px;width:82px;height:92px;object-fit:contain}
+#gd-card h2{margin:0;font-size:18px;line-height:1.35;font-weight:800}#gd-n{float:right;font-size:13px;font-weight:700;color:var(--deep);line-height:24px}#gd-p{margin:4px 0 10px;font-size:15px;line-height:1.55}#gd-card .row button{font-size:14px;padding:0 13px}#gd-next{background:var(--teal)!important;color:var(--cream);box-shadow:0 3px 0 var(--deep)}
+.in-modal #gd-card .row{display:none}@media(prefers-reduced-motion:reduce){#gd-ring{animation:none}}@media(max-width:820px){#guide-btn{position:fixed;left:10px;bottom:78px;width:44px}}
 #cast-btn,#cast,#call-btn,#t-call,#room-call{display:none!important}
 h1 a{color:inherit;text-decoration:none}
 </style>
@@ -115,6 +120,7 @@ h1 a{color:inherit;text-decoration:none}
   <button id="cast-btn" aria-expanded="false">割り当て</button>
   <button id="chat-btn" hidden aria-expanded="false">チャット<em id="chat-n" hidden></em></button>
   <button id="who-btn" aria-expanded="false">仲間と部屋</button>
+  <button id="guide-btn" hidden aria-label="使い方ガイド" title="使い方ガイド">？</button>
 </header>
 <p id="keys">床をクリック・WASD：歩く　ドラッグ：見まわす　ホイール：近づく・はなれる　E：話す</p>
 <button id="hint" hidden><span id="hint-n"></span>と話す</button>
@@ -192,6 +198,7 @@ h1 a{color:inherit;text-decoration:none}
 <dialog id="dl-write"><form><h2 id="lw-title"></h2><p>何をそえますか？</p><div class="chips" id="lw-items"></div><textarea id="lw-in" rows="3" maxlength="200" required placeholder="例：きのうの編集、すごく助かりました！" aria-label="ひとこと"></textarea><p class="hint">相手がオフィスにいなくても、HFSのホームに届きます。</p><div class="row"><button id="lw-go">席に置く</button><button type="button" data-close>やめる</button></div></form></dialog>
 <dialog id="dl-open"><div id="lo-item"></div><h2 id="lo-title"></h2><p id="lo-body"></p><div class="row"><button type="button" id="lo-thanks">お礼を伝える</button><button type="button" id="lo-next">次を開ける</button><button type="button" data-close>閉じる</button></div></dialog>
 <dialog id="dl-call"><form><h2>会議に呼ぶ</h2><p>だれを呼びますか？</p><ul id="cl-who"></ul><p>どの部屋に集まりますか？</p><div class="chips" id="cl-zone"></div><input id="cl-note" maxlength="60" placeholder="ひとこと（例：5分だけ相談したいです！）" aria-label="ひとこと" autocomplete="off"><div class="row"><button id="cl-go">呼ぶ</button><button type="button" data-close>やめる</button></div></form></dialog>
+<div id="guide" popover="manual" hidden><div id="gd-ring" hidden></div><section id="gd-card" aria-live="polite" aria-label="使い方ガイド"><img src="img/26.png" alt=""><span id="gd-n"></span><h2 id="gd-t"></h2><p id="gd-p"></p><div class="row"><button type="button" id="gd-next"></button><button type="button" id="gd-skip">とばす</button><button type="button" id="gd-x">ガイドを閉じる</button></div></section></div>
 <div id="toast" role="status"></div>
 <script>window.HFS_OFFICE = 1;</script>
 <script src="vendor/three.min.js"></script>
@@ -203,5 +210,6 @@ h1 a{color:inherit;text-decoration:none}
 <script src="js/main.js"></script>
 <script src="js/chat.js"></script>
 <script src="js/play.js"></script>
+<script src="js/guide.js"></script>
 </body>
 </html>
