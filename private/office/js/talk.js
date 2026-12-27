@@ -48,9 +48,11 @@
 
   /* ---- 部屋のロック ---- */
   function drawLock() {
-    const z = room(), k = z && lockOf(z), on = !!k?.open; lockBtn.hidden = !z || (k && !on); if (!z) return;
+    const f = room(), fb = $('#finger-btn'); fb.hidden = !f || !window.officePlay?.zones()[f] || officePlay.busyZone(f) || (lockOf(f) && !lockOf(f).open);
+    const z = f, k = z && lockOf(z), on = !!k?.open; lockBtn.hidden = !z || (k && !on); if (!z) return;
     const s = on ? `🔒 ${cfg.rooms[z].name}：ロック中　はずす` : `🔓 ${cfg.rooms[z].name}をロック`; if (lockBtn.textContent !== s) lockBtn.textContent = s; lockBtn.setAttribute('aria-pressed', on);
   }
+  $('#finger-btn').onclick = () => window.officePlay?.invite(null, true, room());
   lockBtn.onclick = async () => {
     const zone = room(); if (!zone || lockBtn.disabled) return; const on = !lockOf(zone)?.open; lockBtn.disabled = true;
     try { await Q.sync(); setLocks((await Q.api('/lock', { zone, on })).locks); O.toast(on ? 'ロックしました。話し声は、この部屋の中の人だけに見えます' : 'ロックをはずしました'); } catch (e) { O.toast(e.message); } finally { lockBtn.disabled = false; }

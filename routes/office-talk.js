@@ -46,6 +46,10 @@ module.exports = function officeTalk(router, { wrap, online, isOnline, called })
         talks: talks.filter((t) => t.from === me || t.to === me || t.see.has(me)).map((t) => ({ id: t.id, from: t.from, to: t.to, body: t.from === me || t.to === me || t.see.get(me) ? t.body : null })),
       };
     },
+    /** ロックの外にいて、呼ばれてもいないか */
+    barred: (me, zone) => { const inside = locks.get(zone); return !!inside && !inside.has(me) && !called(me, zone); },
+    /** 通話中で画面が裏にあるあいだも、ロックを続ける */
+    keep(me) { for (const inside of locks.values()) if (inside.has(me)) inside.set(me, Date.now()); },
     leave(me) { for (const [zone, inside] of locks) { inside.delete(me); if (!inside.size) locks.delete(zone); } },
   };
 };
