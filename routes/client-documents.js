@@ -4,12 +4,15 @@ const express = require('express');
 const supabase = require('../supabase');
 const { requireAuth, requirePermission, requireSuperAdmin } = require('../auth');
 const C = require('../utils/client-documents');
+const S = require('../utils/client-document-stats');
+const { renderClientStatsPdf } = require('../utils/client-document-stats-pdf');
 const { renderClientDocumentPdf, pdfFileName } = require('../utils/client-document-pdf');
 
 const router = express.Router();
 router.use(requireAuth, requirePermission('client_document.manage'), requireSuperAdmin);
 
 const LIST_COLS = 'id, kind, number, status, client_id, client_name, subject, issue_date, due_date, total, source, paid_at, archived_at';
+const STATS_COLS = 'id, status, client_name, subject, issue_date, issuer, items, subtotal, tax, withholding, total, source';
 const UUID = /^[0-9a-f-]{36}$/i;
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const wrap = (fn) => async (req, res) => {
@@ -80,15 +83,56 @@ router.put('/issuers/:id', wrap(async (req, res) => {
   res.json(ok(await supabase.from('client_document_issuers').update(row).eq('id', req.params.id).select('*').single()));
 }));
 
-router.get('/', wrap(async (req, res) => {
+function yearOf(req) {
   const year = Number(req.query.year);
   if (!Number.isInteger(year) || year < 2000 || year > 2100) throw fail(400, '年を指定してください');
+  return year;
+}
+// その年に発行した請求書（取り消した分は除く）
+async function yearDocs(year, cols) {
   const out = [];
   for (let from = 0; ; from += 1000) {
-    const rows = ok(await supabase.from('client_documents').select(LIST_COLS).eq('kind', 'invoice').is('archived_at', null)
+    const rows = ok(await supabase.from('client_documents').select(cols).eq('kind', 'invoice').is('archived_at', null)
       .gte('issue_date', `${year}-01-01`).lte('issue_date', `${year}-12-31`).order('issue_date', { ascending: false }).order('number', { ascending: false }).range(from, from + 999));
-    out.push(...rows); if (rows.length < 1000) break;
+    out.push(...rows); if (rows.length < 1000) return out;
   }
+}
+
+// ---------- 統計 ----------
+// 取引先の名前のまとめ方 { 名前: まとめ先 }。表がまだ無い環境では、まとめずに出す
+async function loadNames() {
+  const r = await supabase.from('client_document_client_names').select('name, group_name');
+  if (r.error && ['42P01', 'PGRST205'].includes(r.error.code)) return {};
+  return Object.fromEntries(ok(r).map(x => [x.name, x.group_name]));
+}
+async function loadStats(year) {
+  const [now, prev, names] = await Promise.all([yearDocs(year, STATS_COLS), yearDocs(year - 1, STATS_COLS), loadNames()]);
+  return { year, today: C.jstToday(), rows: now.map(S.toRow), prev: prev.map(S.toRow), names };
+}
+router.get('/stats', wrap(async (req, res) => { res.json(await loadStats(yearOf(req))); }));
+router.get('/stats/pdf', wrap(async (req, res) => {
+  const d = await loadStats(yearOf(req)); const q = req.query;
+  const opt = { party: ['person', 'corp'].includes(q.party) ? q.party : '', tax: q.tax === 'gross' ? 'gross' : 'net', drafts: q.drafts === '1', names: d.names, months: S.monthsOf(d.year, d.today) };
+  const buf = await renderClientStatsPdf({ year: d.year, today: d.today, opt, stats: S.aggregate(d.rows, opt) });
+  res.set({ 'Content-Type': 'application/pdf', 'Cache-Control': 'private, no-store', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`請求の統計_${d.year}年.pdf`)}` });
+  res.send(buf);
+}));
+// name を group_name にまとめる。group_name が空なら元に戻す
+router.put('/stats/names', wrap(async (req, res) => {
+  const name = S.cleanName(req.body?.name).slice(0, 200); let to = S.cleanName(req.body?.group_name).slice(0, 200);
+  if (!name) throw fail(400, '取引先を選んでください');
+  const t = () => supabase.from('client_document_client_names');
+  if (!to) { ok(await t().delete().eq('name', name)); return res.json(await loadNames()); }
+  const names = await loadNames(); to = names[to] || to;
+  if (to === name) throw fail(400, '同じ取引先にはまとめられません');
+  const updated_at = new Date().toISOString();
+  ok(await t().upsert({ name, group_name: to, updated_at }, { onConflict: 'name' }));
+  ok(await t().update({ group_name: to, updated_at }).eq('group_name', name)); // name にまとめてあった分も連れていく
+  res.json(await loadNames());
+}));
+
+router.get('/', wrap(async (req, res) => {
+  const out = await yearDocs(yearOf(req), LIST_COLS);
   const today = C.jstToday();
   res.json(out.map(d => ({ ...d, display_status: C.displayStatus(d, today) })));
 }));

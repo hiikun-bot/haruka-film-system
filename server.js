@@ -477,6 +477,7 @@ app.use('/js/invoice-unlock.js', express.static(path.join(__dirname, 'utils/invo
 app.use('/js/upload-submit.js', express.static(path.join(__dirname, 'utils/upload-submit.js')));
 // 🧾 クライアントへの請求の計算・検査（ADR 068・UMD形式）。画面とサーバーで同じものを使う
 app.use('/js/client-documents-calc.js', express.static(path.join(__dirname, 'utils/client-documents.js')));
+app.use('/js/client-document-stats.js', express.static(path.join(__dirname, 'utils/client-document-stats.js')));
 // haruka.html は認証後のみ配信（ミニファイ + 事前圧縮 + ETag/304 の最適化配信）
 app.get('/haruka.html', requireAuth, (req, res) => {
   harukaHtmlDelivery.serve(req, res);

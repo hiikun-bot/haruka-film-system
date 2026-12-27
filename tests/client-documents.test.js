@@ -2,6 +2,7 @@
 const http = require('http');
 const express = require('express');
 const C = require('../utils/client-documents');
+const S = require('../utils/client-document-stats');
 
 const mockDb = { tables: {}, seq: 0, onInsert: null };
 function mockBuilder(table) {
@@ -16,7 +17,9 @@ function mockBuilder(table) {
       const row = { id: '00000000-0000-4000-8000-' + String(++mockDb.seq).padStart(12, '0'), ...(table === 'client_documents' ? { status: 'draft', source: 'hfs', archived_at: null } : {}), ...p };
       rows().push(row); return { data: [{ ...row }], error: null };
     }
+    if (st.op === 'upsert') { mockDb.tables[table] = rows().filter(r => r.name !== st.payload.name).concat({ ...st.payload }); return { data: null, error: null }; }
     const hit = rows().filter(r => st.f.every(f => f(r)));
+    if (st.op === 'delete') { mockDb.tables[table] = rows().filter(r => !hit.includes(r)); return { data: null, error: null }; }
     if (st.op === 'update') hit.forEach(r => Object.assign(r, st.payload));
     let out = hit.map(r => JSON.parse(JSON.stringify(r)));
     if (st.range) out = out.slice(st.range[0], st.range[1] + 1);
@@ -25,6 +28,7 @@ function mockBuilder(table) {
   const b = {
     select: () => b, order: () => b, limit: () => b,
     insert: (p) => { st.op = 'insert'; st.payload = p; return b; }, update: (p) => { st.op = 'update'; st.payload = p; return b; },
+    upsert: (p) => { st.op = 'upsert'; st.payload = p; return b; }, delete: () => { st.op = 'delete'; return b; },
     eq: (k, v) => { st.f.push(r => val(r, k) === v); return b; }, is: (k, v) => { st.f.push(r => (val(r, k) ?? null) === v); return b; },
     in: (k, v) => { st.f.push(r => v.includes(val(r, k))); return b; }, like: (k, v) => { st.f.push(r => String(val(r, k)).startsWith(v.slice(0, -1))); return b; },
     gte: (k, v) => { st.f.push(r => val(r, k) >= v); return b; }, lte: (k, v) => { st.f.push(r => val(r, k) <= v); return b; },
@@ -103,9 +107,10 @@ describe('API', () => {
   });
   test('ほかの管理者にも、一覧・中身・PDF・請求元のどれも見せない', async () => {
     const a = (await call('/', 'POST', doc())).body;
-    for (const p of ['/?year=2026', '/' + a.id, `/${a.id}/pdf`, '/issuers']) expect((await call(p, 'GET', null, 'admin', 'no')).status).toBe(403);
+    for (const p of ['/?year=2026', '/' + a.id, `/${a.id}/pdf`, '/issuers', '/stats?year=2026', '/stats/pdf?year=2026']) expect((await call(p, 'GET', null, 'admin', 'no')).status).toBe(403);
     expect((await call('/', 'POST', doc(), 'admin', 'no')).status).toBe(403);
     expect((await call(`/${a.id}/action`, 'POST', { action: 'archive' }, 'admin', 'no')).status).toBe(403);
+    expect((await call('/stats/names', 'PUT', { name: 'A', group_name: 'B' }, 'admin', 'no')).status).toBe(403);
   });
   test('作成→発行→入金済み→取り消し。金額はサーバーが計算する', async () => {
     const a = await call('/', 'POST', { ...doc(), total: 1, number: 'x', status: 'paid', source: 'invoy' });
@@ -161,5 +166,63 @@ describe('API', () => {
     const a = (await call('/', 'POST', doc())).body; const r = await call(`/${a.id}/pdf`);
     expect(r.status).toBe(200); expect(r.body.slice(0, 5).toString()).toBe('%PDF-');
     expect((await call('/bad/pdf')).status).toBe(404);
+  });
+});
+
+describe('統計', () => {
+  const inv = (o = {}) => ({ issue_date: '2026-03-31', client_name: 'A社', subject: '', issuer: { name: '山田 太郎（個人）' }, source: 'invoy', status: 'issued',
+    items: [{ name: '動画編集', quantity: 1, unit_price: 1000 }], subtotal: 1000, tax: 100, withholding: 0, total: 1100, ...o });
+  test('品目名を仕事の種類に分ける（取引先名やかっこの中に引っぱられない）', () => {
+    const cases = {
+      '【A社／動画企画】静止画バナー（新規）': '静止画・デザイン', '【A社】動画クリエイティブ（静止画動画化）': '動画', '【A社】ディレクション費': 'ディレクション', 'LP用バナー': '静止画・デザイン',
+      'LP制作（FV・撮影）': 'LP・ホームページ', 'オンラインサポート費用（システム復旧）': 'LINE・サポート', '【成果報酬】Meta広告運用': '広告運用', '【アプリ保守】検定アプリ': 'アプリ・システム', '撮影一式': '撮影',
+      '絵コンテ作成・ディレクション等': '動画', '値引き（動画）': '動画', '【YouTube】アプリのお知らせ': '動画', '概要欄ライティング': 'SNS投稿', '前月繰越預り金充当': 'その他', 'お値引き': 'その他',
+    };
+    for (const [n, k] of Object.entries(cases)) expect([n, S.classify(n, '')]).toEqual([n, k]);
+    expect(S.classify('第1話', 'YouTube制作')).toBe('動画');
+    expect(S.KINDS).toHaveLength(new Set(S.KINDS).size);
+  });
+  test('税抜と税込：内税は税を引き、源泉は引く前に戻す', () => {
+    expect(S.toRow(inv())).toMatchObject({ month: 3, net: 1000, gross: 1100, party: 'person' });
+    expect(S.toRow(inv({ subtotal: 1100, tax: 100, total: 1100 }))).toMatchObject({ net: 1000, gross: 1100 });
+    expect(S.toRow(inv({ withholding: 102, total: 998 }))).toMatchObject({ net: 1000, gross: 1100 });
+    expect(S.toRow(inv({ issuer: { name: 'サンプル株式会社' } })).party).toBe('corp');
+  });
+  test('種類の合計は、端数や値引きがあっても書類の額と必ず合う', () => {
+    const r = S.toRow(inv({ tax: 90, total: 1000, items: [{ name: '動画', quantity: 1, unit_price: 333 }, { name: 'バナー', quantity: 1, unit_price: 777 }, { name: '撮影', quantity: 1, unit_price: -110 }] }));
+    expect(r.parts.reduce((s, p) => s + p.net, 0)).toBe(910); expect(r.parts.reduce((s, p) => s + p.gross, 0)).toBe(1000);
+    expect(S.toRow(inv({ items: [] })).parts).toEqual([{ kind: 'その他', net: 1000, gross: 1100 }]);
+  });
+  test('集計：下書きは別に数え、入金はHFSの分だけ。名前をまとめられる', () => {
+    const rows = [inv(), inv({ client_name: 'Ａ社 ', source: 'hfs', status: 'paid' }), inv({ client_name: '旧A社', source: 'hfs', issuer: { name: 'サンプル株式会社' } }), inv({ status: 'draft', issue_date: '2026-12-31' })].map(S.toRow);
+    const s = S.aggregate(rows, { names: { 旧A社: 'A社' }, months: 4 });
+    expect(s).toMatchObject({ total: 3000, count: 3, average: 750, history: 1, paid: { amount: 1000, count: 1 }, waiting: { amount: 1000, count: 1 }, drafts: { amount: 1000, count: 1 } });
+    expect(s.clients.map(c => [c.name, c.amount, c.share])).toEqual([['A社', 3000, 1]]);
+    expect(S.aggregate(rows, { drafts: true, tax: 'gross' }).months[11]).toBe(1100);
+    expect(S.aggregate(rows, { party: 'corp' }).total).toBe(1000);
+    expect(S.aggregate([], {})).toMatchObject({ total: 0, average: 0, clients: [] });
+  });
+  test('平均の月数とCSV（式として動かさない）', () => {
+    expect([S.monthsOf(2025, '2026-04-01'), S.monthsOf(2026, '2026-04-01'), S.monthsOf(2027, '2026-04-01')]).toEqual([12, 4, 0]);
+    const csv = S.toCsv(S.aggregate([S.toRow(inv({ client_name: '=1+1,"x"' }))], {}));
+    expect(csv.startsWith('\uFEFF区分,名前,1月')).toBe(true); expect(csv).toContain('"\'=1+1,""x"""'); expect(csv).toContain('1000,100.0%');
+  });
+  test('API：その年と前の年を返し、取り消し分は入れない。PDFも出る', async () => {
+    const a = (await call('/', 'POST', doc())).body; const b = (await call('/', 'POST', doc())).body;
+    await call('/', 'POST', doc({ issue_date: '2025-05-01' }));
+    await call(`/${b.id}/action`, 'POST', { action: 'archive' }); await call(`/${a.id}/action`, 'POST', { action: 'issue' });
+    const r = (await call('/stats?year=2026')).body;
+    expect(r.rows).toHaveLength(1); expect(r.prev).toHaveLength(1);
+    expect(r.rows[0]).toMatchObject({ client: 'サンプル商事', status: 'issued', net: 2010, gross: 2211, party: 'corp' });
+    expect((await call('/stats')).status).toBe(400);
+    const pdf = await call('/stats/pdf?year=2026&tax=gross&drafts=1');
+    expect(pdf.status).toBe(200); expect(pdf.body.slice(0, 5).toString()).toBe('%PDF-');
+  });
+  test('名前のまとめ：連なっても1社になり、輪にならず、戻せる', async () => {
+    const put = (name, group_name) => call('/stats/names', 'PUT', { name, group_name });
+    expect((await put('A', 'B')).body).toEqual({ A: 'B' });
+    expect((await put('B', 'C')).body).toEqual({ A: 'C', B: 'C' });
+    expect((await put('C', 'A')).status).toBe(400); expect((await put('', 'A')).status).toBe(400);
+    expect((await put('A', '')).body).toEqual({ B: 'C' });
   });
 });
