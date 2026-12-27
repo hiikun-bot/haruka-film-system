@@ -25,7 +25,7 @@ router.use(requireAuth);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BYTES = 1024 * 1024;
-const LIST_COLS = 'id, owner_id, title, is_template, shared, meeting_at, updated_at';
+const LIST_COLS = 'id, owner_id, title, is_template, shared, meeting_at, updated_at, source_key';
 const FULL_COLS = LIST_COLS + ', data, meeting_url, slides_url, rev';
 const NOT_FOUND = { error: 'マインドマップが見つかりません（削除されたか、公開が終わっています）' };
 
@@ -64,7 +64,8 @@ function readBody(b) {
   }
   return { row };
 }
-const out = (r, uid) => { const { owner_id: owner, ...rest } = r; return { ...rest, mine: owner === uid }; };
+// source_key（どの予約から作ったか）は本人にだけ返す
+const out = (r, uid) => { const { owner_id: owner, source_key: source, ...rest } = r; return { ...rest, mine: owner === uid, ...(owner === uid && source ? { source_key: source } : {}) }; };
 
 /** 見てよい1件（自分のもの、または公開中）。無ければ null */
 async function findVisible(id, uid) {

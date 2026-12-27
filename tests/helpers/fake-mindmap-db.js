@@ -8,7 +8,8 @@ function from(table) {
     if (db.error) return { data: null, error: db.error };
     if (st.op === 'insert') {
       const now = new Date().toISOString();
-      const row = JSON.parse(JSON.stringify({ id: crypto.randomUUID(), is_template: false, shared: false, meeting_at: null, meeting_url: null, slides_url: null, rev: 1, deleted_at: null, created_at: now, updated_at: now, ...st.payload }));
+      const row = JSON.parse(JSON.stringify({ id: crypto.randomUUID(), is_template: false, shared: false, meeting_at: null, meeting_url: null, slides_url: null, rev: 1, deleted_at: null, source_key: null, source_version: null, auto_rev: null, auto_title: null, created_at: now, updated_at: now, ...st.payload }));
+      if (row.source_key && db[table].some(r => r.owner_id === row.owner_id && r.source_key === row.source_key)) return { data: null, error: { code: '23505' } };
       db[table].push(row); return { data: [pick(row)], error: null };
     }
     const hit = db[table].filter(r => st.f.every(f => f(r)));

@@ -141,6 +141,8 @@ app.use('/pv', require('./routes/promo-public'));
 // セッション・認証・JSON 読み取りより前に置く（署名の確かめに、届いた本文そのままのバイト列が要る）。
 // 合言葉 MEISHI_INTAKE_SECRET が無いあいだは休眠（404）
 app.use('/intake/meishi', require('./routes/meishi-intake'));
+// 📅→🧠 予約サービスからの受け取り口（ADR 072）。予約が確定したら、話すことのマインドマップを用意する。合言葉が無いあいだは休眠
+app.use('/intake/yoyaku', require('./routes/yoyaku-intake'));
 
 // サーキットブレーカーが open のとき:
 //  - /healthz, /maintenance.html, 静的アセット (画像/CSS/フォント) は素通し
