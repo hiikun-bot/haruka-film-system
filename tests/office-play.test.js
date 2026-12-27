@@ -4,7 +4,7 @@ const mockUsers = fakeDb.sampleUsers();
 const mockDb = fakeDb(mockUsers);
 const mockPush = jest.fn(async () => 1);
 jest.mock('../supabase', () => ({ from: (t) => mockDb.from(t), rpc: (...a) => mockDb.rpc(...a) }));
-jest.mock('../auth', () => ({ requireAuth: (q, r, next) => next(), requireSuperAdmin: (q, r, next) => (q.headers['x-super'] ? next() : r.status(403).json({ error: 'だめ' })) }));
+jest.mock('../auth', () => ({ requireAuth: (q, r, next) => next(), isSuperAdminUser: () => false, requireSuperAdmin: (q, r, next) => (q.headers['x-super'] ? next() : r.status(403).json({ error: 'だめ' })) }));
 jest.mock('../utils/office-push', () => ({ getKeys: async () => ({ public_key: 'k' }), pushTo: (...a) => mockPush(...a) }));
 const express = require('express');
 const P = require('../utils/office-play');

@@ -146,6 +146,6 @@
   }
   const stageNow = () => stageAt(cur, Math.min(seen(), cur.level));
   function tap(ray) { if (!ray.intersectObject(root, true).length) { want = false; return false; } walk(); return true; }
-  const wait = setInterval(() => { if (!Q.me()) return; clearInterval(wait); seenKey = 'hvo-tree-' + Q.me(); read(); setInterval(() => document.hidden || read(), 60000); }, 500);
+  const wait = setInterval(() => { if (!Q.me()) return; clearInterval(wait); if (!Q.has('tree')) return; seenKey = 'hvo-tree-' + Q.me(); read(); setInterval(() => document.hidden || read(), 60000); }, 500);
   window.officeTree = { read, play, stop, card: () => card(), showing: () => !!show, time: () => show?.t ?? null, data: () => cur, at: AT };
 })();

@@ -16,11 +16,12 @@
 // テーブルがまだ無いときは 503 を返し、画面はチャットを出さずに動く。
 const express = require('express');
 const supabase = require('../supabase');
-const { requireAuth } = require('../auth');
+const { requireAuth, isSuperAdminUser } = require('../auth');
 const U = require('../utils/office');
 const push = require('../utils/office-push');
 const { isAnswer, ZONES } = require('../utils/office-play');
 const { ROOMS, NEAR, REACH, MAX_TALK } = require('../utils/office-talk');
+const F = require('../utils/office-features');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -45,9 +46,12 @@ const wrap = (fn) => async (req, res) => {
     res.status(500).json({ error: '通信に失敗しました。少し待ってからもう一度お試しください' });
   }
 };
+/** 閉じた機能の API を止める（ADR 074）。画面で隠すだけでなく、古い画面から押されても動かない */
+const gate = (key) => async (req, res, next) => { try { if (await F.isOpen(key)) return next(); } catch (e) { return next(e); } return res.status(410).json({ error: 'この機能は、いまお休みしています', closed: key }); };
 const members = async () => ok(await supabase.from('users').select('id, full_name, nickname').eq('is_active', true));
-const play = require('./office-play')(router, { wrap, ok, isOnline, isHere, noCall, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone) });   // 置き手紙・なかよし度・会議（ADR 066）
-const talk = require('./office-talk')(router, { wrap, online, isOnline, called: play.called, roomUrls: play.roomUrls });   // 近くで話す・部屋のロック（ADR 067）
+const play = require('./office-play')(router, { wrap, ok, gate, isOnline, isHere, noCall, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone) });   // 置き手紙・なかよし度・会議（ADR 066）
+const talk = require('./office-talk')(router, { wrap, gate, online, isOnline, called: play.called, roomUrls: play.roomUrls });   // 近くで話す・部屋のロック（ADR 067）
+require('./office-quest')(router, { wrap, ok, gate, isOnline, members, bond: play.bond, reach: play.reach, unlockAll: talk.unlockAll });   // クエストボード・機能のスイッチ（ADR 074）
 
 async function unread(me) {
   const reads = {};
@@ -64,12 +68,12 @@ async function unread(me) {
 router.get('/state', wrap(async (req, res, me) => {
   // 先に最後の番号を取る。このあと届いた分は /sync で受け取るので、取りこぼさない
   const last = ok(await supabase.from('office_messages').select('id').order('id', { ascending: false }).limit(1))[0]?.id || 0;
-  const [users, profiles, counts, keys, bonds, letters] = await Promise.all([
-    members(), supabase.from('office_profiles').select('user_id, char_id, char_code').then(ok), unread(me), push.getKeys(), play.levels(me), play.letters(me),
+  const [users, profiles, counts, keys, bonds, letters, closed] = await Promise.all([
+    members(), supabase.from('office_profiles').select('user_id, char_id, char_code').then(ok), unread(me), push.getKeys(), play.levels(me), play.letters(me), F.closed(),
   ]);
   const by = new Map(profiles.map((p) => [p.user_id, p]));
   res.json({
-    me, last, unread: counts, push_key: keys.public_key, bonds, letters, zones: ZONES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
+    me, last, closed, boss: isSuperAdminUser(req.user), unread: counts, push_key: keys.public_key, bonds, letters, zones: ZONES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
     members: users.map((u) => ({ id: u.id, name: U.callName(u), char: by.get(u.id)?.char_id || null, code: by.get(u.id)?.char_code || '' })),
   });
 }));
@@ -106,7 +110,7 @@ router.post('/sync', wrap(async (req, res, me) => {
   for (const id of online.keys()) if (!isHere(id)) online.delete(id);
   res.json({
     online: [...online].filter(([id]) => id !== me).map(([id, { at, bg, ...s }]) => ({ id, ...s, st: play.inCall(id) ? 'call' : bg && s.st !== 'work' ? 'away' : s.st })),
-    messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me), ...talk.sync(me),
+    messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me), closed: await F.closed(), ...talk.sync(me),
   });
 }));
 

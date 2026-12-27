@@ -49,8 +49,8 @@
 
   /* ---- 部屋のロック ---- */
   function drawLock() {
-    const f = room(), fb = $('#finger-btn'); fb.hidden = !f || !window.officePlay?.zones()[f] || officePlay.busyZone(f) || (lockOf(f) && !lockOf(f).open);
-    const z = f, k = z && lockOf(z), on = !!k?.open; lockBtn.hidden = !z || (k && !on); if (!z) return;
+    const f = room(), fb = $('#finger-btn'); fb.hidden = !f || !Q.has('finger') || !window.officePlay?.zones()[f] || officePlay.busyZone(f) || (lockOf(f) && !lockOf(f).open);
+    const z = f, k = z && lockOf(z), on = !!k?.open; lockBtn.hidden = !z || !Q.has('lock') || (k && !on); if (!z) return;
     const s = on ? `🔒 ${cfg.rooms[z].name}：ロック中　はずす` : `🔓 ${cfg.rooms[z].name}をロック`; if (lockBtn.textContent !== s) lockBtn.textContent = s; lockBtn.setAttribute('aria-pressed', on);
   }
   $('#finger-btn').onclick = () => window.officePlay?.invite(null, true, room());

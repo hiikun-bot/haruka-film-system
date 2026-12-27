@@ -72,10 +72,11 @@
   const HFS = !!window.HFS_OFFICE, RESIDENTS = ['23', '10', '04', '22', '17', '19', '13', '20'], gone = f => f.away || f.off;
   function residents() { if (!HFS) return; const keep = RESIDENTS.filter(id => id !== me.d.id && !guests.some(g => g.look === id)).slice(0, 3); folk.forEach(f => { f.off = f !== me && !keep.includes(f.d.id); }); }
   const pickOf = a => a[Math.floor(Math.random() * a.length)];
+  const isOpen = k => window.officeChat?.has(k) !== false; // 閉じた機能のことは、話さない
   function mutter() { // 日本時間の日付と時刻で変わる、ひとりごと
     const [mo, day, h] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23' }).formatToParts(new Date()).filter(p => p.type !== 'literal').map(p => +p.value), y = +new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric' }), end = new Date(Date.UTC(y, mo, 0)).getUTCDate();
     if (h >= 23 || h < 4) return pickOf(['遅くまでありがとう。今日はここまでにしない？', '続きは明日でも大丈夫だよ', 'あたたかくして、ゆっくり休んでね']);
-    const a = ['ひとりで悩むより、だれかに聞いてみようかな', '5分だけ相談、って言いやすいよね', 'ちょっと肩を回そうっと', '置き手紙、書いてみようかな', '小さなことほど、早めに聞くのが好き'];
+    const a = ['ひとりで悩むより、だれかに聞いてみようかな', '5分だけ相談、って言いやすいよね', 'ちょっと肩を回そうっと', ...(isOpen('letter') ? ['置き手紙、書いてみようかな'] : []), ...(isOpen('quest') ? ['クエストボード、のぞいてみようかな'] : []), '小さなことほど、早めに聞くのが好き'];
     if (h < 10) a.push('おはよう！今日もゆっくりいこう', '朝の一杯がおいしいね'); else if (h === 12) a.push('お昼、なに食べよう？', 'お昼休みにしよう'); else if (h >= 21) a.push('今日もおつかれさま', '早めに休むのも仕事のうちだよ'); else if (h >= 18) a.push('今日はなにが進んだ？', 'ひと息いれようか');
     if (day >= end - 4 || day <= 2) a.push('月末月初だね。請求書の準備、始めようかな', '請求書、出し忘れてないかな？', '請求書でわからないことは、早めに聞こうっと');
     return pickOf(a);
@@ -156,7 +157,7 @@
   // 画面で見て、自分の横に立つ（うしろに隠れない）
   const near = () => { const x = Math.cos(view.yaw), z = -Math.sin(view.yaw), s = [1.8, -1.8, 2.4, -2.4].find(k => !Nav.hit(P(me).x + x * k, P(me).z + z * k, .4)) ?? 1.8; return [P(me).x + x * s, P(me).z + z * s]; };
   function care(dt) {
-    if (!HFS || (careT += dt) < 1) return; careT = 0; const busy = talk || meeting || acting || buddy || goal || !box.hidden || document.querySelector('dialog[open]') || !$('#guide').hidden || !$('#ring').hidden || !$('#chat').hidden;
+    if (!HFS || !isOpen('care') || (careT += dt) < 1) return; careT = 0; const busy = talk || meeting || acting || buddy || goal || !box.hidden || document.querySelector('dialog[open]') || !$('#guide').hidden || !$('#ring').hidden || !$('#chat').hidden;
     if (carer) { // 歩いている途中
       const { f, c, until } = carer; if (f === me || gone(f) || Date.now() > until || busy) { if (f !== me) f.mode = 'back'; carer = null; return; }
       if (!f.path.length && dist(f, me) < 3.4) { f.path = []; turn(f, P(me).x, P(me).z); emote(f, 'bow', 1.8); say(f, c.text, 10); f.bub.className = 'pop'; c.done(); f.mode = 'back'; f.wait = 11; carer = null; } else if (!f.path.length) go(f, ...near()) || (f.mode = 'back', carer = null); return;
@@ -167,7 +168,7 @@
 
   function think(f, dt) { // 自分で動く子の一日
     if (f === me || gone(f) || talk === f || f.mode === 'meet' || f.mode === 'care') return;
-    if (HFS && (f.mut = (f.mut ?? 15 + Math.random() * 120) - dt) < 0) { f.mut = 200 + Math.random() * 200; if (dist(f, me) < 14 && !working && !guests.some(g => g.bubT > 0)) say(f, mutter(), 6); }
+    if (HFS && isOpen('care') && (f.mut = (f.mut ?? 15 + Math.random() * 120) - dt) < 0) { f.mut = 200 + Math.random() * 200; if (dist(f, me) < 14 && !working && !guests.some(g => g.bubT > 0)) say(f, mutter(), 6); }
     if (f.path.length) return; f.wait -= dt; if (f.wait > 0) return;
     if (f.mode === 'home') { // ひとやすみ：近くを散歩するか、カフェへ
       const cafe = Math.random() < .35, [cx, cz] = cafe ? [0, 3] : f.d.home, R = cafe ? 5 : 4;
@@ -490,7 +491,7 @@
     $('#p-quick').onclick = () => { const f = folk[cur]; closePick(); if (f === me) { store.set('me', f.d.id); emote(f, 'cheer', 1.6); } else become(f); };
   }
   const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); const skip = store.get('skip'); store.set('skip', ''); if (!skip && (window.HFS_OFFICE || !store.get('me'))) openPick(); else byHash();
-  window.__office = { care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone: id => { closeTalk(); goal = null; view.all = false; showAll(); const [x, z] = ZONES.find(z => z.id === id).view; for (let i = 0; i < 12; i++) { const a = x + (Math.random() - .5) * 5, b = z + (Math.random() - .5) * 1.4; if (!Nav.hit(a, b, .4) && !everyone().some(f => f !== me && Math.hypot(P(f).x - a, P(f).z - b) < 1.3)) { go(me, a, b); return; } } go(me, x, z); }, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+  window.__office = { restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone: id => { closeTalk(); goal = null; view.all = false; showAll(); const [x, z] = ZONES.find(z => z.id === id).view; for (let i = 0; i < 12; i++) { const a = x + (Math.random() - .5) * 5, b = z + (Math.random() - .5) * 1.4; if (!Nav.hit(a, b, .4) && !everyone().some(f => f !== me && Math.hypot(P(f).x - a, P(f).z - b) < 1.3)) { go(me, a, b); return; } } go(me, x, z); }, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
     working: () => working, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...me.d.home); } }, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
     speak: (id, s, hush) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) speak(f, s, hush); }, far: id => { const f = guests.find(g => g.guest === id); return f ? dist(f, me) : Infinity; }, nearby: r => guests.filter(g => dist(g, me) <= r).map(g => g.guest), face: id => { const f = guests.find(g => g.guest === id); if (f && !me.path.length) turn(me, P(f).x, P(f).z); }, shut: setShut, buddy: (id, step) => { buddy = guests.find(g => g.guest === id) ?? null; if (buddy && step) beside(buddy); },
     say: (id, s) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) say(f, s.length > 24 ? s.slice(0, 24) + '…' : s, 5); },

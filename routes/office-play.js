@@ -15,18 +15,21 @@ const P = require('../utils/office-play');
 const push = require('../utils/office-push');
 const L = require('../utils/office-lock');
 const { notifyMember } = require('../utils/member-notify');
+const F = require('../utils/office-features');
 
 const calls = new Map();   // id → {id, from, zone, note, at, open, who: {user_id: 'wait'|'join'|'later'}, seen: {user_id: 時刻}}
 const tickets = new Map(); // `会議の id:user_id` → {url, ticket, at} まだ使っていない入場券（ADR 069）
 const pinged = new Map();  // `種類:user_id` → 最後に Chatwork で知らせた時刻（同じ人へ続けて送らない）
 let rooms = null; let roomsAt = 0;
 
-module.exports = function officePlay(router, { wrap, ok, isOnline, isHere, noCall, members, barred, keepLock, locked }) {
+module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere, noCall, members, barred, keepLock, locked }) {
   /** なかよし度を足す。失敗しても、手紙やチャットそのものは止めない */
   async function bond(user, peer, kind) {
+    if (!(await F.isOpen('bond'))) return;
     try { ok(await supabase.rpc('office_bond_add', { p_user: user, p_peer: peer, p_kind: kind, p_day: U.jst(Date.now()).date, p_points: P.POINTS[kind] })); } catch (e) { console.error('[office] なかよし度', e.message); }
   }
   async function levels(me) {
+    if (!(await F.isOpen('bond'))) return {};
     const rows = ok(await supabase.from('office_bonds').select('user_a, user_b, points').or(`user_a.eq.${me},user_b.eq.${me}`));
     return Object.fromEntries(rows.map((r) => [r.user_a === me ? r.user_b : r.user_a, P.levelOf(r.points).level]));
   }
@@ -63,7 +66,7 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, isHere, noCal
 
   router.get('/letters', wrap(async (req, res, me) => res.json({ letters: await letters(me) })));
 
-  router.post('/letters', wrap(async (req, res, me) => {
+  router.post('/letters', gate('letter'), wrap(async (req, res, me) => {
     const l = P.cleanLetter(req.body); const { to } = req.body;
     if (!l) return res.status(400).json({ error: 'ひとことを1〜200文字で入れてください' });
     if (to === me || !(await active(to))) return res.status(404).json({ error: '相手が見つかりませんでした' });
@@ -84,7 +87,7 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, isHere, noCal
     res.json({ letter: l });
   }));
 
-  router.get('/bond/:peer', wrap(async (req, res, me) => {
+  router.get('/bond/:peer', gate('bond'), wrap(async (req, res, me) => {
     const { peer } = req.params;
     if (!U.isUuid(peer) || peer === me) return res.status(400).json({ error: '相手が正しくありません' });
     const [a, b] = P.pair(me, peer);
@@ -105,7 +108,7 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, isHere, noCal
   /** オフィスにいない人へ、Chatwork（なければ Slack）の個別で知らせる */
   async function reach(kind, gap, to, text) {
     const now = Date.now(); const base = (process.env.APP_URL || '').replace(/\/$/, '');
-    if (!base.startsWith('https://') || !U.canAnnounce(now)) return;
+    if (!base.startsWith('https://') || !U.canAnnounce(now) || !(await F.isOpen('ping'))) return;
     for (const [k, at] of pinged) if (now - at > P.LETTER_PING_MS) pinged.delete(k);
     const far = to.filter((id) => !isHere(id) && !(now - pinged.get(`${kind}:${id}`) < gap)); if (!far.length) return;
     far.forEach((id) => pinged.set(`${kind}:${id}`, now));
@@ -125,6 +128,7 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, isHere, noCal
     const to = !open && Array.isArray(req.body.to) ? [...new Set(req.body.to)].filter((id) => id !== me && all.has(id)) : [];
     if (!Object.hasOwn(P.ZONES, String(zone)) || (!open && !to.length) || to.length > 20 || note === null || note.length > 60) return res.status(400).json({ error: '呼ぶ人と部屋を選んでください（20人まで・ひとことは60文字まで）' });
     const shy = to.filter(noCall); if (shy.length) return res.status(409).json({ error: await shyText(shy) });
+    if (open && !(await F.isOpen('finger'))) return res.status(410).json({ error: '「この指とまれ」は、いまお休みしています' });
     await callsFor(me);   // 期限切れを片づける
     if ([...calls.values()].some((c) => c.zone === zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いま使われています。別の部屋を選んでください` });
     if (barred(me, zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いまロック中です。別の部屋を選んでください` });
@@ -184,5 +188,5 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, isHere, noCal
   /** その部屋の会議に呼ばれているか（ロック中でも入ってよい人） */
   const called = (me, zone) => [...calls.values()].some((c) => c.zone === zone && P.isLive(c, Date.now()) && (c.from === me || !!c.who[me]));
 
-  return { bond, levels, letters, callsFor, called, inCall, leave, roomUrls };
+  return { bond, reach, levels, letters, callsFor, called, inCall, leave, roomUrls };
 };

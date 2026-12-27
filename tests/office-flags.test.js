@@ -5,7 +5,7 @@ const mockDb = fakeDb(mockUsers);
 const mockPush = jest.fn(async () => 1);
 const mockNotify = jest.fn(async () => ({ ok: true }));
 jest.mock('../supabase', () => ({ from: (t) => mockDb.from(t), rpc: (...a) => mockDb.rpc(...a) }));
-jest.mock('../auth', () => ({ requireAuth: (q, r, next) => next(), requireSuperAdmin: (q, r, next) => next() }));
+jest.mock('../auth', () => ({ requireAuth: (q, r, next) => next(), requireSuperAdmin: (q, r, next) => next(), isSuperAdminUser: () => false }));
 jest.mock('../utils/office-push', () => ({ getKeys: async () => ({ public_key: 'k' }), pushTo: (...a) => mockPush(...a) }));
 jest.mock('../utils/member-notify', () => ({ notifyMember: (...a) => mockNotify(...a) }));
 const express = require('express');

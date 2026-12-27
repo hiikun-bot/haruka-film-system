@@ -6,7 +6,7 @@ const { hideQuiet } = require('../utils/office-post');
 const mockUsers = fakeDb.sampleUsers();
 const mockDb = fakeDb(mockUsers);
 jest.mock('../supabase', () => ({ from: (t) => mockDb.from(t), rpc: (...a) => mockDb.rpc(...a) }));
-jest.mock('../auth', () => ({ requireAuth: (q, r, n) => n(), requireSuperAdmin: (q, r, n) => n() }));
+jest.mock('../auth', () => ({ requireAuth: (q, r, n) => n(), isSuperAdminUser: () => false, requireSuperAdmin: (q, r, n) => n() }));
 jest.mock('../utils/office-push', () => ({ getKeys: async () => ({ public_key: 'k' }), pushTo: async () => 0 }));
 
 const app = express();

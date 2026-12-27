@@ -1,7 +1,7 @@
 // utils/office-play.js — 置き手紙・なかよし度・会議に呼ぶ の純関数（ADR 066）
 const ITEMS = { letter: '手紙', coffee: 'コーヒー', donut: 'ドーナツ', choco: 'チョコ', flower: '花束' };
 // 何をしたら何点か。質問と答えを一番高くする（聞きやすい場所を作るのが目的なので）
-const POINTS = { hello: 1, letter: 2, thanks: 2, ask: 4, answer: 4, meet: 4 };
+const POINTS = { hello: 1, letter: 2, thanks: 2, ask: 4, answer: 4, meet: 4, quest: 4 };
 const LEVELS = [0, 5, 15, 30, 50];   // レベル 1〜5 に必要な点。下がることはない
 const ZONES = { meet: '作戦会議室', cafe: 'ひらめきカフェ', edit: '編集スタジオ' };
 const CALL_MS = 15 * 60 * 1000;

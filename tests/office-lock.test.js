@@ -3,7 +3,7 @@ const fakeDb = require('./helpers/fake-office-db');
 const mockUsers = fakeDb.sampleUsers();
 const mockDb = fakeDb(mockUsers);
 jest.mock('../supabase', () => ({ from: (t) => mockDb.from(t), rpc: (...a) => mockDb.rpc(...a) }));
-jest.mock('../auth', () => ({ requireAuth: (q, r, next) => next(), requireSuperAdmin: (q, r, next) => next() }));
+jest.mock('../auth', () => ({ requireAuth: (q, r, next) => next(), requireSuperAdmin: (q, r, next) => next(), isSuperAdminUser: () => false }));
 jest.mock('../utils/office-push', () => ({ getKeys: async () => ({ public_key: 'k' }), pushTo: async () => 1 }));
 const crypto = require('crypto');
 const express = require('express');
