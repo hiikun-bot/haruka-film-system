@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0F3D3A">
+<title>マインドマップ｜HARUKA FILM</title>
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- 一覧 -->
+<div id="home" hidden>
+  <header class="top">
+    <a class="logo" href="/haruka.html" title="HARUKA FILM SYSTEM へ戻る"><b>HARUKA FILM</b><i></i><span>光を当てる、あなたのストーリーに</span></a>
+    <a class="top-link" href="/haruka.html">システムへ戻る</a>
+  </header>
+  <section class="hero">
+    <div class="hero-in">
+      <h1>マインドマップ</h1>
+      <p>会議や面談で話すことを、先に広げておく。</p>
+      <div class="hero-btns">
+        <button class="btn main" id="b-meeting">会議・面談の準備をする</button>
+        <button class="btn line" id="b-blank">白紙から作る</button>
+        <button class="btn line" id="b-text">文章から作る</button>
+      </div>
+    </div>
+  </section>
+  <main class="wrap">
+    <div class="list-head">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="maps">自分のマップ</button>
+        <button role="tab" data-tab="templates">テンプレート</button>
+        <button role="tab" data-tab="shared">みんなの公開</button>
+      </div>
+      <input id="q" type="search" placeholder="題名でさがす" aria-label="題名でさがす">
+    </div>
+    <div id="cards" class="cards"></div>
+  </main>
+</div>
+
+<!-- 編集 -->
+<div id="editor" hidden>
+  <header class="bar">
+    <button class="icon-btn" id="e-back" title="一覧へ戻る" aria-label="一覧へ戻る"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <input id="e-title" maxlength="200" aria-label="題名" placeholder="題名">
+    <span id="e-state" role="status"></span>
+    <span class="grow"></span>
+    <span id="e-progress" title="チェックした数"></span>
+    <a class="btn small line" id="e-meeting" target="_blank" rel="noopener" hidden>会議に入る</a>
+    <a class="btn small line" id="e-slides" target="_blank" rel="noopener" hidden>資料を開く</a>
+    <div class="seg" role="group" aria-label="見え方"><button data-view="map">マップ</button><button data-view="list">リスト</button></div>
+    <button class="btn small main" id="e-copy" hidden>自分用に保存</button>
+    <button class="btn small line" id="e-menu" aria-haspopup="true">メニュー</button>
+  </header>
+  <div id="notice" hidden></div>
+  <div id="stage" tabindex="-1">
+    <div id="world">
+      <svg id="lines" aria-hidden="true"></svg>
+      <textarea id="ed" rows="1" spellcheck="false" autocomplete="off" aria-label="項目の文字" maxlength="500"></textarea>
+    </div>
+  </div>
+  <div id="list" hidden></div>
+  <div id="tools">
+    <button data-act="child" title="子を足す（Tab）">＋ 子</button>
+    <button data-act="sibling" title="下に足す（Enter）">＋ 下</button>
+    <button data-act="edit" title="文字を直す（F2・ダブルクリック）">文字</button>
+    <button data-act="note" title="手元メモとリンク">メモ・リンク</button>
+    <button data-act="done" title="チェック（⌘Enter）">チェック</button>
+    <button data-act="up" title="上へ（⌥↑）" aria-label="上へ">↑</button>
+    <button data-act="down" title="下へ（⌥↓）" aria-label="下へ">↓</button>
+    <button data-act="del" title="消す（Delete）">消す</button>
+    <span class="sep"></span>
+    <button data-act="undo" title="元に戻す（⌘Z）">戻す</button>
+    <button data-act="redo" title="やり直す（⇧⌘Z）">やり直す</button>
+  </div>
+  <div id="zoom"><button data-z="out" aria-label="縮小">−</button><button data-z="fit">全体</button><button data-z="in" aria-label="拡大">＋</button></div>
+  <aside id="side" hidden>
+    <div class="side-head"><b id="s-name"></b><button class="icon-btn" id="s-close" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <label>手元メモ<textarea id="s-note" rows="9" maxlength="5000" placeholder="聞いた答えや、言い回しなど"></textarea></label>
+    <p class="hint">マップには印だけが出ます。画面共有のときは、この欄を閉じてください。</p>
+    <label>リンク（スライド・資料）<input id="s-link" type="url" placeholder="https://"></label>
+    <a id="s-open" target="_blank" rel="noopener" hidden>リンクを開く</a>
+  </aside>
+</div>
+
+<div id="menu" hidden></div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
