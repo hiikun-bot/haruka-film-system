@@ -52,6 +52,7 @@ const members = async () => ok(await supabase.from('users').select('id, full_nam
 const play = require('./office-play')(router, { wrap, ok, gate, isOnline, isHere, noCall, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone) });   // 置き手紙・なかよし度・会議（ADR 066）
 const talk = require('./office-talk')(router, { wrap, gate, online, isOnline, called: play.called, roomUrls: play.roomUrls });   // 近くで話す・部屋のロック（ADR 067）
 require('./office-quest')(router, { wrap, ok, gate, isOnline, members, bond: play.bond, reach: play.reach, unlockAll: talk.unlockAll });   // クエストボード・機能のスイッチ（ADR 074）
+require('./office-chatwork')(router, { wrap });   // 会議の呼び出しを本人の名前で送る（ADR 075）
 
 async function unread(me) {
   const reads = {};

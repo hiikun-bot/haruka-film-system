@@ -16,6 +16,7 @@ const push = require('../utils/office-push');
 const L = require('../utils/office-lock');
 const { notifyMember } = require('../utils/member-notify');
 const F = require('../utils/office-features');
+const { sendCall } = require('../utils/office-chatwork');
 
 const calls = new Map();   // id → {id, from, zone, note, at, open, who: {user_id: 'wait'|'join'|'later'}, seen: {user_id: 時刻}}
 const tickets = new Map(); // `会議の id:user_id` → {url, ticket, at} まだ使っていない入場券（ADR 069）
@@ -103,10 +104,10 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
   async function summon(user, c, to) {
     const who = U.withSan(U.callName(user)); const room = P.ZONES[c.zone];
     push.pushTo(to.filter((id) => !isOnline(id)), { title: `${who}が会議に呼んでいます`, body: `${room}${c.note ? `「${c.note}」` : ''}`, tag: 'office-call', url: '/office/' });
-    await reach('call', P.PING_MS, to, (name, url) => P.callText(name, who, room, url));
+    await reach('call', P.PING_MS, to, null, (rows, url) => sendCall(user, rows, room, url));   // 本人の名前 → 全体チャット → 今までどおり（ADR 075）
   }
-  /** オフィスにいない人へ、Chatwork（なければ Slack）の個別で知らせる */
-  async function reach(kind, gap, to, text) {
+  /** オフィスにいない人へ、Chatwork（なければ Slack）の個別で知らせる。all を渡すと、送り方をまるごと任せる */
+  async function reach(kind, gap, to, text, all) {
     const now = Date.now(); const base = (process.env.APP_URL || '').replace(/\/$/, '');
     if (!base.startsWith('https://') || !U.canAnnounce(now) || !(await F.isOpen('ping'))) return;
     for (const [k, at] of pinged) if (now - at > P.LETTER_PING_MS) pinged.delete(k);
@@ -114,6 +115,7 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     far.forEach((id) => pinged.set(`${kind}:${id}`, now));
     try {
       const rows = ok(await supabase.from('users').select('id, full_name, nickname, chatwork_dm_id, chatwork_direct_room_id, slack_dm_id').in('id', far).eq('is_active', true));
+      if (all) return await all(rows, `${base}/office/`);
       for (const u of rows) {
         const body = text(U.withSan(U.callName(u)), `${base}/office/`);
         const r = await notifyMember(u, { chatwork: body, slack: body }, { privateOnly: true, noForward: true });
