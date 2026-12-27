@@ -102,6 +102,11 @@ dialog textarea,#cl-note{width:100%;border:2px solid var(--line);border-radius:1
 #gd-card{position:fixed;width:min(350px,calc(100vw - 20px));background:var(--cream);border-radius:22px;padding:14px 18px 14px 96px;min-height:124px;box-shadow:0 5px 0 var(--line),0 14px 34px #22315a66;pointer-events:auto}#gd-card img{position:absolute;left:8px;top:14px;width:82px;height:92px;object-fit:contain}
 #gd-card h2{margin:0;font-size:18px;line-height:1.35;font-weight:800}#gd-n{float:right;font-size:13px;font-weight:700;color:var(--deep);line-height:24px}#gd-p{margin:4px 0 10px;font-size:15px;line-height:1.55}#gd-card .row button{font-size:14px;padding:0 13px}#gd-next{background:var(--teal)!important;color:var(--cream);box-shadow:0 3px 0 var(--deep)}
 .in-modal #gd-card .row{display:none}@media(prefers-reduced-motion:reduce){#gd-ring{animation:none}}@media(max-width:820px){#guide-btn{position:fixed;left:10px;bottom:78px;width:44px}}
+#tr-up{position:fixed;inset:0;pointer-events:none;z-index:34;text-align:center}#tr-lv{position:absolute;left:12px;right:12px;bottom:max(76px,9vh)}#tr-b{display:inline-block;background:var(--sun);border-radius:99px;padding:4px 28px 6px;font-size:clamp(22px,3.2vw,34px);font-weight:800;line-height:1.3;box-shadow:0 5px 0 #d79f00}
+#tr-t{margin:12px 0 10px;font-size:clamp(24px,4vw,46px);line-height:1.25;font-weight:800;color:#fff;text-shadow:0 3px 0 var(--deep),0 0 20px var(--deep),0 0 6px var(--deep)}#tr-s{display:inline-block;margin:0;background:#fffaf0ee;border-radius:14px;padding:4px 18px 5px;font-weight:700}#tr-lv:not([hidden])>*{animation:tr .5s cubic-bezier(.3,1.6,.5,1) both}@keyframes tr{from{opacity:0;transform:scale(.6)}}
+#tr-skip{position:absolute;right:14px;top:14px;pointer-events:auto}.showing>header,.showing #dock,.showing #keys,.showing #hint,.showing #mail,.showing .tag b{display:none!important}
+#tc-lv{font-size:22px;font-weight:800;color:var(--deep);margin:4px 0 8px}.tc-track{height:20px;border-radius:10px;background:#eadfca;overflow:hidden}#tc-bar{height:100%;border-radius:10px;background:linear-gradient(90deg,#55c4cf,#7fd48c 60%,#ffcb1f)}#tc-live{background:#d9efec;border-radius:12px;padding:6px 12px;font-weight:700}#tc-road{list-style:none;margin:12px 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}#tc-road li{background:#fff;border-radius:10px;padding:3px 10px;font-size:14px;font-weight:700;color:#6d7690}#tc-road .done{color:var(--deep)}#tc-road .on{background:var(--teal);color:var(--cream)}
+@media(prefers-reduced-motion:reduce){#tr-lv>*{animation:none!important}}
 #cast-btn,#cast,#call-btn,#t-call,#room-call{display:none!important}
 h1 a{color:inherit;text-decoration:none}
 </style>
@@ -198,6 +203,8 @@ h1 a{color:inherit;text-decoration:none}
 <dialog id="dl-write"><form><h2 id="lw-title"></h2><p>何をそえますか？</p><div class="chips" id="lw-items"></div><textarea id="lw-in" rows="3" maxlength="200" required placeholder="例：きのうの編集、すごく助かりました！" aria-label="ひとこと"></textarea><p class="hint">相手がオフィスにいなくても、HFSのホームに届きます。</p><div class="row"><button id="lw-go">席に置く</button><button type="button" data-close>やめる</button></div></form></dialog>
 <dialog id="dl-open"><div id="lo-item"></div><h2 id="lo-title"></h2><p id="lo-body"></p><div class="row"><button type="button" id="lo-thanks">お礼を伝える</button><button type="button" id="lo-next">次を開ける</button><button type="button" data-close>閉じる</button></div></dialog>
 <dialog id="dl-call"><form><h2>会議に呼ぶ</h2><p>だれを呼びますか？</p><ul id="cl-who"></ul><p>どの部屋に集まりますか？</p><div class="chips" id="cl-zone"></div><input id="cl-note" maxlength="60" placeholder="ひとこと（例：5分だけ相談したいです！）" aria-label="ひとこと" autocomplete="off"><div class="row"><button id="cl-go">呼ぶ</button><button type="button" data-close>やめる</button></div></form></dialog>
+<section id="tr-up" hidden><button type="button" id="tr-skip">とばす</button><div id="tr-lv" hidden role="status"><div id="tr-b"></div><p id="tr-t"></p><p id="tr-s"></p></div></section>
+<dialog id="dl-tree"><h2>みんなの木</h2><p id="tc-lv"></p><div class="tc-track"><div id="tc-bar"></div></div><p id="tc-next"></p><p id="tc-live" hidden>いま会議中です。終わると、木が育ちます！</p><ul id="tc-road" aria-label="木の育ち方"></ul><p>HARUKA TALKの会議で、みんなが話すほど育ちます。<br><span id="tc-bonus"></span></p><div class="row"><button type="button" id="tc-again">育った場面をもう一度</button><button type="button" data-close>閉じる</button></div></dialog>
 <div id="guide" popover="manual" hidden><div id="gd-ring" hidden></div><section id="gd-card" aria-live="polite" aria-label="使い方ガイド"><img src="img/26.png" alt=""><span id="gd-n"></span><h2 id="gd-t"></h2><p id="gd-p"></p><div class="row"><button type="button" id="gd-next"></button><button type="button" id="gd-skip">とばす</button><button type="button" id="gd-x">ガイドを閉じる</button></div></section></div>
 <div id="toast" role="status"></div>
 <script>window.HFS_OFFICE = 1;</script>
@@ -211,5 +218,6 @@ h1 a{color:inherit;text-decoration:none}
 <script src="js/chat.js"></script>
 <script src="js/play.js"></script>
 <script src="js/guide.js"></script>
+<script src="js/tree.js"></script>
 </body>
 </html>

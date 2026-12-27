@@ -88,6 +88,12 @@
   }
 
   let meeting = false, talk = null, goal = null, user = null;
+  /* 庭の「みんなの木」（js/tree.js）に貸す口。場面のあいだ、出演する子は木の側が動かし、終わったら元の場所へもどす */
+  let acting = null; const stageOf = { scene, mat: plain, onFrame: null, onTap: null, lens: null,
+    begin(ids, n) { closeTalk(); hideList(); hideCast(); hideCall(); keys.clear(); goal = null; mark.visible = false; acting = [me, ...ids.map(id => folk.find(f => f.d.id === id)).filter(f => f && f !== me && !f.away)].slice(0, n); for (const f of acting) { f.cast = { x: P(f).x, z: P(f).z, ry: f.root.rotation.y, face: f.face }; f.path = []; f.emote = null; } return acting; },
+    end() { for (const f of acting ?? []) { const c = f.cast; f.cast = null; f.root.position.set(c.x, 0, c.z); f.root.rotation.y = c.ry; f.face = c.face; f.bubT = 0; if (f !== me) { f.mode = meeting ? 'meet' : 'back'; f.wait = 1 + Math.random() * 4; } } acting = null; },
+    say: (f, s, sec) => say(f, s, sec), go: (x, z) => { closeTalk(); goal = null; view.all = false; showAll(); return go(me, x, z); }, arrived: () => !me.path.length,
+    gap: (x, y, z) => { V.set(P(me).x, .9, P(me).z); const d = cam.position.clone().sub(V), q = new THREE.Vector3(x, y, z), k = Math.max(0, Math.min(1, q.clone().sub(V).dot(d) / d.lengthSq())); return q.distanceTo(d.multiplyScalar(k).add(V)); } };
   function gather() {
     meeting = !meeting; $('#call').setAttribute('aria-pressed', meeting); $('#call span').textContent = meeting ? '解散する' : 'みんな集合';
     if (!meeting) { say(me, 'ありがとう、解散！'); folk.forEach(f => { if (f !== me) { f.mode = 'home'; go(f, ...f.d.home); emote(f, 'wave', 1.2); } }); return; }
@@ -116,6 +122,7 @@
     view.at.lerp(view.all ? V.set(0, 0, 2.5) : V.set(P(me).x, .7, P(me).z), k); view.d += ((view.all ? 62 * wide : view.dist) - view.d) * k;
     const p = view.all ? Math.max(view.pitch, .8) : view.pitch;
     cam.position.set(view.at.x + Math.sin(view.yaw) * Math.cos(p) * view.d, view.at.y + Math.sin(p) * view.d, view.at.z + Math.cos(view.yaw) * Math.cos(p) * view.d); cam.lookAt(view.at);
+    if (acting) { stageOf.lens(cam); view.at.set(-14, .7, 21.4); }
     for (const w of office.walls) w.m.visible = cam.position.x * w.nx + cam.position.z * w.nz < w.d - .5;
     for (const z of ZONES) z.sprite.material.opacity = view.all ? 1 : Math.min(1, Math.max(0, (Math.hypot(z.at[0] - P(me).x, z.at[1] - P(me).z) - 2) / 3), Math.max(0, (z.sprite.position.distanceTo(cam.position) - view.d) / 3));
     for (const z of ZONES) { const q = view.all ? 1.9 * Math.min(wide, 1.7) : 1; z.sprite.scale.set(4.1 * q, .96 * q, 1); }
@@ -216,10 +223,11 @@
   const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const mark = new THREE.Mesh(new THREE.RingGeometry(.28, .42, 28), new THREE.MeshBasicMaterial({ color: C.yellow, transparent: true })); mark.rotation.x = -Math.PI / 2; mark.position.y = .07; mark.visible = false; scene.add(mark);
   function press(x, y) {
+    if (acting) return;
     let hit = null, best = 1; const unit = innerHeight / (2 * Math.tan(cam.fov * Math.PI / 360));
     for (const f of everyone()) { if (f === me) continue; V.set(P(f).x, f.height * .55, P(f).z); const d = V.distanceTo(cam.position); V.project(cam); if (V.z > 1) continue; const px = unit / d, q = Math.hypot(((V.x + 1) / 2 * innerWidth - x) / Math.max(20, px * .7), ((1 - V.y) / 2 * innerHeight - y) / Math.max(22, px * f.height * .6)); if (q < best) { best = q; hit = f; } }
     hideList(); if (hit) { visit(hit); return; }
-    ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), cam); const p = ray.ray.intersectPlane(ground, new THREE.Vector3()); if (!p || p.x < WORLD.x0 || p.x > WORLD.x1 || p.z < WORLD.z0 || p.z > WORLD.z1) return;
+    ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), cam); if (stageOf.onTap?.(ray)) return; const p = ray.ray.intersectPlane(ground, new THREE.Vector3()); if (!p || p.x < WORLD.x0 || p.x > WORLD.x1 || p.z < WORLD.z0 || p.z > WORLD.z1) return;
     closeTalk(); goal = null; if (go(me, p.x, p.z)) { const e = me.path[me.path.length - 1]; mark.position.x = e[0]; mark.position.z = e[1]; mark.visible = true; }
   }
 
@@ -357,17 +365,17 @@
   function frame(now) {
     const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt;
     if (picking) { pickFrame(dt); requestAnimationFrame(frame); return; }
-    for (const f of folk) { f.root.visible = !f.away; think(f, dt); step(f, dt); } for (const f of guests) step(f, dt);
+    for (const f of folk) { f.root.visible = !f.away || !!f.cast; if (f.cast) continue; think(f, dt); step(f, dt); } for (const f of guests) step(f, dt);
     if (goal) { if (dist(goal, me) < 1.75) openTalk(goal); else if (!me.path.length || (T % 1 < dt && goal.path.length)) { if (!go(me, P(goal).x, P(goal).z) || (!goal.path.length && dist(goal, me) < 2.9 && me.path.length < 2 && Math.hypot(me.path[0][0] - P(me).x, me.path[0][1] - P(me).z) < .3)) { dist(goal, me) < 3.2 ? openTalk(goal) : goal = null; } } }
     if (talk && dist(talk, me) > 4.5) closeTalk();
     const s = folk[9], w = folk[22]; office.drone.position.set(13 + Math.sin(T * .7) * 2.2, 3.4 + Math.sin(T * 1.9) * .3, 21.4 + Math.cos(T * .7) * 1.6); office.drone.rotation.set(Math.cos(T * .7) * .12, T * .7 + 1.57, 0); office.props.forEach((p, i) => p.rotation.y = T * 34 * (i % 2 ? 1 : -1)); if (s !== me && !s.path.length && !s.emote && s.mode === 'home' && s !== talk) turn(s, office.drone.position.x, office.drone.position.z);
     const rx = P(w).x + Math.sin(w.root.rotation.y + 1.9) * 1.05, rz = P(w).z + Math.cos(w.root.rotation.y + 1.9) * 1.05; office.robot.position.x += (rx - office.robot.position.x) * Math.min(1, dt * 4); office.robot.position.z += (rz - office.robot.position.z) * Math.min(1, dt * 4); office.robot.position.y = Math.abs(Math.sin(T * 3)) * .08; office.robot.rotation.y = w.root.rotation.y;
     office.clouds.forEach((c, i) => { c.position.x += dt * (.25 + i * .05); if (c.position.x > 60) c.position.x = -60; });
     if (mark.visible) { mark.scale.setScalar(1 + Math.sin(T * 8) * .12); if (!me.path.length) mark.visible = false; }
-    camera(dt); const R = view.all ? 40 : 24, sc = sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
+    stageOf.onFrame?.(dt); camera(dt); const R = view.all ? 40 : 24, sc = sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
     sun.target.position.copy(view.at); sun.position.set(view.at.x - 14, 32, view.at.z + 17);
     renderer.render(scene, cam); for (const f of folk) f.away ? f.el.style.display = 'none' : label(f, dt); for (const f of guests) label(f, dt);
-    const nr = !talk && !goal && !view.all && nearest(); $('#hint').hidden = !nr; if (nr) $('#hint-n').textContent = nr.d.name;
+    const nr = !talk && !goal && !view.all && !acting && nearest(); $('#hint').hidden = !nr; if (nr) $('#hint-n').textContent = nr.d.name;
     requestAnimationFrame(frame);
   }
   $('#hint').onclick = () => { const f = nearest(); if (f) openTalk(f); };
@@ -384,8 +392,8 @@
     $('#p-quick').onclick = () => { const f = folk[cur]; closePick(); if (f === me) { store.set('me', f.d.id); emote(f, 'cheer', 1.6); } else become(f); };
   }
   const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); const skip = store.get('skip'); store.set('skip', ''); if (!skip && (window.HFS_OFFICE || !store.get('me'))) openPick(); else byHash();
-  window.__office = { gifts, photos, goZone: id => { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...ZONES.find(z => z.id === id).view); }, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+  window.__office = { stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone: id => { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...ZONES.find(z => z.id === id).view); }, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
     say: (id, s) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) say(f, s.length > 24 ? s.slice(0, 24) + '…' : s, 5); },
-    state: () => { const m = me.d.made && Made.all().find(x => x.id === me.d.id); const e = me.path.length ? me.path[me.path.length - 1] : [P(me).x, P(me).z]; return { char: me.d.id, code: m ? toCode(m.sel) : '', x: e[0], z: e[1], face: me.face, emote: me.emoteT > 0 ? me.emote : null }; },
+    state: () => { const m = me.d.made && Made.all().find(x => x.id === me.d.id); const e = me.path.length ? me.path[me.path.length - 1] : [P(me).x, P(me).z]; return { char: me.d.id, code: m ? toCode(m.sel) : '', x: me.cast?.x ?? e[0], z: me.cast?.z ?? e[1], face: me.face, emote: me.emoteT > 0 ? me.emote : null }; },
     openPick, folk, view, info: () => renderer.info.render, visit: id => visit(folk.find(f => f.d.id === id)), pos: () => [P(me).x, P(me).z], talking: () => talk?.d.name ?? null, gather, setSky: s => { sky = s; paint(); } };
 })();
