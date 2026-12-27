@@ -56,7 +56,7 @@
   $('#finger-btn').onclick = () => window.officePlay?.invite(null, true, room());
   lockBtn.onclick = async () => {
     const zone = room(); if (!zone || lockBtn.disabled) return; const on = !lockOf(zone)?.open; lockBtn.disabled = true;
-    try { await Q.sync(); const d = await Q.api('/lock', { zone, on }); acted = Date.now(); setLocks(d.locks); O.toast(on ? 'ロックしました。話し声は中の人だけに見え、入るには中の人のOKがいります' : 'ロックをはずしました'); } catch (e) { O.toast(e.message); } finally { lockBtn.disabled = false; }
+    try { await Q.sync(); const d = await Q.api('/lock', { zone, on }); acted = Date.now(); setLocks(d.locks); O.toast(on && d.talk === 'fail' ? '部屋はロックしましたが、通話のロックは届きませんでした。通話のURLを知っている人は、入れてしまいます' : on ? 'ロックしました。話し声は中の人だけに見え、入るには中の人のOKがいります' : 'ロックをはずしました'); } catch (e) { O.toast(e.message); } finally { lockBtn.disabled = false; }
   };
   function setLocks(l) { locks = l; O.shut(l.map(x => ({ id: x.zone, open: x.open, box: cfg.rooms[x.zone].box, name: cfg.rooms[x.zone].name }))); drawLock(); note(); }
 
