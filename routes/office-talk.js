@@ -26,7 +26,7 @@ module.exports = function officeTalk(router, { wrap, gate, online, isOnline, cal
       if (t && (!on || t.url !== url)) { if (await L.sendLock(t.url, false) === 'fail' && now - t.at < L.TTL_SEC * 1000) { if (!on) return 'fail'; } else told.delete(zone); }
       if (!on || !url) return 'off';
       if (told.has(zone) && told.get(zone).url === url && now - t.at < L.RENEW_MS) return 'ok';
-      const base = (process.env.APP_URL || '').replace(/\/$/, '');
+      const base = U.appBase();
       const r = await L.sendLock(url, true, base.startsWith('https://') ? `${base}/office/` : null);
       if (r === 'ok') told.set(zone, { url, at: now });
       return r;
