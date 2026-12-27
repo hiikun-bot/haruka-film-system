@@ -71,6 +71,45 @@ test('ロック：全員が出たら外れる。画面が隠れただけなら3�
   await at(A, ...MEET); await call(A, '/lock', { zone: 'meet', on: true }); expect((await at(A, 0, 20)).locks).toEqual([]);
   await at(A, ...MEET); await call(A, '/lock', { zone: 'meet', on: true }); await call(A, '/leave', {}); expect((await at(C, 20, 20)).locks).toEqual([]);
 });
+describe('ノック：ロック中の部屋には、中の人のOKで入る', () => {
+  const OUT = [1, -5]; const answer = (who, user, ok) => call(who, '/knock/answer', { zone: 'meet', user: user.id, ok });
+  beforeEach(async () => { await at(A, ...MEET); await at(B, 20, 20); await at(C, ...OUT); await call(A, '/lock', { zone: 'meet', on: true }); mockPush.mockClear(); });
+  test('どうぞ：入れて、言葉も届く。出たら、もう一度ノックがいる', async () => {
+    expect(await call(C, '/knock', { zone: 'meet', on: true })).toMatchObject({ knock: { zone: 'meet', state: 'wait' }, knocks: [], locks: [{ open: false }] });
+    expect((await at(A, ...MEET)).knocks).toEqual([{ user: C.id, zone: 'meet' }]);
+    expect((await at(B, 20, 20)).knocks).toEqual([]);                                  // 外の人には、だれがノックしたかを見せない
+    expect((await answer(A, C, true)).knocks).toEqual([]);
+    expect(await at(C, ...OUT)).toMatchObject({ knock: { state: 'ok' }, locks: [{ open: true }] });
+    expect(await at(C, 1, -9)).toMatchObject({ knock: null, locks: [{ open: true }] });
+    await at(B, 2, -9); await talk(A, C); expect((await at(C, 1, -9)).talks[0].body).toBe('ひみつの相談');
+    expect((await at(C, ...OUT)).locks[0].open).toBe(false); expect((await at(C, 1, -9)).locks[0].open).toBe(false);
+  });
+  test('返事できるのは中の人だけ。ノックした本人やほかの人は、自分で通せない', async () => {
+    await call(C, '/knock', { zone: 'meet', on: true });
+    expect((await answer(C, C, true)).status).toBe(403); expect((await answer(B, C, true)).status).toBe(403);
+    await at(C, 1, -9); expect((await answer(C, C, true)).status).toBe(403);             // むりに入っても、中の人にはならない
+    expect((await at(C, 1, -9)).locks[0].open).toBe(false);
+    await answer(A, B, true); expect((await at(B, 20, 20)).locks[0].open).toBe(false);   // ノックしていない人は通さない
+  });
+  test('あとで・やめる・続けてのノック・時間切れ', async () => {
+    await call(C, '/knock', { zone: 'meet', on: true }); await answer(A, C, false); await answer(A, C, true);   // 先の返事で決まる
+    expect(await at(C, ...OUT)).toMatchObject({ knock: { state: 'no' }, locks: [{ open: false }] });
+    expect((await call(C, '/knock', { zone: 'meet', on: true })).status).toBe(429);
+    now += T.AGAIN_MS + 1; await at(A, ...MEET); await at(C, ...OUT);
+    expect((await call(C, '/knock', { zone: 'meet', on: true })).knock.state).toBe('wait');
+    expect((await call(C, '/knock', { zone: 'meet', on: false })).knock).toBe(null); expect((await at(A, ...MEET)).knocks).toEqual([]);
+    now += T.AGAIN_MS + 1; await at(A, ...MEET); await at(C, ...OUT); await call(C, '/knock', { zone: 'meet', on: true }); await answer(A, C, true);
+    now += T.KNOCK_MS / 2 + 1; await at(A, ...MEET); now += T.KNOCK_MS / 2; await at(A, ...MEET); expect((await at(C, 1, -9)).locks[0].open).toBe(false);
+  });
+  test('ロックがはずれたら、ノックも消える。画面を見ていない中の人には、端末に知らせる', async () => {
+    await call(C, '/knock', { zone: 'meet', on: true }); expect(mockPush).not.toHaveBeenCalled();
+    await call(A, '/lock', { zone: 'meet', on: false }); expect(await at(C, ...OUT)).toMatchObject({ knock: null, locks: [] });
+    await call(A, '/lock', { zone: 'meet', on: true }); now += T.AGAIN_MS + 1; await at(C, ...OUT); await call(C, '/knock', { zone: 'meet', on: true });
+    expect(mockPush.mock.calls.map((c) => c[0])).toEqual([[A.id]]);
+    for (const bad of [{ zone: 'constructor', on: true }, { zone: 'meet' }]) expect((await call(C, '/knock', bad)).status).toBe(400);
+    expect((await call(A, '/knock/answer', { zone: 'meet', user: 'x', ok: true })).status).toBe(400);
+  });
+});
 test('形のおかしい入力は断り、長い言葉はまわりに見せない', async () => {
   await at(A, ...MEET); await at(B, 1, -9);
   for (const bad of [{ zone: 'constructor', on: true }, { zone: 'desk', on: true }, { zone: 'meet' }, {}]) expect((await call(A, '/lock', bad)).status).toBe(400);

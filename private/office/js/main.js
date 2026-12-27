@@ -54,13 +54,14 @@
     for (const r of rows) { // ロープと札で、ロック中だと外から分かるようにする
       const [a, b, c, d] = r.box, g = new Bag(), w = c - a, h = d - b; for (const y of [.55, .95]) g.add(G.box, C.yellow, [(a + c) / 2, y, b], [0, 0, 0], [w, .07, .07]).add(G.box, C.yellow, [(a + c) / 2, y, d], [0, 0, 0], [w, .07, .07]).add(G.box, C.yellow, [a, y, (b + d) / 2], [0, 0, 0], [.07, .07, h]).add(G.box, C.yellow, [c, y, (b + d) / 2], [0, 0, 0], [.07, .07, h]);
       for (const [x, z] of [[a, b], [c, b], [a, d], [c, d], [(a + c) / 2, d], [(a + c) / 2, b]]) g.add(G.cyl, C.teal, [x, .55, z], [0, 0, 0], [.09, 1.1, .09]).add(G.ball, C.yellow, [x, 1.14, z], [0, 0, 0], .13); ropes.add(g.mesh(plain)); if (r.open) continue; // 中の人の手前は、札でふさがない
-      const k = document.createElement('canvas'); k.width = 384; k.height = 96; const q = k.getContext('2d'); q.fillStyle = '#22315a'; q.beginPath(); q.roundRect(4, 4, 376, 88, 44); q.fill(); q.fillStyle = '#fffaf0'; q.font = '800 46px "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🔒 ロック中', 192, 52);
+      const k = document.createElement('canvas'); k.width = 384; k.height = 96; const q = k.getContext('2d'); q.fillStyle = '#22315a'; q.beginPath(); q.roundRect(4, 4, 376, 88, 44); q.fill(); q.fillStyle = '#fffaf0'; q.font = '800 38px "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🔐 ノックして入る', 192, 52);
       const m = new THREE.CanvasTexture(k); m.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: m, transparent: true, depthWrite: false, toneMapped: false })); s.scale.set(2.6, .65, 1); s.position.set((a + c) / 2, 1.95, d); ropes.add(s);
     }
   }
+  const door = (r, id) => window.officeTalk ? officeTalk.door(r.id, id) : toast(`${r.name}はロック中です`);
   const go = (f, x, z) => {
     if (f !== me || !barred) { f.path = Nav.path(P(f).x, P(f).z, x, z); return f.path.length > 0; }
-    const old = [Nav.solids, Nav.g]; [Nav.solids, Nav.g] = barred; try { const r = closed(x, z); if (r) toast(`${r.name}はロック中です。用があるときは、個別チャットで声をかけてください`); f.path = Nav.path(P(f).x, P(f).z, x, z); } finally { [Nav.solids, Nav.g] = old; } return f.path.length > 0;
+    const old = [Nav.solids, Nav.g]; [Nav.solids, Nav.g] = barred; try { const r = closed(x, z); if (r) door(r); f.path = Nav.path(P(f).x, P(f).z, x, z); } finally { [Nav.solids, Nav.g] = old; } return f.path.length > 0;
   };
   const turn = (f, x, z) => { f.face = Math.atan2(x - P(f).x, z - P(f).z); };
   const emote = (f, k, sec = 2.4) => { f.emote = k; f.emoteT = sec; };
@@ -185,7 +186,7 @@
   function closeTalk() { if (!talk) return; clearInterval(typing); talk.wait = 3; if (talk.mode !== 'meet') { talk.mode = 'back'; } talk = null; box.hidden = true; document.body.classList.remove('talking'); }
   $('#bye').onclick = closeTalk; $('#become').onclick = () => { const f = talk; closeTalk(); become(f); };
   function become(f) { if (f === me) return; const old = me; me = f; f.path = []; goal = null; old.mode = meeting ? 'meet' : 'back'; old.wait = 4; if (f.mode === 'meet') f.mode = 'back'; store.set('me', f.d.id); emote(f, 'cheer', 1.6); mine(); drawCast(); toast(`${f.d.name}になりました`); }
-  function visit(f) { if (f === me) return; closeTalk(); if (f.guest && closed(P(f).x, P(f).z)) { toast(`${f.d.name}はロック中の部屋にいます。個別チャットをひらきました`); window.officeChat?.open(f.guest); return; } view.all = false; showAll(); goal = f; go(me, P(f).x, P(f).z); hideList(); }
+  function visit(f) { if (f === me) return; closeTalk(); if (f.guest && closed(P(f).x, P(f).z)) { door(closed(P(f).x, P(f).z), f.guest); return; } view.all = false; showAll(); goal = f; go(me, P(f).x, P(f).z); hideList(); }
   const nearest = () => everyone().filter(f => f !== me && dist(f, me) < 2.3).sort((a, b) => dist(a, me) - dist(b, me))[0];
 
   /* ---- 一覧 ---- */

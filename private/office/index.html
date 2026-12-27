@@ -110,6 +110,7 @@ dialog textarea,#cl-note{width:100%;border:2px solid var(--line);border-radius:1
 .tag p.pop{white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:min(250px,62vw);font-size:16px;line-height:1.45;padding:9px 15px;border-radius:18px;margin-bottom:14px;position:relative;left:var(--s,0px);box-shadow:0 3px 0 var(--line),0 6px 16px #22315a40;transform-origin:50% 115%;animation:pop .42s cubic-bezier(.3,1.7,.5,1)}
 .tag p.pop::after{content:"";position:absolute;left:clamp(18px,calc(50% - var(--s,0px)),calc(100% - 18px));bottom:-9px;margin-left:-9px;border:9px solid transparent;border-top-color:#fff;border-bottom:0}.tag.me p.pop{background:#d9efec}.tag.me p.pop::after{border-top-color:#d9efec}.tag p.hush{background:var(--navy);color:var(--cream)}.tag p.hush::after{border-top-color:var(--navy)}
 @keyframes pop{0%{transform:scale(.2);opacity:0}60%{opacity:1}100%{transform:scale(1)}}@media(prefers-reduced-motion:reduce){.tag p.pop{animation:none}}
+#kn{position:fixed;top:84px;left:50%;translate:-50% 0;width:min(400px,calc(100vw - 28px));background:var(--cream);border:3px solid var(--sun);border-radius:24px;padding:14px 18px;z-index:36;box-shadow:0 5px 0 var(--line),0 14px 34px #22315a55}#kn h2{margin:0;font-size:19px;line-height:1.35;font-weight:800;overflow-wrap:anywhere}#kn p{margin:4px 0 10px}#kn .go{background:var(--sun);box-shadow:0 3px 0 #d79f00}.picking #kn,.showing #kn{display:none!important}@media(max-width:820px){#kn{top:118px}.chatting #kn{top:64px}}
 #lock-btn{position:fixed;right:14px;bottom:88px;z-index:17;font-size:14px}
 #tb{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:min(520px,calc(100vw - 20px));background:var(--cream);border-radius:22px;padding:12px 14px;z-index:25;box-shadow:0 5px 0 var(--line),0 14px 34px #22315a40;display:flex;flex-direction:column;gap:8px}
 #tb header{position:static;align-items:center;gap:6px}#tb h2{flex:1;margin:0;font-size:18px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}#tb header button{flex:none;background:#fff;font-size:14px;padding:0 12px;box-shadow:none}#tb-note{margin:0;font-size:13px;line-height:1.4;font-weight:700;color:var(--deep)}
@@ -204,6 +205,7 @@ h1 a{color:inherit;text-decoration:none}
 <div id="beacons" hidden></div>
 <button id="finger-btn" hidden>☝️ この指とまれ！</button>
 <button id="lock-btn" hidden aria-pressed="false"></button>
+<section id="kn" hidden aria-live="assertive"><h2 id="kn-t"></h2><p id="kn-p"></p><div class="row" id="kn-row"></div></section>
 <section id="tb" hidden aria-label="近くで話す">
   <header><h2 id="tb-title"></h2><button type="button" id="tb-more">広げる</button><button type="button" id="tb-call">通話</button><button type="button" id="tb-x">閉じる</button></header>
   <p id="tb-note"></p><div id="tb-log" aria-live="polite"></div>
