@@ -75,9 +75,9 @@
   }
   async function sync() {
     if (document.hidden || O.picking()) return;
-    const s = O.state(); if (!entered) { await api('/enter', s); entered = true; }
+    const s = O.state(), sentAt = Date.now(); if (!entered) { await api('/enter', s); entered = true; }
     const d = await api('/sync', { ...s, after: last }); last = Math.max(last, d.last); const was = [...on].sort().join(); on = new Set(d.online.map(x => x.id));
-    O.setGuests(d.online.filter(x => people.has(x.id)).map(x => ({ ...x, name: nameOf(x.id), lv: window.officePlay?.level(x.id) }))); window.officeTalk?.sync(d); take(d.messages); window.officePlay?.calls(d.calls ?? []); if (!box.hidden && peer === null && was !== [...on].sort().join()) drawPeople();
+    O.setGuests(d.online.filter(x => people.has(x.id)).map(x => ({ ...x, name: nameOf(x.id), lv: window.officePlay?.level(x.id) }))); window.officeTalk?.sync(d, sentAt); take(d.messages); window.officePlay?.calls(d.calls ?? []); if (!box.hidden && peer === null && was !== [...on].sort().join()) drawPeople();
   }
   let fails = 0; const loop = async () => { try { await sync(); fails = 0; } catch (e) { fails++; if (e.status === 401) { O.setGuests([]); O.toast('ログインが切れました。開き直してください'); return; } if (fails === 3) O.toast('通信が切れています。つなぎ直しています'); } setTimeout(loop, !fails && window.officeTalk?.busy() ? 1200 : Math.min(30000, 3000 * 2 ** Math.min(fails, 4))); };
   addEventListener('pagehide', () => { if (entered) navigator.sendBeacon('/api/haruka/office/leave', new Blob(['{}'], { type: 'application/json' })); });

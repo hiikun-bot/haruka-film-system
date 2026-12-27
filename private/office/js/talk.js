@@ -1,5 +1,6 @@
 /* 近くで話す（吹き出し）と部屋のロック：HFS の中（/office/）だけ。
-   近くで話した言葉は、そのとき近くにいた人にも見える。部屋をロックすると、中の人だけに見え、外の人には「🔒 …」だけ出る */
+   近くで話した言葉は、そのとき近くにいた人にも見える。部屋をロックすると、中の人だけに見え、外の人には「🔒 …」だけ出る。
+   ロック中の部屋に入るには、ノックして、中の人の「どうぞ」をもらう */
 (() => {
   const Q = window.officeChat, O = window.__office; if (!Q || !O) return;
   const $ = s => document.querySelector(s), el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s != null) e.textContent = s; return e; };
@@ -55,12 +56,37 @@
   $('#finger-btn').onclick = () => window.officePlay?.invite(null, true, room());
   lockBtn.onclick = async () => {
     const zone = room(); if (!zone || lockBtn.disabled) return; const on = !lockOf(zone)?.open; lockBtn.disabled = true;
-    try { await Q.sync(); setLocks((await Q.api('/lock', { zone, on })).locks); O.toast(on ? 'ロックしました。話し声は、この部屋の中の人だけに見えます' : 'ロックをはずしました'); } catch (e) { O.toast(e.message); } finally { lockBtn.disabled = false; }
+    try { await Q.sync(); const d = await Q.api('/lock', { zone, on }); acted = Date.now(); setLocks(d.locks); O.toast(on ? 'ロックしました。話し声は中の人だけに見え、入るには中の人のOKがいります' : 'ロックをはずしました'); } catch (e) { O.toast(e.message); } finally { lockBtn.disabled = false; }
   };
   function setLocks(l) { locks = l; O.shut(l.map(x => ({ id: x.zone, open: x.open, box: cfg.rooms[x.zone].box, name: cfg.rooms[x.zone].name }))); drawLock(); note(); }
 
-  function sync(d) {
-    if (!cfg) return; if (d.locks) setLocks(d.locks); const me = Q.me();
+  /* ---- ノック：ロック中の部屋には、中のだれか1人が「どうぞ」を押すと入れる ---- */
+  const kn = $('#kn'); let acted = 0, ask = null, mine = null, knocks = [], knKey = '';
+  const knock = async on => { const z = on ? ask.zone : mine.zone; try { const d = await Q.api('/knock', { zone: z, on }); acted = Date.now(); ask = null; setKnock(d); } catch (e) { O.toast(e.message); } };
+  const reply = (k, ok) => async () => { try { const d = await Q.api('/knock/answer', { ...k, ok }); acted = Date.now(); setKnock(d); O.toast(ok ? `${name(k.user)}に「どうぞ」と伝えました` : `${name(k.user)}に「あとで」と伝えました`); } catch (e) { O.toast(e.message); } };
+  function setKnock(d) {
+    if (!d) return; const was = mine; if (d.locks) setLocks(d.locks); knocks = d.knocks ?? []; mine = d.knock?.state === 'wait' ? d.knock : null;
+    if (was && !mine) {
+      const z = was.zone, l = lockOf(z), r = cfg.rooms[z].name;
+      if (d.knock?.state === 'ok') { O.toast(`「どうぞ！」と返事がありました。${r}に入ります`); O.goZone(z); }
+      else if (d.knock?.state === 'no') O.toast('いまは取り込み中のようです。急ぎのときは、個別チャットで声をかけてください');
+      else if (!l) O.toast(`${r}のロックがはずれました。そのまま入れます`);
+      else if (!quit) O.toast('返事がありませんでした。時間をおいて、もう一度ノックしてください');
+    } quit = false; if (ask && (!lockOf(ask.zone) || lockOf(ask.zone).open)) ask = null; drawKnock();
+  }
+  let quit = false;
+  function drawKnock() {
+    const k = knocks[0], key = JSON.stringify([k, knocks.length, mine, ask]); if (key === knKey) return; knKey = key; kn.hidden = !k && !mine && !ask; if (kn.hidden) return;
+    const r = z => cfg.rooms[z].name, set = (t, p, ...bs) => { $('#kn-t').textContent = t; $('#kn-p').textContent = p; $('#kn-row').replaceChildren(...bs.map(([s, f, go]) => { const b = el('button', go ? 'go' : '', s); b.onclick = async () => { if (b.disabled) return; b.disabled = true; try { await f(); } finally { b.disabled = false; } }; return b; })); };
+    if (k) set(`🚪 ${name(k.user)}がノックしています`, `${r(k.zone)}に入ってもらいますか？${knocks.length > 1 ? `（ほかに${knocks.length - 1}人）` : ''}`, ['どうぞ', reply(k, true), true], ['あとで', reply(k, false)]);
+    else if (mine) set(`🚪 ${r(mine.zone)}をノックしました`, '中の人の返事を待っています…', ['やめる', () => { quit = true; return knock(false); }]);
+    else set(`🔐 ${r(ask.zone)}はロック中です`, '中にいる人がOKすると、入れます', ['🚪 ノックする', () => knock(true), true], ...(ask.id ? [['個別チャット', () => { const id = ask.id; ask = null; drawKnock(); Q.open(id); }]] : []), ['とじる', () => { ask = null; drawKnock(); }]);
+  }
+  function door(zone, id = null) { if (!cfg || mine?.zone === zone) return; ask = { zone, id }; drawKnock(); }
+
+  function sync(d, sentAt = Infinity) {
+    if (!cfg) return; if (sentAt > acted) setKnock(d); // 押す前に出した通信の返事は、古いので使わない
+    const me = Q.me();
     for (const t of d.talks ?? []) {
       if (seen.has(t.id)) continue; seen.add(t.id); if (t.from === me) continue; last = Date.now();
       O.speak(t.from, t.body ?? '🔒 …', t.body == null);
@@ -76,5 +102,5 @@
     if (heard && (Date.now() - heard.at > 20000 || !free() || !heard.pair.split(',').some(id => O.far(id) <= cfg.near + 2))) close();
   }, 500);
 
-  window.officeTalk = { open, close, sync, init(c) { cfg = c ?? null; }, peer: () => peer, take: (id, m) => { if (peer !== id) return false; add({ id: m.id, from: m.sender_id, body: m.body }); return true; }, busy: () => !!peer || Date.now() - last < 20000 };
+  window.officeTalk = { door, open, close, sync, init(c) { cfg = c ?? null; }, peer: () => peer, take: (id, m) => { if (peer !== id) return false; add({ id: m.id, from: m.sender_id, body: m.body }); return true; }, busy: () => !!peer || !!mine || knocks.length > 0 || Date.now() - last < 20000 };
 })();

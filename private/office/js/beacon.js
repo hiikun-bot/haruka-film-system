@@ -25,12 +25,12 @@
   function paint(o) {
     const c = o.c, ids = Object.keys(c.who).filter(i => c.who[i] === 'join'), all = c.open ? ids : [...new Set([c.from, ...ids])], me = c.who[Q.me()] === 'join' || c.from === Q.me(), key = JSON.stringify([c.note, c.url, c.shut, all, me]); if (key === o.key) return; o.key = key; o.me = me;
     const names = all.length > 3 ? `${all.slice(0, 2).map(name).join('・')}ほか${all.length - 2}人` : all.map(name).join('・');
-    o.tag.replaceChildren(el('i', '', c.shut ? '🔒' : '☝️'), el('b', '', c.shut ? 'ロック中' : me ? '参加中' : c.open ? 'この指とまれ！' : '会議に呼ばれています'), el('span', 'bc-note', c.note ? `「${c.note}」` : ''), el('span', 'bc-who', `${names}が参加中`), el('span', 'bc-far', c.shut ? `${c.room}・ロック中` : me ? `${c.room}・${all.length}人で参加中` : `${c.room}・${c.open ? 'この指とまれ！' : '会議中'} ${all.length}人`), el('em', '', c.shut ? 'いまは入れません' : me ? 'もう一度ひらく' : c.url ? '押して参加' : '押して集まる'));
-    o.tag.className = (c.shut ? 'shut' : '') + (me ? ' in' : ''); o.tag.setAttribute('aria-label', `${c.room}。${c.shut ? 'ロック中です' : `${names}が参加中。押すと参加します`}`); if (c.url) o.tag.href = c.url; else o.tag.removeAttribute('href');
+    o.tag.replaceChildren(el('i', '', c.shut ? '🔐' : '☝️'), el('b', '', c.shut ? 'ロック中' : me ? '参加中' : c.open ? 'この指とまれ！' : '会議に呼ばれています'), el('span', 'bc-note', c.note ? `「${c.note}」` : ''), el('span', 'bc-who', `${names}が参加中`), el('span', 'bc-far', c.shut ? `${c.room}・ロック中` : me ? `${c.room}・${all.length}人で参加中` : `${c.room}・${c.open ? 'この指とまれ！' : '会議中'} ${all.length}人`), el('em', '', c.shut ? '押してノック' : me ? 'もう一度ひらく' : c.url ? '押して参加' : '押して集まる'));
+    o.tag.className = (c.shut ? 'shut' : '') + (me ? ' in' : ''); o.tag.setAttribute('aria-label', `${c.room}。${c.shut ? 'ロック中です。押すとノックできます' : `${names}が参加中。押すと参加します`}`); if (c.url) o.tag.href = c.url; else o.tag.removeAttribute('href');
   }
   // 通話は、押したその場で開く（あとから開くと、ブラウザに止められる）。札はリンクなので、そのまま開く
   function enter(o, open) {
-    const c = o.c; if (c.shut) { O.toast(`${c.room}はロック中です。用があるときは、個別チャットで声をかけてください`); return; }
+    const c = o.c; if (c.shut) { window.officeTalk?.door(c.zone); return; }
     if (open && c.url) window.open(c.url, '_blank', 'noopener'); O.goZone(c.zone); if (!o.me) L.join(c); if (!c.url) O.toast(`${c.room}に集まりましょう！`);
   }
   function set(list) {
