@@ -612,6 +612,13 @@
     const q = new URLSearchParams(location.search);
     if (q.get('id')) return open(q.get('id'), true);
     await showHome();
+    // 予約サービスの知らせから: ?booking=<予約の番号>
+    if (q.get('booking')) {
+      const hit = lists && lists.mine.find(r => r.source_key === 'yoyaku:' + q.get('booking'));
+      if (hit) { history.replaceState(null, '', '?id=' + hit.id); return open(hit.id, true); }
+      if (lists) { history.replaceState(null, '', './'); toast('この予約のマップはありません（準備中か、削除されています）'); }
+      return;
+    }
     // ほかの画面から準備の窓を直接ひらく: ?new=1&template=interview&who=…&at=2027-01-08T15:00&url=…&slides=…
     if (q.get('new')) { history.replaceState(null, '', './'); meetingDialog({ pick: q.get('template'), who: q.get('who') || '', at: q.get('at') || '', meeting_url: q.get('url') || '', slides_url: q.get('slides') || '' }); }
   }
