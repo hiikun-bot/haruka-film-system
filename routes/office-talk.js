@@ -78,7 +78,7 @@ module.exports = function officeTalk(router, { wrap, online, isOnline, called, r
     knocks.set(me, { zone, at: now, state: 'wait' }); knocked.set(me, now);
     res.json(state(me));
     // 通話のタブにいて、オフィスの画面を見ていない人には、端末のお知らせで伝える
-    const away = [...inside.keys()].filter((id) => !(now - online.get(id)?.at < 6000));
+    const away = [...inside.keys()].filter((id) => !(isOnline(id) && now - online.get(id).at < 6000));
     if (away.length) push.pushTo(away, { title: `${U.withSan(U.callName(req.user))}がノックしています`, body: `${T.ROOMS[zone].name}に入ってもらいますか？`, tag: 'office-knock', url: '/office/' });
   }));
 

@@ -5,7 +5,7 @@
   const name = id => Q.san(Q.nameOf(id)), ITEM = { letter: ['✉️', '手紙'], coffee: ['☕', 'コーヒー'], donut: ['🍩', 'ドーナツ'], choco: ['🍫', 'チョコ'], flower: ['💐', '花束'] };
   const TODAY = [['hello', 'あいさつ'], ['ask', '質問する'], ['answer', '質問に答える'], ['thanks', 'お礼'], ['meet', '会議']];
   const PRIZE = ['', '', 'ふたりだけのあいさつ', 'おそろいの星かざり', 'もうすこしで記念写真', 'ふたりの記念写真'];
-  let bonds = {}, letters = [], zones = {}, peer = null, mode = null, calls = [], ringKey = '', opened = null;
+  let adding = null, bonds = {}, letters = [], zones = {}, peer = null, mode = null, calls = [], ringKey = '', opened = null;
   for (const d of document.querySelectorAll('dialog')) { d.addEventListener('click', e => { if (e.target.closest('[data-close]')) d.close(); }); d.addEventListener('keydown', e => e.stopPropagation()); }
   const chips = (box, list, on) => { box.replaceChildren(...list.map(([k, t]) => { const b = el('button', '', t); b.type = 'button'; b.dataset.k = k; b.setAttribute('aria-pressed', k === on); b.onclick = () => { for (const x of box.children) x.setAttribute('aria-pressed', x === b); }; return b; })); };
   const picked = box => box.querySelector('[aria-pressed=true]')?.dataset.k;
@@ -28,7 +28,9 @@
 
   /* ---- 置き手紙 ---- */
   let to = null;
-  function write(id) { to = id; $('#lw-title').textContent = `${name(id)}の席に置く`; $('#lw-in').value = ''; chips($('#lw-items'), Object.entries(ITEM).map(([k, [i, n]]) => [k, `${i} ${n}`]), 'coffee'); $('#dl-write').showModal(); }
+  function write(id = null) { // 相手が決まっていないとき（ポストから）は、ここで選ぶ
+    to = id; const s = $('#lw-to'); s.hidden = !!id; s.required = !id; s.replaceChildren(new Option('だれに出しますか？', ''), ...Q.people().filter(p => p.id !== Q.me()).sort((a, b) => a.name.localeCompare(b.name, 'ja')).map(p => new Option(Q.san(p.name), p.id))); s.onchange = () => { to = s.value || null; };
+    $('#lw-title').textContent = id ? `${name(id)}の席に置く` : '📮 手紙を出す'; $('#lw-in').value = ''; chips($('#lw-items'), Object.entries(ITEM).map(([k, [i, n]]) => [k, `${i} ${n}`]), 'coffee'); $('#dl-write').showModal(); }
   $('#ct-letter').onclick = () => write(peer);
   $('#dl-write form').onsubmit = guard($('#lw-go'), async () => { await Q.api('/letters', { to, item: picked($('#lw-items')), body: $('#lw-in').value }); $('#dl-write').close(); O.toast(`${name(to)}の席に置きました`); });
   function mail() { const n = letters.length; $('#mail').hidden = !n; $('#mail').textContent = `🎁 あなたの席に おみやげが${n}つ　開ける`; O.gifts(n); }
@@ -43,14 +45,15 @@
   /* ---- 会議に呼ぶ ---- */
   // open=true は「この指とまれ」：人を選ばず、だれでも入れる
   const setOpen = v => { for (const b of $('#cl-mode').children) b.setAttribute('aria-pressed', (b.dataset.k === 'open') === v); $('#cl-pick').hidden = v; $('#cl-how').hidden = !v; $('#cl-go').textContent = v ? '指を立てる' : '呼ぶ'; };
-  function invite(id, open = false, zone) {
+  function invite(id, open = false, zone, more = null) { // more：もう始まっている会議に、人を足す
+    adding = more; for (const s of ['#cl-mode', '#cl-where', '#cl-zone', '#cl-note']) $(s).hidden = !!more; $('#cl-title').textContent = more ? `${more.room}に人を呼ぶ` : '会議をひらく';
     const with_ = id ?? window.officeTalk?.peer() ?? peer; window.officeTalk?.close();
-    const list = Q.people().filter(p => p.id !== Q.me()).sort((a, b) => Q.isOn(b.id) - Q.isOn(a.id) || a.name.localeCompare(b.name, 'ja'));
-    $('#cl-who').replaceChildren(...list.map(p => { const li = el('li'), l = el('label'), i = el('input'); i.type = 'checkbox'; i.value = p.id; i.checked = p.id === with_; l.append(i, el('span', '', Q.san(p.name)), el('small', '', Q.isOn(p.id) ? 'オフィスにいます' : '')); li.append(l); return li; }));
+    const list = Q.people().filter(p => p.id !== Q.me() && !(more && (more.from === p.id || ['wait', 'join'].includes(more.who[p.id])))).sort((a, b) => Q.isOn(b.id) - Q.isOn(a.id) || a.name.localeCompare(b.name, 'ja'));
+    $('#cl-who').replaceChildren(...list.map(p => { const li = el('li'), l = el('label'), i = el('input'); i.type = 'checkbox'; i.value = p.id; const st = O.statusOf(p.id), no = st === 'work' || st === 'chat'; i.disabled = no; i.checked = p.id === with_ && !no; li.className = no ? 'no' : ''; l.append(i, el('span', '', Q.san(p.name)), el('small', '', { open: '📞 会議もOK', chat: '💬 いまはチャットだけOK', work: '🎧 作業中', call: '🔴 通話中', away: '☕ 席をはずし中' }[st] ?? (Q.isOn(p.id) ? 'オフィスにいます' : ''))); li.append(l); return li; }));
     chips($('#cl-zone'), Object.entries(zones), zones[zone] ? zone : Object.keys(zones)[0]); chips($('#cl-mode'), [['pick', '人を選んで呼ぶ'], ['open', '☝️ この指とまれ']], open ? 'open' : 'pick'); for (const b of $('#cl-mode').children) b.onclick = () => setOpen(b.dataset.k === 'open'); setOpen(open); $('#cl-note').value = ''; $('#dl-call').showModal();
   }
   $('#dl-call form').onsubmit = guard($('#cl-go'), async () => {
-    const who = [...document.querySelectorAll('#cl-who input:checked')].map(i => i.value); const open = picked($('#cl-mode')) === 'open'; if (!open && !who.length) throw new Error('呼ぶ人を選んでください'); const zone = picked($('#cl-zone'));
+    const who = [...document.querySelectorAll('#cl-who input:checked')].map(i => i.value); const open = picked($('#cl-mode')) === 'open'; if (!open && !who.length) throw new Error('呼ぶ人を選んでください'); if (adding) { const d = await Q.api('/calls/' + adding.id, { answer: 'invite', to: who }); $('#dl-call').close(); ring(d.calls); O.toast('会議に呼びました'); return; } const zone = picked($('#cl-zone'));
     const d = await Q.api('/calls', { ...(open ? { open } : { to: who }), zone, note: $('#cl-note').value.trim() }); $('#dl-call').close(); Q.close(); O.goZone(zone); ring(d.calls);
   });
   const answer = (c, a) => async () => { try { const d = await Q.api('/calls/' + c.id, { answer: a }); if (a === 'join') { Q.close(); O.goZone(c.zone); } ring(d.calls); } catch (e) { O.toast(e.message); } };
@@ -63,12 +66,12 @@
     $('#rg-title').textContent = mine ? c.open ? `☝️ ${c.room}で「この指とまれ！」` : `${c.room}で待っています` : st === 'join' ? `${c.room}で会議中` : `${name(c.from)}が会議に呼んでいます`; $('#rg-note').textContent = [mine || st === 'join' ? '' : c.room, c.note && `「${c.note}」`].filter(Boolean).join('　');
     $('#rg-who').replaceChildren(...(mine ? Object.entries(c.who).filter(([id]) => id !== me).map(([id, s]) => el('li', '', `${name(id)}：${{ wait: '返事待ち', join: '参加します！', later: 'あとで行きます' }[s]}`)) : []));
     // 通話を開くのは、押したその場で（あとから開くと、ブラウザに止められる）
-    if (mine || st === 'join') { c.url ? link('ビデオ通話を開く', () => again(c)) : btn('チャットで話す', () => Q.open(mine ? 'all' : c.from), true); btn(mine ? '終わりにする' : '抜ける', answer(c, mine ? 'end' : 'later')); }
+    if (mine || st === 'join') { c.url ? link('ビデオ通話を開く', () => again(c)) : btn('チャットで話す', () => Q.open(mine ? 'all' : c.from), true); if (!c.shut) btn('＋ 人を呼ぶ', () => invite(null, false, null, calls.find(x => x.id === c.id) ?? c)); btn(mine ? '終わりにする' : '抜ける', answer(c, mine ? 'end' : 'later')); }
     else { c.url ? link('参加する', answer(c, 'join')) : btn('参加する', answer(c, 'join'), true); btn('あとで', answer(c, 'later')); }
   }
 
   window.officePlay = {
-    invite, zones: () => zones, busyZone: z => calls.some(c => c.zone === z), join: c => answer(c, 'join')(), again,
+    invite, write, zones: () => zones, busyZone: z => calls.some(c => c.zone === z), join: c => answer(c, 'join')(), again,
     init(d) { bonds = d.bonds ?? {}; letters = d.letters ?? []; zones = d.zones ?? {}; mail(); photos(); $('#call span').textContent = '会議に呼ぶ'; $('#call').removeAttribute('aria-pressed'); $('#call').onclick = () => invite(); },
     peer(p) { peer = p; setMode(null); $('#ch-tools').hidden = !p || p === 'all'; drawBond(); },
     kind: () => mode, sent(p) { if (p === peer) { setMode(null); setTimeout(drawBond, 600); } }, level: id => bonds[id] ?? 1, calls: ring,

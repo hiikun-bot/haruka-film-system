@@ -1,6 +1,8 @@
 // utils/office.js — バーチャルオフィスの純関数（ADR 065）。DB・通信に触らない（jest で確かめる）
 const MAX_BODY = 2000;
 const ONLINE_MS = 20 * 1000;         // 画面は 3 秒ごとに知らせる。これだけ途絶えたら「退室」とみなす
+const HIDE_MS = 150 * 1000;          // 別のタブを見ているあいだ。ブラウザが間隔を 1 分ほどに延ばすので、長めに待つ
+const FLAGS = new Set(['open', 'chat', 'work']);   // 会議もOK／チャットだけOK／作業中
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const EMOTES = new Set(['wave', 'bow', 'cheer', 'think']);
 // お知らせの送り先として認める相手（ブラウザ各社のサーバーだけ。ほかの URL へは送らない）
@@ -32,6 +34,7 @@ function cleanState(b) {
     code: typeof o.code === 'string' && /^HFC1\.[\w.~%=+/-]{1,1200}$/.test(o.code) ? o.code : '',
     x: num(o.x, -60, 60), z: num(o.z, -60, 60), face: num(o.face, -1000, 1000),
     emote: EMOTES.has(o.emote) ? o.emote : null,
+    st: FLAGS.has(o.st) ? o.st : 'open',
   };
 }
 
@@ -64,4 +67,4 @@ function cleanSubscription(s) {
   } catch { return null; }
 }
 
-module.exports = { MAX_BODY, ONLINE_MS, isUuid, callName, withSan, cleanBody, cleanState, jst, canAnnounce, countUnread, cleanSubscription };
+module.exports = { MAX_BODY, ONLINE_MS, HIDE_MS, isUuid, callName, withSan, cleanBody, cleanState, jst, canAnnounce, countUnread, cleanSubscription };

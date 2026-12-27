@@ -8,6 +8,12 @@ const CALL_MS = 15 * 60 * 1000;
 const LIVE_MS = 30 * 60 * 1000;      // 参加中の人の画面から、これだけ何も届かなければ「抜けた」とみなす
 const MAX_MS = 4 * 3600 * 1000;      // 終わりにするのを忘れても、ここで消える
 
+const PING_MS = 10 * 60 * 1000;      // Chatwork での呼び出しは、同じ人へこの間隔に 1 回まで
+const LETTER_PING_MS = 20 * 3600 * 1000;   // 手紙のお知らせは、1 日 1 回まで
+const letterText = (to, from, item, url) => `${to}\n${from}が、バーチャルオフィスのあなたの席に「${item}」を置きました！\n\nひとことがそえてあります。\n時間のあるときに、開けてみてください😊\n${url}`;
+/** Chatwork・Slack での呼び出し文。1 行に 1 文 */
+const callText = (to, from, room, url) => `${to}\n${from}が、バーチャルオフィスの「${room}」で会議に呼んでいます！\n\n来られそうなら、ここから入ってください。\n${url}\n\nむずかしいときは、そのままで大丈夫です😊`;
+
 /** 呼びかけがまだ続いているか。だれかが参加中なら続く。だれも来ない呼びかけは 15 分で消える */
 function isLive(c, now) {
   if (now - c.at > MAX_MS) return false;
@@ -42,4 +48,4 @@ function isAnswer(rows, me) {
   return false;
 }
 
-module.exports = { ITEMS, POINTS, LEVELS, ZONES, CALL_MS, LIVE_MS, MAX_MS, isLive, levelOf, pair, cleanLetter, cleanRoomUrl, isAnswer };
+module.exports = { PING_MS, LETTER_PING_MS, callText, letterText, ITEMS, POINTS, LEVELS, ZONES, CALL_MS, LIVE_MS, MAX_MS, isLive, levelOf, pair, cleanLetter, cleanRoomUrl, isAnswer };
