@@ -95,6 +95,13 @@ test('本番のように APP_URL が無くても、Railway の住所で動く', 
     expect(mockNotify).toHaveBeenCalledTimes(1); expect(mockNotify.mock.calls[0][1].chatwork).toContain('https://hfs.example.test/office/');
   } finally { Date.now.mockRestore?.(); process.env.APP_URL = ENV.APP_URL; if (had === undefined) delete process.env.RAILWAY_PUBLIC_DOMAIN; else process.env.RAILWAY_PUBLIC_DOMAIN = had; }
 });
+test('戻り先は、いま開いている住所。知らない住所なら既定へ', async () => {
+  const had = process.env.GOOGLE_LOGIN_ALLOWED_HOSTS; process.env.GOOGLE_LOGIN_ALLOWED_HOSTS = 'a.example.test,b.example.test'; const uri = (h) => new URL(CW.consentUrl('s', h)).searchParams.get('redirect_uri');
+  try {
+    expect(uri('b.example.test')).toBe('https://b.example.test/oauth/chatwork/callback'); expect(uri('evil.example')).toBe('https://hfs.example.test/oauth/chatwork/callback');
+    await CW.exchange('x', 'b.example.test'); expect(mockHttp.post.mock.calls[0][1].get('redirect_uri')).toBe('https://b.example.test/oauth/chatwork/callback');
+  } finally { if (had === undefined) delete process.env.GOOGLE_LOGIN_ALLOWED_HOSTS; else process.env.GOOGLE_LOGIN_ALLOWED_HOSTS = had; }
+});
 test('準備ができていなければ休眠する', async () => {
   delete process.env.CHATWORK_OAUTH_CLIENT_ID; expect(await call(A, '/o/chatwork')).toMatchObject({ ready: false, connected: false }); expect((await call(A, '/oauth/chatwork/start')).to).toBe('/office/?chatwork=off'); process.env.CHATWORK_OAUTH_CLIENT_ID = 'cid';
 });
