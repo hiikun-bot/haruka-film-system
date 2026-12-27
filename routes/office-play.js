@@ -108,5 +108,8 @@ module.exports = function officePlay(router, { wrap, ok, isOnline, members }) {
     rooms = null; res.json({ ok: true, rooms: await roomUrls() });
   }));
 
-  return { bond, levels, letters, callsFor };
+  /** その部屋の会議に呼ばれているか（ロック中でも入ってよい人） */
+  const called = (me, zone) => [...calls.values()].some((c) => c.zone === zone && Date.now() - c.at <= P.CALL_MS && (c.from === me || !!c.who[me]));
+
+  return { bond, levels, letters, callsFor, called };
 };

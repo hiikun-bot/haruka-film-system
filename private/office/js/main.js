@@ -41,8 +41,27 @@
   let me = folk.find(f => f.d.id === store.get('me')) ?? folk[25];
   const seat = f => ['edit', 'design', 'lab', 'desk', 'meet', 'cafe'].includes(f.d.zone);
   const P = f => f.root.position, dist = (a, b) => Math.hypot(P(a).x - P(b).x, P(a).z - P(b).z);
-  const say = (f, s, sec = 2.6) => { f.bub.textContent = s; f.bubT = sec; };
-  const go = (f, x, z) => { f.path = Nav.path(P(f).x, P(f).z, x, z); return f.path.length > 0; };
+  const say = (f, s, sec = 2.6) => { f.bub.className = ''; f.bub.textContent = s; f.bubT = sec; };
+  // 近くで話した言葉：ピンと弾んで出る吹き出し。長い言葉ほど、長く出しておく
+  const speak = (f, s, hush) => { say(f, s.length > 80 ? s.slice(0, 80) + '…' : s, hush ? 4 : Math.min(12, 5 + s.length / 9)); f.bub.hidden = true; void f.bub.offsetWidth; f.bub.className = hush ? 'pop hush' : 'pop'; f.bub.hidden = false; };
+  /* ロック中の部屋（自分が中の人でないとき）は、自分だけ通れない。ほかの子の歩き方は変えない */
+  let shut = [], barred = null; const ropes = new THREE.Group(); scene.add(ropes);
+  const within = (b, x, z, m = 0) => x > b[0] - m && x < b[2] + m && z > b[1] - m && z < b[3] + m, closed = (x, z) => shut.find(r => !r.open && within(r.box, x, z, .3) && !within(r.box, P(me).x, P(me).z, .3));
+  function setShut(rows) {
+    if (JSON.stringify(rows) === JSON.stringify(shut)) return; const sig = l => l.map(r => r.id + r.open).join(), drew = sig(shut); shut = rows; const no = rows.filter(r => !r.open && !within(r.box, P(me).x, P(me).z, .3)); barred = null;
+    if (no.length) { const old = [Nav.solids, Nav.g]; Nav.solids = [...old[0], ...no.map(r => r.box)]; Nav.bake(); barred = [Nav.solids, Nav.g]; [Nav.solids, Nav.g] = old; if (me.path.length && no.some(r => within(r.box, ...me.path[me.path.length - 1]))) me.path = []; }
+    if (drew === sig(rows)) return; ropes.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); }); ropes.clear();
+    for (const r of rows) { // ロープと札で、ロック中だと外から分かるようにする
+      const [a, b, c, d] = r.box, g = new Bag(), w = c - a, h = d - b; for (const y of [.55, .95]) g.add(G.box, C.yellow, [(a + c) / 2, y, b], [0, 0, 0], [w, .07, .07]).add(G.box, C.yellow, [(a + c) / 2, y, d], [0, 0, 0], [w, .07, .07]).add(G.box, C.yellow, [a, y, (b + d) / 2], [0, 0, 0], [.07, .07, h]).add(G.box, C.yellow, [c, y, (b + d) / 2], [0, 0, 0], [.07, .07, h]);
+      for (const [x, z] of [[a, b], [c, b], [a, d], [c, d], [(a + c) / 2, d], [(a + c) / 2, b]]) g.add(G.cyl, C.teal, [x, .55, z], [0, 0, 0], [.09, 1.1, .09]).add(G.ball, C.yellow, [x, 1.14, z], [0, 0, 0], .13); ropes.add(g.mesh(plain)); if (r.open) continue; // 中の人の手前は、札でふさがない
+      const k = document.createElement('canvas'); k.width = 384; k.height = 96; const q = k.getContext('2d'); q.fillStyle = '#22315a'; q.beginPath(); q.roundRect(4, 4, 376, 88, 44); q.fill(); q.fillStyle = '#fffaf0'; q.font = '800 46px "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🔒 ロック中', 192, 52);
+      const m = new THREE.CanvasTexture(k); m.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: m, transparent: true, depthWrite: false, toneMapped: false })); s.scale.set(2.6, .65, 1); s.position.set((a + c) / 2, 1.95, d); ropes.add(s);
+    }
+  }
+  const go = (f, x, z) => {
+    if (f !== me || !barred) { f.path = Nav.path(P(f).x, P(f).z, x, z); return f.path.length > 0; }
+    const old = [Nav.solids, Nav.g]; [Nav.solids, Nav.g] = barred; try { const r = closed(x, z); if (r) toast(`${r.name}はロック中です。用があるときは、個別チャットで声をかけてください`); f.path = Nav.path(P(f).x, P(f).z, x, z); } finally { [Nav.solids, Nav.g] = old; } return f.path.length > 0;
+  };
   const turn = (f, x, z) => { f.face = Math.atan2(x - P(f).x, z - P(f).z); };
   const emote = (f, k, sec = 2.4) => { f.emote = k; f.emoteT = sec; };
 
@@ -119,9 +138,21 @@
   /* ---- カメラ ---- */
   const view = { yaw: 0, pitch: .72, dist: small ? 17 : 14.5, all: false, at: new THREE.Vector3(P(me).x, 0, P(me).z), d: 40 };
   const fit = () => { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }; addEventListener('resize', fit); fit();
+  /* 近くで話しているとき：ふたりが横に並び、会話の画面に隠れないよう、少し上に映す */
+  let buddy = null, lift = 0;
+  function beside(f) {
+    const right = [Math.cos(view.yaw), -Math.sin(view.yaw)], side = (P(me).x - P(f).x) * right[0] + (P(me).z - P(f).z) * right[1]; if (Math.abs(side) > 1.7 && dist(f, me) < 3.4) return;
+    const room = shut.find(r => within(r.box, P(f).x, P(f).z)), s = side < 0 ? -1 : 1;
+    for (const [k, r, d] of [[s, 2.3, 0], [-s, 2.3, 0], [s, 2.2, .9], [-s, 2.2, .9], [s, 2, -.9], [-s, 2, -.9], [s, 3, 0], [-s, 3, 0]]) {
+      const x = P(f).x + right[0] * k * r + Math.sin(view.yaw) * d, z = P(f).z + right[1] * k * r + Math.cos(view.yaw) * d; if (Nav.hit(x, z, .4) || closed(x, z) || (room && !within(room.box, x, z, -.2)) || !Nav.clear([P(f).x, P(f).z], [x, z])) continue; go(me, x, z); return;
+    }
+  }
   function camera(dt) {
+    const by = buddy && guests.includes(buddy) && !acting && !view.all && dist(buddy, me) < 9.5 ? buddy : null;
+    if (by && !me.path.length && !keys.size && !me.emote) turn(me, P(by).x + Math.sin(view.yaw) * 1.6, P(by).z + Math.cos(view.yaw) * 1.6);
+    lift += ((by ? (small ? .14 : .11) : 0) - lift) * (1 - Math.exp(-dt * 6)); if (acting) lift = 0; if (lift > .002) cam.setViewOffset(innerWidth, innerHeight, 0, lift * innerHeight, innerWidth, innerHeight); else if (cam.view?.enabled) cam.clearViewOffset();
     const k = 1 - Math.exp(-dt * 6), wide = Math.max(1, 1.45 / cam.aspect);
-    view.at.lerp(view.all ? V.set(0, 0, 2.5) : V.set(P(me).x, .7, P(me).z), k); view.d += ((view.all ? 62 * wide : view.dist) - view.d) * k;
+    view.at.lerp(view.all ? V.set(0, 0, 2.5) : by ? V.set((P(me).x + P(by).x) / 2, .7, (P(me).z + P(by).z) / 2) : V.set(P(me).x, .7, P(me).z), k); view.d += ((view.all ? 62 * wide : view.dist) - view.d) * k;
     const p = view.all ? Math.max(view.pitch, .8) : view.pitch;
     cam.position.set(view.at.x + Math.sin(view.yaw) * Math.cos(p) * view.d, view.at.y + Math.sin(p) * view.d, view.at.z + Math.cos(view.yaw) * Math.cos(p) * view.d); cam.lookAt(view.at);
     if (acting) { stageOf.lens(cam); view.at.set(-14, .7, 21.4); }
@@ -143,7 +174,7 @@
   const box = $('#talk'); let typing;
   function openTalk(f) {
     hideCall();
-    if (f.guest) { const close = f.lv >= 2; goal = null; me.path = []; turn(me, P(f).x, P(f).z); emote(me, close ? 'cheer' : 'wave', 1.8); if (close) { emote(f, 'cheer', 1.8); say(f, 'やっほー！'); } if (window.officeChat) officeChat.open(f.guest); else toast('チャットを準備しています'); return; }
+    if (f.guest) { const close = f.lv >= 2; goal = null; me.path = []; turn(me, P(f).x, P(f).z); emote(me, close ? 'cheer' : 'wave', 1.8); if (close) { emote(f, 'cheer', 1.8); say(f, 'やっほー！'); } if (window.officeTalk) officeTalk.open(f.guest); else if (window.officeChat) officeChat.open(f.guest); else toast('チャットを準備しています'); return; }
     talk = f; goal = null; me.path = []; f.path = []; f.emote = null; turn(f, P(me).x, P(me).z); turn(me, P(f).x, P(f).z); emote(f, 'wave', 1.8);
     const d = f.d; $('#face').src = pic(d); $('#face').alt = `${d.animal}の${d.name}`; $('#who').textContent = d.name; $('#role').textContent = `${d.animal}・${d.role}${who(d.id) ? `　担当メンバー ${san(who(d.id))}` : ''}`;
     $('#facts').textContent = `性格 ${d.trait}　得意 ${d.skill}　持ちもの ${d.item}　身長 ${d.cm}cm`;
@@ -153,7 +184,7 @@
   function closeTalk() { if (!talk) return; clearInterval(typing); talk.wait = 3; if (talk.mode !== 'meet') { talk.mode = 'back'; } talk = null; box.hidden = true; document.body.classList.remove('talking'); }
   $('#bye').onclick = closeTalk; $('#become').onclick = () => { const f = talk; closeTalk(); become(f); };
   function become(f) { if (f === me) return; const old = me; me = f; f.path = []; goal = null; old.mode = meeting ? 'meet' : 'back'; old.wait = 4; if (f.mode === 'meet') f.mode = 'back'; store.set('me', f.d.id); emote(f, 'cheer', 1.6); mine(); drawCast(); toast(`${f.d.name}になりました`); }
-  function visit(f) { if (f === me) return; closeTalk(); view.all = false; showAll(); goal = f; go(me, P(f).x, P(f).z); hideList(); }
+  function visit(f) { if (f === me) return; closeTalk(); if (f.guest && closed(P(f).x, P(f).z)) { toast(`${f.d.name}はロック中の部屋にいます。個別チャットをひらきました`); window.officeChat?.open(f.guest); return; } view.all = false; showAll(); goal = f; go(me, P(f).x, P(f).z); hideList(); }
   const nearest = () => everyone().filter(f => f !== me && dist(f, me) < 2.3).sort((a, b) => dist(a, me) - dist(b, me))[0];
 
   /* ---- 一覧 ---- */
@@ -238,7 +269,7 @@
     f.t += dt; let pose = 'idle'; const p = P(f);
     if (f === me && keys.size && !talk) {
       let x = 0, z = 0; for (const k of keys) { x += MOVE[k][0]; z += MOVE[k][1]; }
-      if (x || z) { f.path = []; goal = null; f.emote = null; view.all && (view.all = false, showAll()); const a = Math.atan2(x, z) + view.yaw, v = 5 * dt, nx = p.x + Math.sin(a) * v, nz = p.z + Math.cos(a) * v; f.face = a; pose = 'walk'; if (!Nav.hit(nx, p.z)) p.x = nx; if (!Nav.hit(p.x, nz)) p.z = nz; }
+      if (x || z) { f.path = []; goal = null; f.emote = null; view.all && (view.all = false, showAll()); const a = Math.atan2(x, z) + view.yaw, v = 5 * dt, nx = p.x + Math.sin(a) * v, nz = p.z + Math.cos(a) * v; f.face = a; pose = 'walk'; if (!Nav.hit(nx, p.z) && !closed(nx, p.z)) p.x = nx; if (!Nav.hit(p.x, nz) && !closed(p.x, nz)) p.z = nz; }
     } else if (f.path.length) {
       const [x, z] = f.path[0], dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz), v = (f === me ? 5 : f.mode === 'meet' ? 5.2 : f.speed) * dt; pose = 'walk'; f.emote = null;
       if (d <= v) { p.x = x; p.z = z; f.path.shift(); if (!f.path.length) { if (f.mode === 'meet' && f !== me) { turn(f, P(me).x, P(me).z); emote(f, 'cheer', 1.8); } else if (f.mode === 'home' && f !== me) f.face = 0; } } else { p.x += dx / d * v; p.z += dz / d * v; f.face = Math.atan2(dx, dz); }
@@ -251,7 +282,12 @@
     if (f.bubT > 0) f.bubT -= dt; V.set(P(f).x, f.height + .25 + f.lean.position.y, P(f).z); const d = V.distanceTo(cam.position); V.project(cam);
     const near = dist(f, me) < (small ? 5 : 8), on = V.z < 1 && Math.abs(V.x) < 1.05 && Math.abs(V.y) < 1.05 && !view.all && (near || f.bubT > 0 || f === me);
     f.el.style.display = on ? '' : 'none'; if (!on) return; f.bub.hidden = f.bubT <= 0;
-    f.el.style.transform = `translate(${((V.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - V.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-100%)`; f.el.style.zIndex = 1000 - d * 8 | 0;
+    if (f.bubT > 0 && f.bub.className) { // となりの吹き出しと重ならないように、左右へよける
+      const x = (V.x + 1) / 2 * innerWidth, y = (1 - V.y) / 2 * innerHeight, w = f.bub.offsetWidth; f.sx = x; f.sy = y; f.st = T; let o = 0;
+      for (const g of [me, ...guests]) if (g !== f && g.bubT > 0 && g.bub.className && T - (g.st ?? -9) < .2 && Math.abs(g.sy - y) < 110) { const gap = (w + g.bub.offsetWidth) / 2 + 10 - Math.abs(g.sx - x); if (gap > 0) o += (x < g.sx || (x === g.sx && f === me) ? -1 : 1) * gap / 2; }
+      const lim = Math.max(0, w / 2 - 24), m = Math.max(w / 2 + 8 - x, Math.min(innerWidth - 8 - w / 2 - x, Math.max(-lim, Math.min(lim, o)))); f.shift = (f.shift ?? m) + (m - (f.shift ?? m)) * Math.min(1, dt * 10); f.bub.style.setProperty('--s', f.shift.toFixed(1) + 'px');
+    } else f.shift = undefined;
+    f.el.style.transform = `translate(${((V.x + 1) / 2 * innerWidth).toFixed(1)}px,${Math.max((1 - V.y) / 2 * innerHeight, f.bubT > 0 && f.bub.className ? f.el.offsetHeight + (small ? 8 : 70) : 0).toFixed(1)}px) translate(-50%,-100%)`; f.el.style.zIndex = 1000 - d * 8 | 0;
   }
 
 
@@ -368,6 +404,7 @@
     const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt;
     if (picking) { pickFrame(dt); requestAnimationFrame(frame); return; }
     for (const f of folk) { f.root.visible = !f.away || !!f.cast; if (f.cast) continue; think(f, dt); step(f, dt); } for (const f of guests) step(f, dt);
+    if (goal && closed(P(goal).x, P(goal).z)) goal = null;
     if (goal) { if (dist(goal, me) < 1.75) openTalk(goal); else if (!me.path.length || (T % 1 < dt && goal.path.length)) { if (!go(me, P(goal).x, P(goal).z) || (!goal.path.length && dist(goal, me) < 2.9 && me.path.length < 2 && Math.hypot(me.path[0][0] - P(me).x, me.path[0][1] - P(me).z) < .3)) { dist(goal, me) < 3.2 ? openTalk(goal) : goal = null; } } }
     if (talk && dist(talk, me) > 4.5) closeTalk();
     const s = folk[9], w = folk[22]; office.drone.position.set(13 + Math.sin(T * .7) * 2.2, 3.4 + Math.sin(T * 1.9) * .3, 21.4 + Math.cos(T * .7) * 1.6); office.drone.rotation.set(Math.cos(T * .7) * .12, T * .7 + 1.57, 0); office.props.forEach((p, i) => p.rotation.y = T * 34 * (i % 2 ? 1 : -1)); if (s !== me && !s.path.length && !s.emote && s.mode === 'home' && s !== talk) turn(s, office.drone.position.x, office.drone.position.z);
@@ -395,6 +432,7 @@
   }
   const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); const skip = store.get('skip'); store.set('skip', ''); if (!skip && (window.HFS_OFFICE || !store.get('me'))) openPick(); else byHash();
   window.__office = { stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone: id => { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...ZONES.find(z => z.id === id).view); }, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+    speak: (id, s, hush) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) speak(f, s, hush); }, far: id => { const f = guests.find(g => g.guest === id); return f ? dist(f, me) : Infinity; }, nearby: r => guests.filter(g => dist(g, me) <= r).map(g => g.guest), face: id => { const f = guests.find(g => g.guest === id); if (f && !me.path.length) turn(me, P(f).x, P(f).z); }, shut: setShut, buddy: (id, step) => { buddy = guests.find(g => g.guest === id) ?? null; if (buddy && step) beside(buddy); },
     say: (id, s) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) say(f, s.length > 24 ? s.slice(0, 24) + '…' : s, 5); },
     state: () => { const m = me.d.made && Made.all().find(x => x.id === me.d.id); const e = me.path.length ? me.path[me.path.length - 1] : [P(me).x, P(me).z]; return { char: me.d.id, code: m ? toCode(m.sel) : '', x: me.cast?.x ?? e[0], z: me.cast?.z ?? e[1], face: me.face, emote: me.emoteT > 0 ? me.emote : null }; },
     openPick, folk, view, info: () => renderer.info.render, visit: id => visit(folk.find(f => f.d.id === id)), pos: () => [P(me).x, P(me).z], talking: () => talk?.d.name ?? null, gather, setSky: s => { sky = s; paint(); } };

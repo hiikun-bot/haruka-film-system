@@ -6,12 +6,13 @@
 //   POST /sync             … 3 秒ごと。自分の位置を伝え、在室の人と after より新しいチャットを受け取る
 //   POST /leave            … 退室
 //   GET  /messages?peer=   … all（全体）か相手の id。before で古い方へ 50 件ずつ
-//   POST /messages         … {to: null|id, body}
+//   POST /messages         … {to: null|id, body, near?} near は、近くの相手に吹き出しで話すとき（ADR 067）
 //   POST /read             … {peer, id} ここまで読んだ
 //   GET  /unread           … 未読の合計（HFS のメニューの赤い数字）
 //   POST /push, /push/off  … この端末でお知らせを受け取る／やめる
 //
 // 個別チャットは、送った人と受け取った人だけが読める。管理者も読めない（req.user.id で絞る。VIEW AS の影響なし）。
+// ただし near で話した言葉は、その瞬間に近くにいた人の画面にも吹き出しで出る（routes/office-talk.js）。
 // テーブルがまだ無いときは 503 を返し、画面はチャットを出さずに動く。
 const express = require('express');
 const supabase = require('../supabase');
@@ -19,6 +20,7 @@ const { requireAuth } = require('../auth');
 const U = require('../utils/office');
 const push = require('../utils/office-push');
 const { isAnswer, ZONES } = require('../utils/office-play');
+const { ROOMS, NEAR, REACH, MAX_TALK } = require('../utils/office-talk');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -41,6 +43,7 @@ const wrap = (fn) => async (req, res) => {
 };
 const members = async () => ok(await supabase.from('users').select('id, full_name, nickname').eq('is_active', true));
 const play = require('./office-play')(router, { wrap, ok, isOnline, members });   // 置き手紙・なかよし度・会議（ADR 066）
+const talk = require('./office-talk')(router, { wrap, online, isOnline, called: play.called });   // 近くで話す・部屋のロック（ADR 067）
 
 async function unread(me) {
   const reads = {};
@@ -62,7 +65,7 @@ router.get('/state', wrap(async (req, res, me) => {
   ]);
   const by = new Map(profiles.map((p) => [p.user_id, p]));
   res.json({
-    me, last, unread: counts, push_key: keys.public_key, bonds, letters, zones: ZONES,
+    me, last, unread: counts, push_key: keys.public_key, bonds, letters, zones: ZONES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
     members: users.map((u) => ({ id: u.id, name: U.callName(u), char: by.get(u.id)?.char_id || null, code: by.get(u.id)?.char_code || '' })),
   });
 }));
@@ -95,11 +98,11 @@ router.post('/sync', wrap(async (req, res, me) => {
   for (const id of online.keys()) if (!isOnline(id)) online.delete(id);
   res.json({
     online: [...online].filter(([id]) => id !== me).map(([id, { at, ...s }]) => ({ id, ...s })),
-    messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me),
+    messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me), ...talk.sync(me),
   });
 }));
 
-router.post('/leave', wrap(async (req, res, me) => { online.delete(me); res.json({ ok: true }); }));
+router.post('/leave', wrap(async (req, res, me) => { online.delete(me); talk.leave(me); res.json({ ok: true }); }));
 
 router.get('/messages', wrap(async (req, res, me) => {
   const { peer } = req.query; const before = Number(req.query.before);
@@ -122,7 +125,9 @@ router.post('/messages', wrap(async (req, res, me) => {
   const kind = to && ['ask', 'thanks'].includes(req.body.kind) ? req.body.kind : null;
   const before = to ? ok(await supabase.from('office_messages').select('sender_id, kind').or(`and(sender_id.eq.${me},recipient_id.eq.${to}),and(sender_id.eq.${to},recipient_id.eq.${me})`).order('id', { ascending: false }).limit(20)) : [];
   const m = ok(await supabase.from('office_messages').insert({ sender_id: me, recipient_id: to, body, kind }).select(COLS).single());
-  res.json({ message: m });
+  const near = !!to && req.body.near === true && body.length <= MAX_TALK && talk.close(me, to);
+  if (near) talk.say(m);
+  res.json({ message: m, near });
   if (to) for (const k of ['hello', kind, isAnswer(before, me) && 'answer']) if (k) await play.bond(me, to, k);
   const name = U.withSan(U.callName(req.user));
   // 個別の中身は、待ち受け画面に出さない（聞きにくい相談もあるため）
