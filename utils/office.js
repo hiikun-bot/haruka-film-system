@@ -67,4 +67,11 @@ function cleanSubscription(s) {
   } catch { return null; }
 }
 
-module.exports = { MAX_BODY, ONLINE_MS, HIDE_MS, isUuid, callName, withSan, cleanBody, cleanState, jst, canAnnounce, countUnread, cleanSubscription };
+/** HFS の住所。本番は APP_URL が未設定なので、Railway が自動で付ける RAILWAY_PUBLIC_DOMAIN を使う（notifications.js と同じ順番） */
+function appBase(env = process.env) {
+  const own = String(env.APP_URL || '').trim().replace(/\/$/, ''); if (own) return own;
+  const host = String(env.RAILWAY_PUBLIC_DOMAIN || '').trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+  return host ? `https://${host}` : '';
+}
+
+module.exports = { appBase, MAX_BODY, ONLINE_MS, HIDE_MS, isUuid, callName, withSan, cleanBody, cleanState, jst, canAnnounce, countUnread, cleanSubscription };

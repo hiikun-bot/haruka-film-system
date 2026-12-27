@@ -108,7 +108,7 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
   }
   /** オフィスにいない人へ、Chatwork（なければ Slack）の個別で知らせる。all を渡すと、送り方をまるごと任せる */
   async function reach(kind, gap, to, text, all) {
-    const now = Date.now(); const base = (process.env.APP_URL || '').replace(/\/$/, '');
+    const now = Date.now(); const base = U.appBase();
     if (!base.startsWith('https://') || !U.canAnnounce(now) || !(await F.isOpen('ping'))) return;
     for (const [k, at] of pinged) if (now - at > P.LETTER_PING_MS) pinged.delete(k);
     const far = to.filter((id) => !isHere(id) && !(now - pinged.get(`${kind}:${id}`) < gap)); if (!far.length) return;

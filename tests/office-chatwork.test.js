@@ -86,6 +86,15 @@ test('全体チャットの部屋は、最高管理者だけが見て変えら�
   expect((await call(A, '/o/chatwork/room', { url: 'https://www.chatwork.com/#!rid555-123' }, 'PUT')).room).toBe('555'); expect((await call(A, '/o/chatwork/room', { url: 'https://example.com/#!rid5' }, 'PUT')).status).toBe(400);
   expect((await call(A, '/o/chatwork')).room).toBe('555'); expect((await call(A, '/o/chatwork/room', { url: '' }, 'PUT')).room).toBe('');
 });
+test('本番のように APP_URL が無くても、Railway の住所で動く', async () => {
+  const had = process.env.RAILWAY_PUBLIC_DOMAIN; delete process.env.APP_URL; process.env.RAILWAY_PUBLIC_DOMAIN = 'hfs.example.test';
+  try {
+    expect((await call(A, '/o/chatwork')).ready).toBe(true); expect(new URL((await call(A, '/oauth/chatwork/start')).to).searchParams.get('redirect_uri')).toBe('https://hfs.example.test/oauth/chatwork/callback');
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 864e5);
+    await call(D, '/o/letters', { to: B.id, item: 'coffee', body: 'おつかれさま' }); await new Promise((r) => { setTimeout(r, 30); });
+    expect(mockNotify).toHaveBeenCalledTimes(1); expect(mockNotify.mock.calls[0][1].chatwork).toContain('https://hfs.example.test/office/');
+  } finally { Date.now.mockRestore?.(); process.env.APP_URL = ENV.APP_URL; if (had === undefined) delete process.env.RAILWAY_PUBLIC_DOMAIN; else process.env.RAILWAY_PUBLIC_DOMAIN = had; }
+});
 test('準備ができていなければ休眠する', async () => {
   delete process.env.CHATWORK_OAUTH_CLIENT_ID; expect(await call(A, '/o/chatwork')).toMatchObject({ ready: false, connected: false }); expect((await call(A, '/oauth/chatwork/start')).to).toBe('/office/?chatwork=off'); process.env.CHATWORK_OAUTH_CLIENT_ID = 'cid';
 });
