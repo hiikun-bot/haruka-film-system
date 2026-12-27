@@ -51,6 +51,8 @@ describe('safeNext', () => {
   test('学習アプリ /drone-gakka/ には戻れる。似せた URL は戻さない', () => {
     expect(g.safeNext('/drone-gakka/')).toBe('/drone-gakka/');
     expect(g.safeNext('/drone-gakka/?x=1')).toBe('/drone-gakka/?x=1');
+    expect(g.safeNext('/mindmap/?id=1')).toBe('/mindmap/?id=1');
+    expect(g.safeNext('/mindmap/core.js')).toBe('/haruka.html');
     expect(g.safeNext('/drone-gakka')).toBe('/haruka.html');
     expect(g.safeNext('/drone-gakka//evil.example.com')).toBe('/haruka.html');
     expect(g.safeNext('/drone-gakka/data.json')).toBe('/haruka.html');

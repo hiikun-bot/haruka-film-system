@@ -357,6 +357,8 @@ app.use('/api/haruka/passkeys', require('./routes/passkeys'));
 app.use('/api/haruka/drone-gakka', require('./routes/drone-gakka'));
 // 🏢 バーチャルオフィスの在室・チャット・お知らせ（ADR 065）。個別チャットは当人どうしだけ
 app.use('/api/haruka/office', require('./routes/office'));
+// 🧠 マインドマップ（ADR 069）。本人だけ。公開したものだけ、ほかの人が見る・写すことができる
+app.use('/api/haruka/mindmaps', require('./routes/mindmap'));
 
 // HARUKA FILM SYSTEM API
 app.use('/api/haruka', harukaRouter);
@@ -495,6 +497,12 @@ app.use('/drone-gakka', requireAuth, express.static(path.join(__dirname, 'privat
 // 中身は別フォルダ haruka-virtual-office で組み立てて private/office/ に置く（README 参照）。
 app.get('/office', (req, res, next) => (req.originalUrl.split('?')[0] === '/office' ? res.redirect('/office/') : next()));
 app.use('/office', requireAuth, express.static(path.join(__dirname, 'private/office'), {
+  setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
+}));
+// 🧠 マインドマップ（ADR 069）。ログインした人だけに配信する別ページ。木の計算はサーバーと同じ utils/mindmap.js を使う
+app.get('/mindmap', (req, res, next) => (req.originalUrl.split('?')[0] === '/mindmap' ? res.redirect('/mindmap/' + req.originalUrl.slice('/mindmap'.length)) : next()));
+app.get('/mindmap/core.js', requireAuth, (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'utils/mindmap.js')); });
+app.use('/mindmap', requireAuth, express.static(path.join(__dirname, 'private/mindmap'), {
   setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
 }));
 // その他の静的ファイル（ロゴ・/js・/css 等）

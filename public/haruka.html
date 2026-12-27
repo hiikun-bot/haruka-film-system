@@ -4350,6 +4350,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <button class="nav-btn active" data-page="dashboard" onclick="showPage('dashboard',this)">ホーム</button>
     <!-- 🎯 マイゴール: 完全個人ページ（全ロール利用可）のため display:none 不要・applyRoleBasedUI での制御も不要（ADR 032）。目標意識を高めるためホームの直後に配置 -->
     <button class="nav-btn" id="nav-my-goals" data-page="my-goals" onclick="showPage('my-goals',this)">🎯 マイゴール</button>
+    <!-- 🧠 マインドマップ: 全ロール（requireAuth のみ・中身は本人だけ）。別ページ /mindmap/。ADR 069 -->
+    <button class="nav-btn" type="button" data-nav-link="mindmap" onclick="location.href='/mindmap/'" title="会議・面談で話すことを、マインドマップで準備する">🧠 マインドマップ</button>
     <button class="nav-btn" data-page="creatives" onclick="showPage('creatives',this)">クリエイティブ</button>
     <button class="nav-btn" data-page="projects" onclick="showPage('projects',this)">案件</button>
     <button class="nav-btn" data-page="teams" onclick="showPage('teams',this)">チーム</button>
@@ -4497,6 +4499,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <button class="nav-drawer-btn active" data-page="dashboard" onclick="showPage('dashboard',this)">🏠 ホーム</button>
     <!-- 🎯 マイゴール: 完全個人ページ（全ロール利用可）のため display:none 不要・applyRoleBasedUI での制御も不要（ADR 032）。目標意識を高めるためホームの直後に配置 -->
     <button class="nav-drawer-btn" id="nav-drawer-my-goals" data-page="my-goals" onclick="showPage('my-goals',this)">🎯 マイゴール</button>
+    <button class="nav-drawer-btn" type="button" onclick="location.href='/mindmap/'">🧠 マインドマップ</button>
     <button class="nav-drawer-btn" data-page="creatives" onclick="showPage('creatives',this)">🎬 クリエイティブ</button>
     <button class="nav-drawer-btn" data-page="projects" onclick="showPage('projects',this)">📁 案件</button>
     <button class="nav-drawer-btn" data-page="teams" onclick="showPage('teams',this)">👥 チーム</button>
