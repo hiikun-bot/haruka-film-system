@@ -300,6 +300,13 @@ function animate(r, pose, t, dt) {
   if (pose === 'cheer') { az = 2.6 + s(t * 14) * .15; bz = -2.6 - s(t * 14) * .15; hop = Math.abs(s(t * 7)) * .32; sway = s(t * 14) * .5; hx = -.12; }
   if (pose === 'think') { bx = -2.05; bz = .42; hz = .2 + s(t * 1.5) * .04; hx = -.1; }
   if (pose === 'idle') { ax = s(t * 1.8) * .05; bx = -.35; }
+  // ボタンを押したときの、大げさなリアクション。r.bt＝始めてからの秒数
+  let lz = 0, spin = 0, sq = 0; const b = r.bt ?? 0;
+  if (pose === 'wave!') { const w = s(b * 10); az = 2.5 + w * .75; bz = -.9; hop = Math.abs(s(b * 5)) * .42; lz = w * .2; hz = -w * .22; sway = w * .9; sq = -.1 * Math.abs(s(b * 5)); }
+  if (pose === 'bow!') { const d = b < 1.7 ? s(Math.min(1, b / .45) * 1.57) * (b > 1.25 ? Math.max(0, 1 - (b - 1.25) / .4) : 1) : s(Math.min(1, (b - 1.7) / .4) * 1.57) * (b > 2.9 ? Math.max(0, 1 - (b - 2.9) / .5) : 1); lean = 1.2 * d; hx = .4 * d; ax = bx = .5 * d; az = .25; bz = -.25; }
+  if (pose === 'cheer!') { const j = Math.abs(s(b * 4.4)); az = 2.75 + s(b * 16) * .22; bz = -az; hop = j * 1.15; sq = j < .3 ? .16 : -.1; hx = -.25; sway = s(b * 14) * .9; spin = b > .71 && b < 1.43 ? (1 - Math.cos((b - .71) / .72 * 3.1416)) * 3.1416 : 0; lx = -.5 * j; rx = .5 * j; }
+  if (pose === 'think!') { bx = -2.15; bz = .5; ax = -.7; az = -.25; const w = s(b * 2.6); hz = w * .42; lz = w * .16; hx = -.18; hop = Math.max(0, s(b * 5.2)) * .06; }
+  to(r.lean.rotation, 'z', lz); r.lean.rotation.y = spin; const q = r.lean.scale; to(q, 'y', 1 - sq); to(q, 'x', 1 + sq * .6); q.z = q.x;
   to(r.armL.rotation, 'x', ax); to(r.armL.rotation, 'z', az); to(r.armR.rotation, 'x', bx); to(r.armR.rotation, 'z', bz);
   to(r.legL.rotation, 'x', lx); to(r.legR.rotation, 'x', rx); to(r.lean.rotation, 'x', lean); to(r.lean.position, 'y', hop);
   to(r.head.rotation, 'x', hx); to(r.head.rotation, 'z', hz); to(r.tail.rotation, 'y', sway);
