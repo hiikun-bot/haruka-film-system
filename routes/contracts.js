@@ -590,13 +590,20 @@ async function refreshRequestStatus(requestId) {
 router.get('/me', requireAuth, async (req, res) => {
   try {
     const uid = req.user.id;
+    // perf: マスタ 3 表（契約主体・書類・版）は本人の依頼・契約の結果を使わないので、待たずに同時に走らせる
+    // （本番は DB 1 往復 ≒ 170ms。以前は「本人の 2 表 → マスタ 3 表」の 2 往復ぶんを順に待っていた）。
+    // 問い合わせの中身は同じ。エラーを確かめる順番も従来どおり（本人の依頼 → 本人の契約 → マスタ）。
+    // 空の catch は、await する前に失敗しても unhandledRejection にならないようにするためのもの
+    // （エラー自体は、下で await した所で従来どおり投げられる）
+    const ctxPromise = buildContext();
+    ctxPromise.catch(() => {});
     const [{ data: requests, error: rErr }, { data: contracts, error: cErr }] = await Promise.all([
       supabase.from('contract_requests').select('*').eq('user_id', uid).order('requested_at', { ascending: false }),
       supabase.from('member_contracts').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
     ]);
     if (rErr) throw dbError(rErr, 'contract_requests');
     if (cErr) throw dbError(cErr, 'member_contracts');
-    const ctx = await buildContext({ reqById: indexBy(requests || []) });
+    const ctx = { ...(await ctxPromise), reqById: indexBy(requests || []) };
 
     const contractsJson = (contracts || []).map(c => contractToJson(c, ctx));
     const openRequests = (requests || []).filter(r => r.status === 'open');

@@ -32,6 +32,8 @@ const SAFE_IMAGE = require('../utils/safe-image');
 const JOIN_REQ = require('../utils/project-join-request');
 // クリエイティブの削除・担当者の変更・編集の権限判定（純関数・jest）
 const CREATIVE_PERM = require('../utils/creative-permissions');
+// 単価・請求額を見てよい人にだけ返すための絞り込み（純関数・jest）
+const PRICE_VIS = require('../utils/price-visibility');
 // 請求書番号の採番（JST の年月・番号の重複は取り直し）。メンバー請求書・クライアント請求書で共用
 const INVOICE_NO = require('../utils/invoice-number');
 // クライアント請求書の明細・金額のサーバー計算と照合
@@ -61,6 +63,15 @@ const {
   isBuiltinField,
   isAllowedCustomType,
 } = require('../utils/category-fields');
+
+// 単価・請求額をどこまで返してよいか（実効ロールで判定・ADR 015 B）
+async function priceVisibilityOf(req) {
+  return PRICE_VIS.resolvePriceVisibility(await getEffectiveRoleCodes(req), roleCodesHavePermission);
+}
+// creatives の行をそのまま返す所で、請求額の列（override_client_amount / client_fee）を権限の無い人に返さない
+async function withoutClientPrices(req, body) {
+  return (await priceVisibilityOf(req)).canViewClientPrice ? body : PRICE_VIS.stripClientPrices(body);
+}
 
 // ==================== ロール判定ヘルパー（dual-read 期間用） ====================
 // Stage 0 / Step 2 (ADR 003): authorization 経路の role 判定はこのヘルパー経由で行う。
@@ -391,6 +402,7 @@ async function cleanupCreativeFilesForVersion(creativeId, version) {
         console.warn('[creatives/upload] version cleanup delete failed (続行):', delErr.message);
         return [];
       }
+      invalidatePortfolioThumbs(ids); // 消えた行のサムネをサーバーに残さない
       return stale;
     }
   } catch (e) {
@@ -1267,7 +1279,9 @@ router.get('/projects/:id', async (req, res) => {
       .maybeSingle();
     if (!catRes.error) primary_category = catRes.data || null;
   }
-  res.json({ ...(data || {}), primary_category });
+  // 成果物グループの請求単価・支払単価は、見てよい人にだけ返す
+  const project_estimate_lines = await visibleLineFor(req, data?.project_estimate_lines || []);
+  res.json({ ...(data || {}), project_estimate_lines, primary_category });
 });
 
 // タグ配列を正規化: 文字列化 → trim → 空除去 → 重複除去 → 長さ上限 32
@@ -1521,7 +1535,12 @@ router.post('/projects', requireAuth, requireAnyPermission('project.create_edit'
 });
 
 // 案件更新
-router.put('/projects/:id', requireAuth, requirePermission('project.create_edit'), async (req, res) => {
+// project.edit_basic（基本情報の修正のみ。director に開放）でも通す。
+// その場合はお金・表示に関わる項目（請求タイミング・非表示）を受け取っても反映しない（下の basicOnly）。
+// 成果物グループ・単価・D費・分割請求・固定費目は従来どおり別 API（create_edit / pricing_edit）。
+router.put('/projects/:id', requireAuth, requireAnyPermission('project.create_edit', 'project.edit_basic'), async (req, res) => {
+  // ADR 015: 実効ロール（X-View-As 反映）の集合で判定する
+  const basicOnly = !(await roleCodesHavePermission(await getEffectiveRoleCodes(req), 'project.create_edit'));
   const {
     name, status, producer_id, director_id,
     sheet_url, regulation_url, admin_note, start_date, end_date,
@@ -1686,6 +1705,12 @@ router.put('/projects/:id', requireAuth, requirePermission('project.create_edit'
       producerId: effectiveProducerId,
     });
     updateData.sub_producer_ids = subPIds;
+  }
+  // 基本情報の修正だけの権限（project.edit_basic）: 請求タイミング（売上・支払いの計上月が動く）と
+  // 案件の非表示は P層の判断なので、送られてきても触らない（is_hidden は既定 false で上書きしないよう列ごと外す）
+  if (basicOnly) {
+    delete updateData.billing_timing;
+    delete updateData.is_hidden;
   }
   let { data, error } = await supabase
     .from('projects')
@@ -1866,11 +1891,27 @@ router.post('/projects/:id/sync-sheet', requireAuth, requirePermission('project.
 // FK ON DELETE CASCADE により自動で削除される。
 // 監査ログ (project_deletion_logs) に必ず INSERT してから projects を削除する。
 // 削除理由は必須（5文字以上推奨／空欄は400）。
-router.delete('/projects/:id', requireAuth, requirePermission('project.delete'), async (req, res) => {
+// project.delete を持たなくても project.edit_basic（director 既定）なら、クリエイティブが 0 件の案件に限って削除できる
+// （登録ミス・二重登録の取り消し用）。請求書つきは誰でも不可（下の既存ガード）。
+router.delete('/projects/:id', requireAuth, requireAnyPermission('project.delete', 'project.edit_basic'), async (req, res) => {
   const projectId = req.params.id;
   const reason = (req.body?.reason ?? '').toString().trim();
   if (!reason) {
     return res.status(400).json({ error: '削除理由は必須です' });
+  }
+  // ADR 015: 実効ロールの集合で判定
+  const canDeleteAny = await roleCodesHavePermission(await getEffectiveRoleCodes(req), 'project.delete');
+  if (!canDeleteAny) {
+    const { count: crCount, error: crErr } = await supabase
+      .from('creatives')
+      .select('id', { count: 'exact', head: true })
+      .eq('project_id', projectId);
+    if (crErr) return res.status(500).json({ error: crErr.message });
+    if ((crCount || 0) > 0) {
+      return res.status(403).json({
+        error: `クリエイティブが ${crCount} 件ある案件は削除できません（管理者・プロデューサーに依頼してください）`,
+      });
+    }
   }
 
   // 請求書の存在チェック (invoices.project_id は CASCADE 無し)
@@ -3159,25 +3200,17 @@ router.get('/projects/:project_id/lines', requireAuth, async (req, res) => {
   // クライアント請求単価は権限 project.client_price を持つロールのみ閲覧可。
   // 持たないロールにはレスポンスから列ごと除外する（ADR 015 B-4）。
   // 既定: admin / producer / producer兼director / secretary は可、director単独・editor・designer は不可。
-  const codes = await getEffectiveRoleCodes(req);
-  const canViewClientPrice = await roleCodesHavePermission(codes, 'project.client_price');
-  let rows = data || [];
+  // 承認前の控え（pricing_prev_snapshot）に入っている支払単価も、単価を編集できる人だけ（ADR 037）。
+  const rows = data || [];
   await attachPricingRequesters(rows);
-  if (!canViewClientPrice) {
-    rows = rows.map(stripClientPriceFromLine);
-  }
-  res.json(rows);
+  res.json(await visibleLineFor(req, rows));
 });
 
-// project.client_price を持たないロール向けに client_unit_price を落とす（ADR 037: スナップショット内も同様）
-function stripClientPriceFromLine(row) {
-  if (!row) return row;
-  const { client_unit_price, ...rest } = row;
-  if (rest.pricing_prev_snapshot && typeof rest.pricing_prev_snapshot === 'object') {
-    const { client_unit_price: _c, installments: _i, ...snapRest } = rest.pricing_prev_snapshot;
-    rest.pricing_prev_snapshot = snapRest;
-  }
-  return rest;
+// 成果物グループの行（1 行でも配列でも）を、見てよい金額だけにして返す。保存系の返事も必ずここを通す
+async function visibleLineFor(req, lineOrRows) {
+  const vis = await priceVisibilityOf(req);
+  const one = (l) => PRICE_VIS.visibleLine(l, vis, req.user?.id);
+  return Array.isArray(lineOrRows) ? lineOrRows.map(one) : one(lineOrRows);
 }
 
 // カテゴリの制作ロール（render_kind が video→editor / それ以外→designer）の role_id を返す。
@@ -3655,7 +3688,7 @@ router.post('/projects/:project_id/lines', requireAuth, requireAnyPermission('pr
     if (!refetched.error && refetched.data) data = refetched.data;
   }
 
-  res.json(data);
+  res.json(await visibleLineFor(req, data));
 });
 
 // PUT /api/projects/:project_id/lines/:line_id  部分更新
@@ -3802,7 +3835,7 @@ router.put('/projects/:project_id/lines/:line_id', requireAuth, requireAnyPermis
     if (pricingTouched) await applyPricingApprovalAfterWrite(req, [lineId], { projectId, snapshots: pricingSnapshots });
     // no-op: 既存をそのまま返す（フロントの fetch 再実行と整合性を保つ）
     const { data: row } = await selectLineRowById(lineId);
-    return res.json(pricingSplit ? { ...row, pricing_split: pricingSplit } : row);
+    return res.json(await visibleLineFor(req, pricingSplit ? { ...row, pricing_split: pricingSplit } : row));
   }
 
   const { error: updErr } = await supabase
@@ -3822,7 +3855,7 @@ router.put('/projects/:project_id/lines/:line_id', requireAuth, requireAnyPermis
   if (pricingTouched) await applyPricingApprovalAfterWrite(req, [lineId], { projectId, snapshots: pricingSnapshots });
   const { data, error } = await selectLineRowById(lineId);
   if (error) return res.status(500).json({ error: error.message });
-  res.json(pricingSplit ? { ...data, pricing_split: pricingSplit } : data);
+  res.json(await visibleLineFor(req, pricingSplit ? { ...data, pricing_split: pricingSplit } : data));
 });
 
 // DELETE /api/projects/:project_id/lines/:line_id  削除
@@ -3964,7 +3997,7 @@ router.post('/projects/:project_id/lines/:line_id/duplicate', requireAuth, requi
 
   const { data, error } = await selectLineRowById(newLineId);
   if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
+  res.json(await visibleLineFor(req, data));
 });
 
 // GET /api/projects/:project_id/lines/:line_id/creatives  紐付くクリエイティブ一覧
@@ -4020,7 +4053,7 @@ router.patch('/projects/:project_id/lines/reorder', requireAuth, requireAnyPermi
   const { data: updated, error: refErr } = await runLineSelectWithFallback(refQuery);
   if (refErr) return res.status(500).json({ error: refErr.message });
   await attachPricingRequesters(updated || []);
-  res.json(updated || []);
+  res.json(await visibleLineFor(req, updated || []));
 });
 
 // ==================== 単価の承認 / 差し戻し（ADR 037 Decision 4） ====================
@@ -4383,7 +4416,8 @@ router.get('/projects/:project_id/fixed-items', requireAuth, async (req, res) =>
     const bT = b.created_at ? Date.parse(b.created_at) : 0;
     return aT - bT;
   });
-  res.json(rows);
+  // 追加収入はクライアントへの請求額、経費は支払額。それぞれ見てよい人にだけ返す
+  res.json(PRICE_VIS.visibleFixedItems(rows, await priceVisibilityOf(req), req.user?.id));
 });
 
 // POST /api/projects/:project_id/fixed-items  新規作成
@@ -5538,7 +5572,8 @@ router.get('/projects/:project_id/lines/:line_id/costs', requireAuth, async (req
     }
     return res.status(500).json({ error: error.message });
   }
-  res.json(data || []);
+  // ほかのメンバーの支払単価は、単価を編集できる人だけ。それ以外の人には自分あての行だけ返す
+  res.json(PRICE_VIS.visibleCostRows(data, await priceVisibilityOf(req), req.user?.id));
 });
 
 // POST /api/projects/:project_id/lines/:line_id/costs  新規作成
@@ -6262,14 +6297,10 @@ router.get('/projects/:project_id/lines/:line_id/installments', requireAuth, asy
     }
     return res.status(500).json({ error: error.message });
   }
-  let rows = data || [];
-  // クライアント請求額は project.client_price 権限のみ閲覧可（lines GET の client_unit_price と同じ絞り込み・ADR 015）
-  const codes = await getEffectiveRoleCodes(req);
-  const canViewClientPrice = await roleCodesHavePermission(codes, 'project.client_price');
-  if (!canViewClientPrice) {
-    rows = rows.map(({ client_amount, ...rest }) => rest);
-  }
-  res.json(rows);
+  // クライアント請求額は project.client_price、ほかの人への支払額は単価を編集できる人だけ（lines GET と同じ絞り込み・ADR 015）
+  const vis = await priceVisibilityOf(req);
+  const rows = PRICE_VIS.visibleCostRows(data, vis, req.user?.id, 'payee_user_id');
+  res.json(vis.canViewClientPrice ? rows : PRICE_VIS.stripClientPrices(rows));
 });
 
 // 共通: installments の body バリデーション（partial=true は PUT 用）
@@ -6505,9 +6536,11 @@ async function loadMonthlyFeeLines(projectId) {
 //   → [{ line_id, payee_user_id, payee_name, payment_amount, client_amount?, start_month, end_month, months }]
 router.get('/projects/:project_id/monthly-fees', requireAuth, async (req, res) => {
   try {
-    const lines = await loadMonthlyFeeLines(req.params.project_id);
-    const codes = await getEffectiveRoleCodes(req);
-    const canViewClientPrice = await roleCodesHavePermission(codes, 'project.client_price');
+    const vis = await priceVisibilityOf(req);
+    const { canViewClientPrice } = vis;
+    // ほかの人の月額は、単価を編集できる人だけ
+    const lines = (await loadMonthlyFeeLines(req.params.project_id))
+      .filter(l => PRICE_VIS.visibleCostRows([l.cost], vis, req.user?.id).length > 0);
     const payeeIds = [...new Set(lines.map(l => l.cost.user_id))];
     const { data: users } = payeeIds.length
       ? await supabase.from('users').select('id, full_name, nickname').in('id', payeeIds)
@@ -6714,7 +6747,8 @@ router.put('/projects/:project_id/monthly-fee', requireAuth, requireAnyPermissio
 //                      （line 単位でカウント。creative 単位ではない）
 //   totalCreatives   = 今月納期の creatives 件数（line_id を問わず）
 //   completedCreatives = 同上 status='納品' の件数
-router.get('/dashboard/revenue-summary', async (req, res) => {
+// 売上の数字なので、請求単価を見てよい人だけ（画面で使うのは管理者のホームだけ）
+router.get('/dashboard/revenue-summary', requireAuth, requirePermission('project.client_price'), async (req, res) => {
   // JST 基準で「今月」を決める（Railway は UTC 動作。getFullYear()/getMonth() の
   // サーバーローカル依存だと JST 月初 0:00〜8:59 に前月扱いになる）
   const [jstYear, jstMonth] = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }).split('-').map(Number);
@@ -10851,9 +10885,20 @@ router.get('/creatives/counts', async (req, res) => {
 //     DB→Node 間の転送量が 1 リクエストあたり数十〜数百KB 減る。
 //   - wcheck 判定の直列 RTT 除去: resolveWcheckEligibility の直列 2 クエリを廃止し、
 //     既存 embed に列を足して手元で同一判定を計算（判定結果・レスポンス形状は完全一致）。
+//
+// パフォーマンス最適化 第3弾（直列の DB 往復 4 段 → 2 段。返す内容は変えていない）:
+//   - perm（画面の出し分け）の読み出しを最後の直列 1 段から前へ: 実効ロールの権限は本体クエリと同時に、
+//     チームのリーダー判定用の teams は並列ブロックの中で読む。判定そのものは今までどおり最後に行う。
+//   - サブ D/P: sub_director_ids / sub_producer_ids は本体クエリの projects embed で読み済みなので、
+//     projects への読み直し（同じ行の同じ 2 列）をやめた。users の 1 往復だけになる。
+//   - ボール保持者: getBallHolder() がチームの Map を見ないと分かっているとき（D 担当か案件の担当 D がいるとき）は
+//     team_members → teams の 2 往復を読まない。
 const { REVISION_BREAKDOWN_STATUSES, countRevisionBreakdown, reconcileRevisionBreakdown } = require('../utils/revision-breakdown');
 router.get('/creatives/:id', async (req, res) => {
   const creativeId = req.params.id;
+  // perm（画面の出し分け）に使う「実効ロールの権限」は、クリエイティブ本体に依らないので本体クエリと同時に読み始める
+  // （ロール・権限は短時間キャッシュ。切れているときの DB 往復が本体の読み出しと重なる）。結果は最後の perm 判定で受け取る。
+  const permBase = startCreativeUiPermBase(req);
   // avatar 参照 Map（userId -> 配信URL）を本体クエリと並走してウォーム/取得しておく。
   // ※ users の avatar_url（base64 で最大300KB）は select しない（#947 の一覧 /creatives と同方式）。
   //    embed した分だけ DB→サーバー間で base64 実体が毎回流れるため、select から外し、
@@ -10976,34 +11021,14 @@ router.get('/creatives/:id', async (req, res) => {
   })();
 
   // (C) projects.sub_director_ids + sub_producer_ids + サブD/Pユーザー情報
-  // sub_*_ids 2列を1クエリで取得し、和集合のユーザーも1クエリで取得（N+1解消継続）。
+  // sub_*_ids の 2 列は本体クエリの projects embed（buildDetailSelect）で読み済みなので、それをそのまま使う。
+  // （以前はここで projects の同じ行の同じ 2 列を読み直していて、後段の users と合わせて直列 2 往復になっていた。
+  //   列が無い環境では本体クエリ自体が先に失敗するので、ここだけの列欠損フォールバックは意味を持っていなかった）
+  // 和集合のユーザーは 1 クエリで取得（N+1解消継続）。
   const taskSubDP = (async () => {
     if (!projectId) return { sub_director_ids: [], sub_producer_ids: [], sub_directors: [], sub_producers: [] };
-    let subDIds = [], subPIds = [];
-    // 2列を一括取得。列欠損 (migration 未適用) でも try/catch でフォールバック。
-    try {
-      const { data: projExt, error: projExtErr } = await supabase
-        .from('projects')
-        .select('sub_director_ids, sub_producer_ids')
-        .eq('id', projectId)
-        .maybeSingle();
-      if (!projExtErr && projExt) {
-        subDIds = Array.isArray(projExt.sub_director_ids) ? projExt.sub_director_ids : [];
-        subPIds = Array.isArray(projExt.sub_producer_ids) ? projExt.sub_producer_ids : [];
-      }
-    } catch (_) {
-      // 両方とも欠損している可能性 → 個別 select でフォールバック
-      try {
-        const { data: projD } = await supabase
-          .from('projects').select('sub_director_ids').eq('id', projectId).maybeSingle();
-        subDIds = Array.isArray(projD?.sub_director_ids) ? projD.sub_director_ids : [];
-      } catch (_) {}
-      try {
-        const { data: projP } = await supabase
-          .from('projects').select('sub_producer_ids').eq('id', projectId).maybeSingle();
-        subPIds = Array.isArray(projP?.sub_producer_ids) ? projP.sub_producer_ids : [];
-      } catch (_) {}
-    }
+    const subDIds = Array.isArray(data.projects.sub_director_ids) ? data.projects.sub_director_ids : [];
+    const subPIds = Array.isArray(data.projects.sub_producer_ids) ? data.projects.sub_producer_ids : [];
     const allSubIds = [...new Set([...subDIds, ...subPIds].filter(Boolean))];
     let userById = new Map();
     if (allSubIds.length) {
@@ -11047,8 +11072,35 @@ router.get('/creatives/:id', async (req, res) => {
   // 旧実装は teams 全件 + team_members を SELECT していたが、編集者が所属し得る
   // チームだけに絞る（結果の Map lookup は従来と同一）。
   // ボール保持者のアバター画像表示のため director の avatar_url / nickname も取得する
+  //
+  // そもそも getBallHolder() がチームの Map を見るのは「D 担当も案件の担当 D もいないとき」のフォールバックだけ。
+  // 見ないと分かっていれば、この 2 往復（team_members → teams）は読まなくてよい（空の Map で同じ結果になる）。
+  // 見るかどうかは、条件を書き写さずに getBallHolder() 自身に「見られたら記録するだけの空の Map」を渡して確かめる
+  // （getBallHolder() の優先順位が変わっても、こことズレない）。確かめられなかったときは今までどおり読む。
+  const ballHolderReadsTeamMaps = (() => {
+    try {
+      let consulted = false;
+      // どのプロパティ（get / has / size …）に触られても「見た」と記録する、空の Map 役
+      const probe = new Proxy({}, {
+        get() { consulted = true; return () => undefined; },
+        has() { consulted = true; return false; },
+      });
+      getBallHolder(
+        data.status,
+        data.creative_assignments,
+        probe, probe, probe, probe,
+        data.projects?.director_id ? (data.projects.director || null) : null,
+        data.projects?.producer_id ? (data.projects.producer || null) : null,
+        { directorUserByTeamId: probe, directorUserByUserId: probe }
+      );
+      return consulted;
+    } catch (_) {
+      return true;
+    }
+  })();
   const taskBallHolder = (async () => {
     try {
+      if (!ballHolderReadsTeamMaps) return []; // getBallHolder() がチームの Map を見ない＝読まなくても同じ結果
       const editorAssign = (data.creative_assignments || [])
         .find(a => ['editor', 'designer', 'director_as_editor'].includes(a.role));
       const editorUser = editorAssign?.users || null;
@@ -11111,6 +11163,10 @@ router.get('/creatives/:id', async (req, res) => {
       return null;
     }
   })();
+
+  // (H) perm 用のチーム（リーダー判定）。全件を編集できる実効ロールには要らないので、要るときだけ読む。
+  //     ほかのブロックと同時に走らせ、結果（または例外）は最後の perm 判定で受け取る。
+  const permTeamPromise = startEarly(loadCreativeUiPermTeam(req, data.team_id, permBase));
 
   // ─── 並列実行 → 結果をマージ ─────────────────────────────────
   const [catRes, ownTeam, subDP, clientTeams, teamsRaw, wcheckCatFetched, avatarMap, revisionBreakdown] = await Promise.all([
@@ -11257,29 +11313,72 @@ router.get('/creatives/:id', async (req, res) => {
 
   // 画面の出し分け（担当者の欄・素材フォルダURL の保存・削除）。PUT / DELETE の判定と同じ条件（utils/creative-permissions.js）。
   // 読めなかったときは出さない側に倒す（押してもサーバーが止めるが、押せないボタンを見せない）
-  data.perm = await creativeUiPermissionsFor(req, data);
+  data.perm = await creativeUiPermissionsFor(req, data, permBase, permTeamPromise);
 
-  res.json(data);
+  res.json(await withoutClientPrices(req, data));
 });
+
+// 結果を使う場所より前で読み出しを走らせておくための印。
+// 待つ場所（await）は元のままにするので、成功・失敗の受け取り方は変わらない（早く始まるだけ）。
+// 途中の return で誰にも待たれずに終わったとき、失敗が「拾われなかった例外」として記録されないようにだけしておく。
+function startEarly(promise) {
+  promise.catch(() => {});
+  return promise;
+}
+
+// perm の材料 その 1: 実効ロールが「全件を編集できるか」「全件を削除できるか」（どのクリエイティブでも同じ）。
+// 呼んだ時点で読み始める。settled は「もう結果が出たか」
+// （ロール・権限は短時間キャッシュなので、ふだんはすぐ出る。出ていなければ DB へ読みに行っている最中）
+function startCreativeUiPermBase(req) {
+  const base = { settled: false, promise: null };
+  base.promise = startEarly((async () => {
+    try {
+      const codes = await getEffectiveRoleCodes(req);
+      const [canManageAll, canDeleteAll] = await Promise.all([
+        roleCodesHavePermission(codes, 'project.create_edit'),
+        roleCodesHavePermission(codes, 'project.delete'),
+      ]);
+      return { canManageAll, canDeleteAll };
+    } finally {
+      base.settled = true;
+    }
+  })());
+  return base;
+}
+
+// perm の材料 その 2: チームのリーダー判定用の teams（id, director_id, producer_id）。
+// 全件を編集できる実効ロール・チーム未設定のときは要らない（null を返す）。
+async function loadCreativeUiPermTeam(req, teamId, permBase) {
+  const userId = req.user?.id || null;
+  if (!userId || !teamId) return null;
+  const readTeam = async () => {
+    const { data: t, error: tErr } = await supabase
+      .from('teams').select('id, director_id, producer_id').eq('id', teamId).maybeSingle();
+    if (tErr) throw new Error(tErr.message);
+    return t || null;
+  };
+  if (permBase.settled) {
+    // ふだん（権限の結果がもう出ている）: 今までどおり、要るときだけ読む
+    const { canManageAll } = await permBase.promise;
+    return canManageAll ? null : readTeam();
+  }
+  // 権限の結果がまだ出ていない（キャッシュが切れていて DB へ読みに行っている最中）:
+  // 結果を待ってから読むと 1 往復ぶん直列になるので、待たずに読み始めておく。
+  // 全件を編集できる実効ロールだと分かったら、読んだ結果は（失敗していても）使わない＝今までの「読まない」と同じ扱い。
+  const teamPromise = startEarly(readTeam());
+  const { canManageAll } = await permBase.promise;
+  return canManageAll ? null : teamPromise;
+}
 
 // 1 件のクリエイティブの画面出し分け（{ can_edit, can_edit_assignees, can_delete }）。
 // 詳細で読み済みの案件（D/P・サブ D/P）と担当行を使い、足りない分（実効ロールの権限・チームのリーダー）だけ読む。
 // 判定の材料は loadCreativePermContext（PUT の判定）と同じ。読めなかったときは undefined（画面は今までどおり出し、押したときにサーバーが判定する）
-async function creativeUiPermissionsFor(req, creative) {
+// 足りない分の読み出しは詳細のハンドラが先に始めている（permBase / permTeamPromise）。ここでは結果を受け取って判定するだけ。
+async function creativeUiPermissionsFor(req, creative, permBase, permTeamPromise) {
   try {
     const userId = req.user?.id || null;
-    const codes = await getEffectiveRoleCodes(req);
-    const [canManageAll, canDeleteAll] = await Promise.all([
-      roleCodesHavePermission(codes, 'project.create_edit'),
-      roleCodesHavePermission(codes, 'project.delete'),
-    ]);
-    let team = null;
-    if (!canManageAll && userId && creative.team_id) {
-      const { data: t, error: tErr } = await supabase
-        .from('teams').select('id, director_id, producer_id').eq('id', creative.team_id).maybeSingle();
-      if (tErr) throw new Error(tErr.message);
-      team = t || null;
-    }
+    const { canManageAll, canDeleteAll } = await permBase.promise;
+    const team = await permTeamPromise;
     const myRoles = userId
       ? (creative.creative_assignments || []).filter(a => CREATIVE_PERM.sameId(a.user_id ?? a.users?.id, userId)).map(a => a.role)
       : [];
@@ -11583,7 +11682,7 @@ router.post('/creatives/bulk', async (req, res) => {
     console.warn('[bulk] advance serial failed:', e?.message || e);
   }
 
-  res.json({ ok: true, count: data.length, creatives: data, next_serial_after: advancedTo, serial_digits: serialDigits, serial_source: serialSource });
+  res.json({ ok: true, count: data.length, creatives: await withoutClientPrices(req, data), next_serial_after: advancedTo, serial_digits: serialDigits, serial_source: serialSource });
 });
 
 // 個別登録
@@ -11727,7 +11826,7 @@ router.post('/creatives', async (req, res) => {
     }
   })();
 
-  res.json(data);
+  res.json(await withoutClientPrices(req, data));
 });
 
 // クリエイティブ更新
@@ -12111,6 +12210,22 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
     sosWasOn = !!(prevSos && prevSos.help_flag);
   }
 
+  // ステータスが変わるときに後段の記録（遷移ログ・ラウンド snapshot）が使う「最新ファイルの version」。
+  // 両方で同じ値を使うので 1 回だけ、本体の更新と同時に読む。
+  // 通信の例外は err に入れて「ファイルなし」と区別する（遷移ログは version なしで残し、snapshot は
+  // 間違った番号で残さないよう作らない＝従来と同じ）。
+  const statusWillChange = updateData.status !== undefined && !!beforeRow && beforeRow.status !== updateData.status;
+  const latestFilePromise = statusWillChange
+    ? supabase
+        .from('creative_files')
+        .select('id, version')
+        .eq('creative_id', req.params.id)
+        .order('version', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+        .then(r => ({ row: r?.data || null, err: null }), e => ({ row: null, err: e || new Error('latest file fetch failed') }))
+    : Promise.resolve({ row: null, err: null });
+
   let { data, error } = await supabase
     .from('creatives')
     .update(updateData)
@@ -12213,25 +12328,16 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
   //   - ラウンド比較 UI の正確な時刻表示 (Dチェック/D後修正/Pチェック等の移行時刻)
   //   - 平均サイクルタイム集計 / 遅延検知 / 案件採算分析の基盤
   //   schema-sync 未適用環境では INSERT が落ちるが warn のみで本処理は止めない。
-  if (
-    updateData.status !== undefined &&
-    beforeRow &&
-    beforeRow.status !== updateData.status
-  ) {
+  //
+  // この遷移ログ・下のラウンド snapshot・担当者の同期は互いに依存しないので同時に進める
+  // （DB 1 往復 ≒ 170ms を直列に積むと保存 1 回が 2 秒を超えていた・2026-12-16）。
+  // 2 つのタスクは中で例外を握るので reject しない。通知の前に下で両方の完了を待つ。
+  const transitionLogTask = (async () => {
+  if (statusWillChange) {
     try {
       // version_at_change: そのとき creative_files に存在する最大 version。
       //   ラウンド比較 UI で「いつ V2 が Dチェックに進んだか」等の追跡用。
-      let versionAtChange = null;
-      try {
-        const { data: latestFileForCst } = await supabase
-          .from('creative_files')
-          .select('version')
-          .eq('creative_id', req.params.id)
-          .order('version', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        versionAtChange = latestFileForCst?.version ?? null;
-      } catch (_) { /* 取得失敗は null のまま */ }
+      const versionAtChange = (await latestFilePromise).row?.version ?? null;
 
       // PR #(d-to-p-handoff-comment): 同 PUT で status と director_comment / client_comment を
       // 同時送信する UI フロー（saveCreativeDetail）に対応するため、updateData 側に新しい
@@ -12290,10 +12396,12 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
       console.warn('[creative_status_transitions] block failed:', cstBlockErr?.message || cstBlockErr);
     }
   }
+  })();
 
   // ADR 011: ラウンド snapshot 自動 INSERT
   // 修正済 → 再チェック への遷移時に「指摘＋それに対する次の提出」をペアで frozen 保存。
   // creative_version_history テーブルに 1 行 INSERT。失敗しても fire-and-forget（メイン更新は完了している）。
+  const roundSnapshotTask = (async () => {
   try {
     const REVISION_TO_CHECK = {
       'Wチェック後修正':              { newStatus: 'Wチェック',                 stage: 'w_check'  },
@@ -12315,13 +12423,8 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
           ? updateData.editor_comment
           : (beforeRow.editor_comment || null);
       // 直近の creative_files から最大 version を取得（このラウンドの提出物）
-      const { data: latestFile } = await supabase
-        .from('creative_files')
-        .select('id, version')
-        .eq('creative_id', req.params.id)
-        .order('version', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const { row: latestFile, err: latestFileErr } = await latestFilePromise;
+      if (latestFileErr) throw latestFileErr;
 
       // 動画なし提出（代表 髙橋指示・2026-05-09 補足）:
       //   ・creative_file_id は NULL を保存する
@@ -12428,6 +12531,7 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
   } catch (snapErr) {
     console.warn('[creative_version_history] snapshot block failed:', snapErr?.message || snapErr);
   }
+  })();
 
   // 担当者の更新（editor / director / producer / wcheck）。どれも「選ばれた顔ぶれ」に差分同期する
   // （syncCreativeRoleAssignments）。画面は変えていない担当者も保存のたびに送ってくるが、
@@ -12474,6 +12578,9 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
   if (wcIdsInput !== null) {
     asnSyncResults.push(await syncCreativeRoleAssignments(req.params.id, 'wcheck', wcIdsInput));
   }
+
+  // 同時に進めていた記録の完了を待つ（この後の通知と、画面の取り直しが記録済みの内容を見られるように）
+  await Promise.all([transitionLogTask, roundSnapshotTask]);
 
   // 「クライアントチェック中」遷移時の Drive 自動共有（同期実行）
   // - 通知より先に実行して client_review_url を確定させる
@@ -12552,10 +12659,10 @@ router.put('/creatives/:id', requireAuth, async (req, res) => {
     return res.status(500).json({
       error: '担当者の保存に失敗しました（他の項目は保存済みです）。画面を開き直して担当者を確かめ、もう一度保存してください',
       partial: true,
-      creative: data,
+      creative: await withoutClientPrices(req, data),
     });
   }
-  res.json(data);
+  res.json(await withoutClientPrices(req, data));
 });
 
 // ============================================================
@@ -13362,7 +13469,7 @@ router.put('/creatives/:id/edit-mode', requireAuth, async (req, res) => {
     syncCreativeLineId(creativeId).catch(e => console.warn('[line_id] sync failed:', e.message));
   }
 
-  res.json({ ok: true, creative: updated, log_count: logRows.length });
+  res.json({ ok: true, creative: await withoutClientPrices(req, updated), log_count: logRows.length });
 });
 
 // GET /api/creatives/:id/edit-logs
@@ -13384,14 +13491,15 @@ router.get('/creatives/:id/edit-logs', requireAuth, async (req, res) => {
   }
   const avatarMap = await avatarMapPromise;
   (data || []).forEach(l => applyAvatarRef(l.editor, avatarMap));
-  res.json(data || []);
+  // 単価の上書きの記録は旧値・新値が金額なので、見てよい人にだけ返す
+  res.json(PRICE_VIS.visibleEditLogs(data, await priceVisibilityOf(req)));
 });
 
 // ==================== ADR 013: クリエイティブ単価上書き ====================
 // 詳細: docs/design/decisions/012-creative-level-rate-overrides.md
 // migrations: 2026-05-10_creative_rate_overrides.sql
 //
-// - GET /api/creatives/:id/rate-overrides   読み取り（誰でも）
+// - GET /api/creatives/:id/rate-overrides   admin のみ（請求単価と全員の支払単価が入るため。画面も admin だけ）
 // - PUT /api/creatives/:id/rate-overrides   admin のみ
 //
 // creatives.override_client_amount: クライアント請求額の上書き（NULL=line 継承）
@@ -13409,7 +13517,7 @@ function _isMissingCostOverridesTable(err) {
 }
 
 // GET /api/creatives/:id/rate-overrides
-router.get('/creatives/:id/rate-overrides', requireAuth, async (req, res) => {
+router.get('/creatives/:id/rate-overrides', requireAuth, requireRole('admin'), async (req, res) => {
   const creativeId = req.params.id;
 
   const { data: creative, error: cErr } = await supabase
@@ -14017,7 +14125,7 @@ router.post('/creatives/:id/admin-status', requireAuth, async (req, res) => {
     to: newStatus,
     deleted_invoice_items: deletedItemIds.length,
     affected_invoices: affectedInvoiceIds.length,
-    creative: updated,
+    creative: await withoutClientPrices(req, updated),
     warning: adminStatusWarnings.length ? adminStatusWarnings.join('\n') : null,
   });
 });
@@ -14309,7 +14417,7 @@ router.post('/creatives/:id/delivery-revert', requireAuth, async (req, res) => {
       deleted_invoice_items: deletedItemIds.length,
       affected_invoices: Object.keys(removedByInvoice).length,
       warning: draftWarning,
-      creative: updated,
+      creative: await withoutClientPrices(req, updated),
     });
   } catch (e) {
     console.error('[delivery-revert]', e);
@@ -14606,6 +14714,37 @@ const creativeAssignSelfLeaderMessage = (role) =>
 const CREATIVE_EDIT_FORBIDDEN =
   'このクリエイティブを編集する権限がありません（編集できるのは 管理者・秘書・プロデューサー・PD、案件の担当ディレクター・プロデューサー、' +
   'チームのリーダー、そのクリエイティブの担当者です）';
+const CREATIVE_UPLOAD_FORBIDDEN =
+  'このクリエイティブの担当に入っていないため、ファイルのアップロード・取り消しはできません（できるのは 管理者・秘書・プロデューサー・PD、' +
+  '案件の担当ディレクター・プロデューサー、チームのリーダー、そのクリエイティブの担当者です）';
+
+// ファイルのアップロード・取り消しの前に「このクリエイティブを触ってよい人か」を確かめるミドルウェア。
+// 以前は確認が無く、ログインしていれば担当外のクリエイティブにもファイルを足したり取り消したりできた（2026-12-20 修正）。
+// 判定はクリエイティブの編集と同じ judgeCreativeEdit（実効ロールの集合判定・X-View-As 尊重。ADR 015 A）。
+// 画面は同じ判定の結果（perm.can_edit）でアップロード欄を出し分ける。
+// ファイル本体を受け取る multer より前に置くこと（担当外の人の大きなファイルを受け取らないため）
+//   paramName … クリエイティブ ID が入っている URL パラメータの名前
+function requireCreativeFileWrite(paramName = 'id') {
+  return async (req, res, next) => {
+    try {
+      const denied = await checkCreativeFileWrite(req, req.params[paramName]);
+      if (denied) return res.status(denied.status).json({ error: denied.error });
+      next();
+    } catch (e) {
+      res.status(500).json({ error: e?.message || String(e) });
+    }
+  };
+}
+// 上の判定の本体。不可なら { status, error } を返す（可なら null）。
+// URL にクリエイティブ ID が無いルート（ファイル ID から引くもの）はこちらを直接呼ぶ
+async function checkCreativeFileWrite(req, creativeId) {
+  const ctx = await loadCreativePermContext(req, creativeId);
+  if (!ctx.ok) return { status: ctx.status, error: ctx.error };
+  const j = CREATIVE_PERM.judgeCreativeEdit({
+    canManageAll: ctx.canManageAll, userId: ctx.userId, project: ctx.project, team: ctx.team, myRoles: ctx.myRoles,
+  });
+  return j.allowed ? null : { status: 403, error: CREATIVE_UPLOAD_FORBIDDEN };
+}
 
 // 担当者の変更を判定して、不可なら { status, error } を返す（可なら null）。
 //   selfAdds … この変更で自分が新しく入る役割
@@ -14779,7 +14918,8 @@ router.delete('/creatives', requireAuth, async (req, res) => {
   if (delErr && partialDeleted) {
     // 関連行の一部は消えている。削除ログ（files_snapshot で復元できる）は残し、途中までの削除だと伝える
     console.error('[DELETE /creatives] 途中までの削除（関連行の一部を削除済み）:', ids.length, delErr.message);
-    // ファイル行は消えているので、その Drive ファイルの公開設定は外す
+    // ファイル行は消えているので、その Drive ファイルの公開設定は外す（サーバーに置いたサムネも捨てる）
+    invalidatePortfolioThumbs((filesToRename || []).map(f => f.id));
     revokeSharingForRemovedCreativeFiles(filesToRename || [], 'creatives-bulk-delete-partial');
     return res.status(500).json({
       error: '削除が途中で失敗しました（ファイル情報など一部だけ削除されています）。管理者に連絡してください: ' + delErr.message,
@@ -14799,6 +14939,9 @@ router.delete('/creatives', requireAuth, async (req, res) => {
         : '削除に失敗しました（何も削除していません）: ') + delErr.message,
     });
   }
+
+  // DB の削除が確定した。消えたファイルのサムネをサーバーに残さない（utils/image-disk-cache.js）
+  invalidatePortfolioThumbs((filesToRename || []).map(f => f.id));
 
   // Drive ファイルは「即削除」せず、「【削除】」プレフィックスを付けてリネームする。
   // 誤削除を防ぐため、後から手動で Drive 上で確認して整理する運用を想定。
@@ -14955,7 +15098,8 @@ router.get('/creatives/:id/drive-folder', requireAuth, async (req, res) => {
 });
 
 // ファイルアップロード（Google Drive）
-router.post('/creatives/:id/upload', upload.single('file'), async (req, res) => {
+// 担当の確認（requireCreativeFileWrite）は、ファイル本体を受け取る upload.single より前に置く
+router.post('/creatives/:id/upload', requireCreativeFileWrite('id'), upload.single('file'), async (req, res) => {
   const creativeId = req.params.id;
   const { width, height } = req.body;
   let { generated_name } = req.body;
@@ -15141,7 +15285,7 @@ const CREATIVE_RESUMABLE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/
 
 // ----- 1) Resumable セッション発行 -----
 // Body: { filename, fileSize, mimeType, version? }
-router.post('/creatives/:id/upload-session/init', async (req, res) => {
+router.post('/creatives/:id/upload-session/init', requireCreativeFileWrite('id'), async (req, res) => {
   try {
     const creativeId = req.params.id;
     const filename = String(req.body?.filename || '').trim();
@@ -15242,7 +15386,7 @@ router.post('/creatives/:id/upload-session/init', async (req, res) => {
 
 // ----- 2) 完了登録（公開権限 + creative_files INSERT + faststart） -----
 // Body: { driveFileId, version, generated_name, original_name?, mimeType?, width?, height?, fileSize? }
-router.post('/creatives/:id/upload-session/complete', async (req, res) => {
+router.post('/creatives/:id/upload-session/complete', requireCreativeFileWrite('id'), async (req, res) => {
   try {
     const creativeId = req.params.id;
     const driveFileId = String(req.body?.driveFileId || '').trim();
@@ -15358,7 +15502,7 @@ router.post('/creatives/:id/upload-session/complete', async (req, res) => {
 //   - Drive 上の原本ファイル + faststart プレビュー版を best-effort で削除（失敗しても DB 削除は続行）
 //   - creative_files DELETE → 関連する creative_file_comments / likes / checklist は ON DELETE CASCADE 想定。
 //     CASCADE 未設定のレガシー DB でもメイン取り消しは成功させたいので、子テーブル削除は best-effort。
-router.delete('/creatives/:cid/files/:fid', requireAuth, async (req, res) => {
+router.delete('/creatives/:cid/files/:fid', requireAuth, requireCreativeFileWrite('cid'), async (req, res) => {
   const { cid, fid } = req.params;
   try {
     // 1) 対象ファイルを取得
@@ -15439,6 +15583,7 @@ router.delete('/creatives/:cid/files/:fid', requireAuth, async (req, res) => {
       .eq('id', fid)
       .eq('creative_id', cid);
     if (dErr) return res.status(500).json({ error: dErr.message });
+    invalidatePortfolioThumbs(fid); // 取り消したファイルのサムネをサーバーに残さない
 
     // 7) Drive のファイルを消せなかった場合（共有ドライブでは SA に削除権限が無いことがある）は、
     //    HFS が付けた「リンクを知っている全員」を外す（投げっぱなし）
@@ -15949,15 +16094,18 @@ router.get('/files/:fileId/stream/transcode', async (req, res) => {
 });
 
 // 特例請求可能フラグ（管理者のみ）
-router.post('/creatives/:id/special-payable', async (req, res) => {
-  const { reason, approved_by } = req.body;
+// このフラグが立つと、納品前のクリエイティブが請求明細の候補に入る。
+// 以前は権限の確認が無く、ログインしていれば誰でも立てられた（2026-12-20 修正）。
+// 承認者はログイン中の本人で記録する（body の approved_by は使わない。他人の名前で記録できてしまうため）
+router.post('/creatives/:id/special-payable', requireAuth, requireRole('admin'), async (req, res) => {
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
   if (!reason) return res.status(400).json({ error: '理由は必須です' });
   const { data, error } = await supabase
     .from('creatives')
     .update({
       special_payable: true,
       special_payable_reason: reason,
-      special_payable_by: approved_by,
+      special_payable_by: req.user.id,
       special_payable_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
     })
@@ -15965,7 +16113,7 @@ router.post('/creatives/:id/special-payable', async (req, res) => {
     .select()
     .single();
   if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
+  res.json(await withoutClientPrices(req, data));
 });
 
 // ==================== アサイン ====================
@@ -16960,8 +17108,8 @@ router.post('/members/:id/reactivate', requireAuth, requirePermission('member.re
 // `/api/haruka/members/:id/avatar?v=<ver>` を返して本体はここから遅延取得する。
 // /tweets/:id/image と同じパターン。
 //   - 認証: ルーター先頭の requireAuth ガード（<img> も同一オリジンなので Cookie が乗る）
-//   - キャッシュ: アバター更新で ?v が変わる（≒不変リソース）ため 1 日キャッシュ + ETag。
-//     社内データのため private。
+//   - キャッシュ: アバター更新で ?v が変わる（≒不変リソース）ため、?v が今の版と同じ URL は 1 年、
+//     それ以外（?v なし・古い ?v）は 1 日キャッシュ + ETag。社内データのため private。
 //   - DB 負荷: 一覧表示直後はユーザー数ぶんの <img> リクエストが同時に来るため、
 //     短期 TTL キャッシュで Supabase への 300KB fetch の重複を抑える。
 //     保存/削除時に invalidateByKey で即時破棄。
@@ -16980,7 +17128,10 @@ router.get('/members/:id/avatar', async (req, res) => {
   if (cached === undefined) return res.status(500).end();
   if (cached === null) return res.status(404).end();
   const etag = `"${cached.ver}"`;
-  res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
+  // ?v が今の版と同じ URL は、アバターを変えると URL ごと変わる（＝この URL の中身は変わらない）ので
+  // ブラウザに長く持たせて、毎日の取り直しをなくす。?v が無い・古い URL は従来どおり 1 日。
+  const versionedUrl = typeof req.query.v === 'string' && req.query.v === String(cached.ver);
+  res.setHeader('Cache-Control', versionedUrl ? 'private, max-age=31536000, immutable' : 'private, max-age=86400, immutable');
   res.setHeader('ETag', etag);
   if (req.headers['if-none-match'] === etag) return res.status(304).end();
   SAFE_IMAGE.setSafeImageHeaders(res, cached.mime);
@@ -19255,16 +19406,19 @@ const { normalizeTweetBody } = require('../utils/tweet-body');
 // #️⃣ ハッシュタグ切り出し（フロントと同じ utils/hashtags.js）
 const Hashtags = require('../utils/hashtags');
 
+// 投稿者の users.avatar_url（base64 data URL・最大 300KB）もここに含めない。
+//   埋め込みで引くと、同じ人のアバターが投稿の件数ぶん DB から繰り返し届く（しかも画面へ返す前に
+//   配信 URL へ置き換えて捨てていた）。アバターは enrichTweetList が参照キャッシュから入れる。
 const TWEET_LIST_COLUMNS =
-  'id, user_id, body, expires_at, is_pinned, created_at, edited_at, mentioned_user_ids, reaction_count, comment_count, users!user_id(id, full_name, avatar_url, role)';
+  'id, user_id, body, expires_at, is_pinned, created_at, edited_at, mentioned_user_ids, reaction_count, comment_count, users!user_id(id, full_name, role)';
 
-// tweets 一覧に reaction 集計・自分のリアクション・has_image を付与して返す。
+// tweets 一覧に reaction 集計・自分のリアクション・has_image・投稿者のアバターを付与して返す。
 //   通常一覧 / mine 経路で共通（旧来は両経路に同じ集計ロジックが重複していた）。
 async function enrichTweetList(list, currentUserId) {
   if (!list || list.length === 0) return [];
   const ids = list.map(t => t.id);
   // リアクション全件と「画像を持つ tweet の id」を並列取得（image_data 本体は引かない）
-  const [reactionsRes, imagesRes, multiImagesRes] = await Promise.all([
+  const [reactionsRes, imagesRes, multiImagesRes, avatarMap] = await Promise.all([
     // リアクションした本人の表示名も埋め込む（ホバーで「誰が押したか」を出すため）。
     // tweet_reactions.user_id → users への FK を `users!user_id` で明示。
     supabase.from('tweet_reactions')
@@ -19273,7 +19427,14 @@ async function enrichTweetList(list, currentUserId) {
     supabase.from('tweets').select('id').not('image_data', 'is', null).in('id', ids),
     // 複数画像（tweet_images）は枚数だけ数える。image_data 本体は引かない。
     supabase.from('tweet_images').select('tweet_id').in('tweet_id', ids),
+    // 投稿者のアバター（配信 URL）。参照キャッシュ（10 分）から引くので、ふだんは DB へ問い合わせない
+    // （#940 / #947 と同じ方式。画面に返る値は、従来 res.json の置き換えを通ったあとの値と同じ）
+    getAvatarRefMap(supabase).catch(e => {
+      console.warn('[tweets] avatar 参照キャッシュ取得失敗 → イニシャル表示にフォールバック:', e.message);
+      return new Map();
+    }),
   ]);
+  list.forEach(t => applyAvatarRef(t.users, avatarMap));
   const imageIdSet = new Set((imagesRes.data || []).map(r => r.id));
   // tweet_id -> 枚数（tweet_images 優先、無ければレガシー image_data の 1 枚）
   const imageCountMap = new Map();
@@ -19368,14 +19529,17 @@ router.get('/tweets', requireAuth, async (req, res) => {
     const roleSet = new Set();
     // user_roles 経由（合成値 'producer_director' は roles マスタに無いため除外して引く）
     const codesForJoin = rolesFilter.filter(c => c !== 'producer_director');
-    if (codesForJoin.length > 0) {
-      const { data: ur } = await supabase
-        .from('user_roles').select('user_id, roles(code)').in('roles.code', codesForJoin);
-      (ur || []).forEach(r => { if (r.roles) roleSet.add(r.user_id); });
-    }
-    // dual-read: 旧 users.role 列も拾う（'producer_director' を含む全コード）
-    const { data: legacyRole, error: sErr } = await supabase
-      .from('users').select('id').in('role', rolesFilter);
+    // user_roles と旧 users.role は互いに独立なので同時に引く（直列だと DB 1 往復ぶん遅い）。
+    // roleSet に入れる順（user_roles → 旧 role）と、失敗したときの応答は従来どおり。
+    const [urRes, legacyRes] = await Promise.all([
+      codesForJoin.length > 0
+        ? supabase.from('user_roles').select('user_id, roles(code)').in('roles.code', codesForJoin)
+        : null,
+      // dual-read: 旧 users.role 列も拾う（'producer_director' を含む全コード）
+      supabase.from('users').select('id').in('role', rolesFilter),
+    ]);
+    (urRes?.data || []).forEach(r => { if (r.roles) roleSet.add(r.user_id); });
+    const { data: legacyRole, error: sErr } = legacyRes;
     if (sErr) return res.status(500).json({ error: sErr.message });
     (legacyRole || []).forEach(u => roleSet.add(u.id));
     const ids = Array.from(roleSet);
@@ -19501,25 +19665,57 @@ router.get('/tweets/unread-count', requireAuth, async (req, res) => {
 //   - 画像は投稿後に差し替え不可な不変リソースなので長期キャッシュ可。private は社内データのため。
 //   - :pos は 0〜3。tweet_images に該当 position が無く pos=0 のときはレガシー tweets.image_data に
 //     フォールバック（複数枚対応以前の投稿）。旧URL /tweets/:id/image も pos=0 として動く。
-function sendTweetImageDataUrl(res, dataUrl) {
+//   - 画像（base64 で最大 500KB）は DB から毎回取り寄せると遅いので、一度配ったものはサーバーに置いておく
+//     （utils/image-disk-cache.js。キーは つぶやき id × 位置）。つぶやきを消したら deleteId で捨てる。
+const _tweetImageBytes = require('../utils/image-disk-cache').createImageDiskCache({
+  name: 'tweet-image',
+  maxBytes: 24 * 1024 * 1024,
+  maxEntryBytes: 600 * 1024,
+  ttlMs: 6 * 60 * 60 * 1000,
+});
+
+function sendTweetImageDataUrl(res, dataUrl, store) {
   // 保存済みの mime は使わず中身から判定。許可リスト外（旧行の SVG/HTML 等）は配信しない
-  return SAFE_IMAGE.sendStoredImageDataUrl(res, dataUrl);
+  const parsed = SAFE_IMAGE.parseImageDataUrl(dataUrl);
+  if (!parsed) { res.status(404).end(); return false; }
+  if (store) {
+    _tweetImageBytes.put(store.tweetId, store.pos, parsed.buf, { mime: parsed.mime, begin: store.ticket }).catch(() => {});
+  }
+  SAFE_IMAGE.sendImageBuffer(res, parsed.mime, parsed.buf);
+  return true;
 }
 
 async function serveTweetImage(req, res, pos) {
   if (!Number.isInteger(pos) || pos < 0 || pos >= TWEET_IMAGE_MAX_COUNT) {
     return res.status(404).end();
   }
+  const tweetId = req.params.id;
+  const store = { tweetId, pos, ticket: _tweetImageBytes.begin(tweetId) };
+  // サーバーに置いてあれば、画像の本体（base64 で最大 500KB）は DB から取り寄せずに返す。
+  // ただし返す前に、つぶやきがまだあるかを毎回 DB で確かめる（id だけの小さな問い合わせ）。
+  // 削除は受けたサーバーの分しか捨てられないので、デプロイ中に 2 台が重なっていると、
+  // もう 1 台に置いてある画像が残る。確かめずに返すと、消したつぶやきの画像が旧 URL から見えてしまう
+  const stored = await _tweetImageBytes.get(tweetId, pos);
+  if (stored) {
+    const { data: alive, error: aliveErr } = await supabase
+      .from('tweets').select('id').eq('id', tweetId).maybeSingle();
+    if (!aliveErr && alive) return SAFE_IMAGE.sendImageBuffer(res, stored.mime, stored.buf);
+    if (!aliveErr) {
+      _tweetImageBytes.deleteId(tweetId); // 消されていた。置いてある分も捨てる
+      return res.status(404).end();
+    }
+    // DB に聞けなかったときは、置いた画像を使わず従来どおり DB から取りに行く（下の問い合わせの結果に従う）
+  }
   const { data: img } = await supabase
     .from('tweet_images').select('image_data')
-    .eq('tweet_id', req.params.id).eq('position', pos).maybeSingle();
-  if (img && img.image_data) return sendTweetImageDataUrl(res, img.image_data);
+    .eq('tweet_id', tweetId).eq('position', pos).maybeSingle();
+  if (img && img.image_data) return sendTweetImageDataUrl(res, img.image_data, store);
   if (pos !== 0) return res.status(404).end();
   // レガシー（複数枚対応以前）の 1 枚目
   const { data, error } = await supabase
-    .from('tweets').select('image_data').eq('id', req.params.id).single();
+    .from('tweets').select('image_data').eq('id', tweetId).single();
   if (error || !data || !data.image_data) return res.status(404).end();
-  return sendTweetImageDataUrl(res, data.image_data);
+  return sendTweetImageDataUrl(res, data.image_data, store);
 }
 
 // 「@」メンション補完の候補（在籍メンバー全員の id / 名前 / アバター）
@@ -19708,6 +19904,7 @@ router.delete('/tweets/:id', requireAuth, async (req, res) => {
   if (!isSelf && !isMod) return res.status(403).json({ error: '権限がありません' });
   const { error } = await supabase.from('tweets').delete().eq('id', req.params.id);
   if (error) return res.status(500).json({ error: error.message });
+  _tweetImageBytes.deleteId(req.params.id); // 消したつぶやきの画像をサーバーに残さない
   res.json({ ok: true });
 });
 
@@ -21206,6 +21403,28 @@ async function ieLoadBilledKeys(issuerId, creativeIds, excludeInvoiceId) {
 }
 
 /**
+ * 本人の提出済み・承認済み請求書の「HFS外の行」（候補一覧で、手で足して請求済みのものを見分ける・ADR 046 追補 2026-12-28）。
+ * 知らせるためだけに使うので、読めなくても一覧は開く（空で返す）。
+ * @returns {Promise<Array<{ text: string, month: number }>>}
+ */
+async function ieLoadBilledManualLines(issuerId, fromYm) {
+  try {
+    const { data, error } = await supabase.from('invoice_items')
+      .select('creative_id, cost_type, label, creative_label, inv:invoices!inner(id, status, issuer_id, year, month)')
+      .is('creative_id', null)
+      .eq('inv.issuer_id', issuerId)
+      .gte('inv.year', Number(String(fromYm).slice(0, 4)))
+      .in('inv.status', IE.BILLED_STATUSES);
+    if (error) throw new Error(error.message);
+    return (data || []).filter(r => r.inv && IE.isManualLine(r) && IE.ymOf(r.inv.year, r.inv.month) >= fromYm)
+      .map(r => ({ text: [r.creative_label, r.label].filter(Boolean).join(' '), month: r.inv.month }));
+  } catch (e) {
+    console.warn('[invoice-editor] HFS外の行を読めませんでした（照合しません）:', e.message);
+    return [];
+  }
+}
+
+/**
  * 参考単価（本人のその役割の単価・resolveCreativeRoleCost。/invoices/preview-items と同じ解決）。
  * @returns {Promise<Map<string, number>>} billedKey → 単価
  */
@@ -21323,7 +21542,7 @@ function ieCandidateOrFilter(year, month, notBeforeYm) {
 }
 
 /** 明細行 → 画面用（kind / 参考単価 / 注意） */
-function ieItemView(it, { creative, refPrice, coAssignees = [], requireReceipt = ieReceiptSupported() }) {
+function ieItemView(it, { creative, refPrice, coAssignees = [], makers = null, requireReceipt = ieReceiptSupported() }) {
   const kind = IE.lineKind(it); // cr / fixed / expense（手で足した立替経費）/ manual
   const ref = kind === 'cr' ? (refPrice != null ? refPrice : (it.original_unit_price ?? null)) : null;
   const project = creative ? creative.projects : null;
@@ -21349,6 +21568,8 @@ function ieItemView(it, { creative, refPrice, coAssignees = [], requireReceipt =
     // 同じ CR に同じ役割（D / P）で登録されているほかの人の表示名。画面の注意書き用で、金額・提出チェックには使わない
     // （ADR 046 追補 2026-11-30（2））
     co_assignees: kind === 'cr' ? coAssignees : [],
+    // D費 / P費 の行だけ: 制作した人の表示名（null = 対象外・読めなかった。ADR 046 追補 2026-12-27）
+    makers: kind === 'cr' && IE.showsMakers(it.cost_type) ? makers : null,
     ...ieReceiptView(it),
     ...ieMediaView(creative),
   };
@@ -21436,6 +21657,40 @@ async function ieLoadCoAssignees(items, creativesById, issuerId, designationsByC
   return out;
 }
 
+/**
+ * CR ごとの「制作した人」の表示名（D費 / P費 を請求する人が、だれの作品か見分けるため・ADR 046 追補 2026-12-27）。
+ * 対象の user_id をまとめて 1 回で読む（N+1 なし）。名前が読めなくても一覧・エディタは開けるよう、失敗は空の Map（＝何も出さない）。
+ * @returns {Promise<Map<string, string[]>>} creative_id → 表示名（「ニックネーム（名前）」）の配列
+ */
+async function ieLoadMakers(creatives) {
+  const idsByCreative = new Map((creatives || []).filter(Boolean).map(c => [c.id, IE.makerIds(c)]));
+  const allIds = [...new Set([...idsByCreative.values()].flat())];
+  const nameById = new Map();
+  try {
+    const results = await Promise.all(ieChunk(allIds).map(chunk =>
+      supabase.from('users').select('id, full_name, nickname').in('id', chunk)));
+    for (const r of results) {
+      if (r.error) throw new Error(r.error.message);
+      for (const u of (r.data || [])) nameById.set(u.id, formatUserLabel(u));
+    }
+  } catch (e) {
+    console.warn('[invoice-editor] 制作した人の名前を読めませんでした（表示しません）:', e.message);
+    return new Map();
+  }
+  const out = new Map();
+  for (const [cid, ids] of idsByCreative) {
+    const names = ids.map(id => nameById.get(id)).filter(Boolean);
+    // 担当はいるのに名前が引けない CR は「担当の登録なし」と誤って出さない
+    if (names.length || !ids.length) out.set(cid, names);
+  }
+  return out;
+}
+
+/** 一覧・検索の 1 件に添える makers。D費 / P費 で請求するものだけ（ほかは null） */
+function ieMakersOf(makersByCreative, creativeId, roles) {
+  return roles.some(r => IE.showsMakers(r.cost_type)) ? (makersByCreative.get(creativeId) || null) : null;
+}
+
 /** エディタ表示用の全体（GET と提出 409 のときに使う）。参考単価はその時点で再計算 */
 async function ieBuildEditorState(inv) {
   const items = await ieLoadItems(inv.id);
@@ -21445,11 +21700,16 @@ async function ieBuildEditorState(inv) {
     supabase.from('users').select('id, full_name, invoice_registration_number, business_type').eq('id', inv.issuer_id).maybeSingle(),
   ]);
   const issuer = issuerR.data || {};
-  const coAssigneesByItem = await ieLoadCoAssignees(items, creativesById, inv.issuer_id, designationsByCreative);
+  const makerCreatives = [...new Set(items.filter(i => i.creative_id && IE.showsMakers(i.cost_type)).map(i => i.creative_id))].map(id => creativesById.get(id));
+  const [coAssigneesByItem, makersByCreative] = await Promise.all([
+    ieLoadCoAssignees(items, creativesById, inv.issuer_id, designationsByCreative),
+    ieLoadMakers(makerCreatives),
+  ]);
   const views = items.map(it => ieItemView(it, {
     creative: it.creative_id ? creativesById.get(it.creative_id) : null,
     refPrice: it.creative_id ? (refPrices.get(IE.billedKey(it.creative_id, it.cost_type)) ?? null) : null,
     coAssignees: coAssigneesByItem.get(it.id) || [],
+    makers: makersByCreative.get(it.creative_id) || null,
   }));
   const totals = IE.computeTotals(items, { withholding_enabled: inv.withholding_enabled !== false });
   return {
@@ -21493,9 +21753,11 @@ router.get('/invoice-editor/candidates', requireAuth, async (req, res) => {
       if (kind) classified.push({ c, kind });
     }
     const billable = classified.filter(x => x.kind !== 'undelivered');
-    const [billedKeys, { designationsByCreative }] = await Promise.all([
+    const [billedKeys, manualLines, { designationsByCreative }, makersByCreative] = await Promise.all([
       ieLoadBilledKeys(uid, billable.map(x => x.c.id), null),
+      ieLoadBilledManualLines(uid, exclusiveFrom),
       ieResolvePricing(classified.map(x => x.c), uid),
+      ieLoadMakers(classified.map(x => x.c)),
     ]);
 
     const items = [];
@@ -21513,6 +21775,9 @@ router.get('/invoice-editor/candidates', requireAuth, async (req, res) => {
         kind,
         billing_date: kind === 'undelivered' ? null : IE.billingDateOf(c, c.projects),
         roles,
+        makers: ieMakersOf(makersByCreative, c.id, roles),
+        // 空でなければ、画面ははじめにチェックを付けず、この理由を出す
+        unchecked_reason: kind === 'undelivered' ? '' : IE.uncheckedReason(c, uid, roles, manualLines),
         // サムネ ON のときだけ。押すと選ぶ前に最新版を大きく見られる（似た名前の取り違え防止）
         ...(withThumbs ? ieMediaView(c) : { thumb_file_id: null, media_drive_file_id: null, media_is_video: false }),
       });
@@ -21560,9 +21825,10 @@ router.get('/invoice-editor/search', requireAuth, async (req, res) => {
     const found = (await ieFetchIssuerCreatives(uid, null, { withThumbs, nameOr, limit: 200 }))
       .filter(c => IE.matchesSearch(c.file_name || '', q));
     const billable = found.filter(c => IE.isBillableCreative(c, c.projects));
-    const [billedKeys, { designationsByCreative }] = await Promise.all([
+    const [billedKeys, { designationsByCreative }, makersByCreative] = await Promise.all([
       ieLoadBilledKeys(uid, billable.map(c => c.id), null),
       ieResolvePricing(found, uid),
+      ieLoadMakers(found),
     ]);
 
     const items = found.map(c => {
@@ -21586,6 +21852,7 @@ router.get('/invoice-editor/search', requireAuth, async (req, res) => {
         state,
         note,
         roles: (state === 'addable' ? open : roles).map(r => ({ cost_type: r.cost_type, label: IE.COST_TYPE_LABELS[r.cost_type] || r.cost_type })),
+        makers: ieMakersOf(makersByCreative, c.id, state === 'addable' ? open : roles),
         ...(withThumbs ? ieMediaView(c) : { thumb_file_id: null, media_drive_file_id: null, media_is_video: false }),
       };
     });
@@ -21598,7 +21865,9 @@ router.get('/invoice-editor/search', requireAuth, async (req, res) => {
   }
 });
 
-// POST /invoice-editor/drafts { year, month, creative_ids[], hourly_keys[], installment_keys[], notes?, issuer_id? }
+// POST /invoice-editor/drafts { year, month, creative_ids[], hourly_keys[], installment_keys[], blank?, notes?, issuer_id? }
+//   blank: true = 何も選ばず、明細 0 行の下書きを作る（撮影・立替経費だけの月。明細はエディタの「＋ HFS外の行」「＋ 立替経費」で足す。
+//   0 行のままでは提出できない＝validateForSubmit の EMPTY。ADR 046 追補 2026-12-27）
 //   新方式の下書きを作る。CR 行は単価空欄（NULL）・数量 1・参考単価を original_unit_price に控える
 router.post('/invoice-editor/drafts', requireAuth, async (req, res) => {
   try {
@@ -21613,7 +21882,10 @@ router.post('/invoice-editor/drafts', requireAuth, async (req, res) => {
     const creativeIds = [...new Set(strArr(req.body.creative_ids, IE.MAX_ITEMS))];
     const hourlyKeys = strArr(req.body.hourly_keys, 50);
     const installmentKeys = strArr(req.body.installment_keys, 50);
-    if (!creativeIds.length && !hourlyKeys.length && !installmentKeys.length) {
+    const nothingPicked = !creativeIds.length && !hourlyKeys.length && !installmentKeys.length;
+    // 明示されたときだけ空で作る（選んだつもりが届いていない、を空の請求書にしない）
+    const blank = nothingPicked && req.body.blank === true;
+    if (nothingPicked && !blank) {
       return res.status(400).json({ error: '請求するものを 1 件以上選んでください' });
     }
     const issuerId = await ieResolveIssuerId(req, req.body.issuer_id);
@@ -21656,7 +21928,7 @@ router.post('/invoice-editor/drafts', requireAuth, async (req, res) => {
         });
       }
     }
-    if (!rows.length) return res.status(400).json({ error: '請求できる明細がありません' });
+    if (!rows.length && !blank) return res.status(400).json({ error: '請求できる明細がありません' });
     if (!fallbackProjectId && hourlyKeys.length) {
       const hourly = await whBuildInvoiceItems(issuerId, year, month);
       fallbackProjectId = (hourly.find(h => hourlyKeys.includes(h.hourly_key) && h.project_id) || {}).project_id || null;
@@ -21688,7 +21960,9 @@ router.post('/invoice-editor/drafts', requireAuth, async (req, res) => {
     }), { select: 'id, invoice_number' });
     if (iErr) return res.status(isInvoiceProjectIdNotNullError(iErr) ? 400 : 500).json({ error: invoiceInsertErrorMessage(iErr) });
 
-    const { error: itErr } = await supabase.from('invoice_items').insert(rows.map(r => ({ ...r, invoice_id: invoice.id })));
+    const { error: itErr } = rows.length
+      ? await supabase.from('invoice_items').insert(rows.map(r => ({ ...r, invoice_id: invoice.id })))
+      : { error: null };
     if (itErr) {
       // 明細が入らなかった下書きは残さない
       await supabase.from('invoices').delete().eq('id', invoice.id);
@@ -23404,14 +23678,23 @@ router.post('/projects/:id/generate-filename', async (req, res) => {
 router.get('/teams', async (req, res) => {
   try {
     const out = await ttlCache('teams:list', MASTER_CACHE_TTL_MS, async () => {
+      // ※ director / producer の avatar_url（base64 で最大300KB）は select しない。
+      //    「チーム数 × D・P」人分の base64 が DB→サーバー間で毎回流れるのを避けるため、
+      //    avatar 参照キャッシュ（utils/avatar-ref.js）から配信 URL を注入する
+      //    （GET /members・GET /creatives と同じやり方。値は従来の res.json パッチ通過後と同一形）。
+      //    参照 Map のウォーム/取得は teams の select と並走で開始（失敗時は avatar_url null で返す）。
+      const avatarMapPromise = getAvatarRefMap(supabase).catch(e => {
+        console.warn('[GET /teams] avatar 参照キャッシュ取得失敗 → avatar_url は null で返す:', e.message);
+        return new Map();
+      });
       // team_members.leader_rank はチームカード内のメンバー順序（リーダー優先）に使うので含める。
       // 旧スキーマ環境（leader_rank 列なし）でも壊れないよう、エラーになったら user_id のみで再取得する。
       let { data, error } = await supabase
         .from('teams')
         .select(`
           *,
-          director:users!teams_director_id_fkey(id, full_name, nickname, avatar_url),
-          producer:users!teams_producer_id_fkey(id, full_name, nickname, avatar_url),
+          director:users!teams_director_id_fkey(id, full_name, nickname),
+          producer:users!teams_producer_id_fkey(id, full_name, nickname),
           team_members(user_id, leader_rank)
         `)
         .order('team_code');
@@ -23421,13 +23704,22 @@ router.get('/teams', async (req, res) => {
           .from('teams')
           .select(`
             *,
-            director:users!teams_director_id_fkey(id, full_name, nickname, avatar_url),
-            producer:users!teams_producer_id_fkey(id, full_name, nickname, avatar_url),
+            director:users!teams_director_id_fkey(id, full_name, nickname),
+            producer:users!teams_producer_id_fkey(id, full_name, nickname),
             team_members(user_id)
           `)
           .order('team_code');
         if (fb.error) throw new Error(fb.error.message);
         data = fb.data;
+      }
+      // select から外した avatar_url をキャッシュから注入（キーの位置は従来どおり nickname の次）
+      if (Array.isArray(data)) {
+        const avatarMap = await avatarMapPromise;
+        data.forEach(t => {
+          if (!t) return;
+          applyAvatarRef(t.director, avatarMap);
+          applyAvatarRef(t.producer, avatarMap);
+        });
       }
       return data;
     });
@@ -24481,7 +24773,8 @@ router.delete('/master/items/:id', requireAuth, requirePermission('master.page')
 //     - project_fixed_items(item_type='revenue', not cancelled) を加算
 //   実績は cycle に紐付く creatives の本数 × line.client_unit_price で近似する
 //   （line ベースに移行する過渡期のため、本数集計は creative_type の文字列マッチを継続）
-router.get('/dashboard/monthly-forecast', async (req, res) => {
+// 案件ごとの請求単価・売上を返すので、請求単価を見てよい人だけ（画面で使うのは管理者のホームだけ）
+router.get('/dashboard/monthly-forecast', requireAuth, requirePermission('project.client_price'), async (req, res) => {
   const year = parseInt(req.query.year) || new Date().getFullYear();
   const month = parseInt(req.query.month) || (new Date().getMonth() + 1);
 
@@ -26356,15 +26649,26 @@ alert("マーカーを " + added + " 件追加しました");
 });
 
 // Premiere紐づけ登録
+// ファイルの行を書き換えるので、そのファイルのクリエイティブを触ってよい人だけ（アップロード・取り消しと同じ判定）
 router.post('/creative-files/:fid/link-premiere', requireAuth, async (req, res) => {
-  const { premiere_project_id } = req.body;
+  const { premiere_project_id } = req.body || {};
   if (!premiere_project_id) return res.status(400).json({ error: 'premiere_project_id is required' });
-  const { error } = await supabase
-    .from('creative_files')
-    .update({ premiere_project_id })
-    .eq('id', req.params.fid);
-  if (error) return res.status(500).json({ error: error.message });
-  res.json({ ok: true });
+  try {
+    const { data: file, error: fErr } = await supabase
+      .from('creative_files').select('id, creative_id').eq('id', req.params.fid).maybeSingle();
+    if (fErr) return res.status(500).json({ error: fErr.message });
+    if (!file) return res.status(404).json({ error: '対象ファイルが見つかりません' });
+    const denied = await checkCreativeFileWrite(req, file.creative_id);
+    if (denied) return res.status(denied.status).json({ error: denied.error });
+    const { error } = await supabase
+      .from('creative_files')
+      .update({ premiere_project_id })
+      .eq('id', req.params.fid);
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e?.message || String(e) });
+  }
 });
 
 // Premiere用マーカーJSON（UXPパネルから呼ばれる）
@@ -26606,7 +26910,7 @@ const VALID_PERMISSION_KEYS = new Set([
   'dashboard.sales_summary','dashboard.monthly_forecast',
   // project.notification_edit は migration 2026-08-19 / ROLE_PERM_LIST に存在するのに
   // このリストから漏れており、権限マトリクスから保存すると 400 になるバグがあった（本PRで追記修正）
-  'project.create','project.create_edit','project.notification_edit','project.client_price','project.unit_price_view','project.fee_view','project.delete',
+  'project.create','project.edit_basic','project.create_edit','project.notification_edit','project.client_price','project.unit_price_view','project.fee_view','project.delete',
   // ADR 037: ディレクターの単価設定（pricing_edit）と admin の承認（pricing_approve）
   'project.pricing_edit','project.pricing_approve',
   'creative.all_projects_view','creative.rank_price_column','creative.csv_import','creative.sos_others','creative.wcheck_toggle',
@@ -26686,6 +26990,13 @@ router.post('/users/:id/reset-password', requireAuth, async (req, res) => {
 // 一覧取得
 //   ?category=video|design  カテゴリ絞り込み（未指定=全件）
 //   ?active_only=true|false  アクティブのみ（既定 true）
+// 既定単価（default_unit_price）は見積の標準単価＝請求側の金額なので、見てよい人にだけ返す:
+//   請求単価を見られる人（project.client_price）・マスター画面を開ける人（master.page）・
+//   品目マスターを書き換えられる人（project.create_edit。下の POST / PUT と同じ権限。
+//   書ける人に隠すと、編集欄が空のまま保存されて単価が消えるため）。
+//   それ以外の人には品目名などはそのまま、既定単価だけ外して返す（ADR 015 B）。
+//   キャッシュは役割で分かれないので、外すのは必ずキャッシュから取り出したあと
+const ITEM_NAME_MASTER_PRICE_KEYS = ['project.client_price', 'master.page', 'project.create_edit'];
 router.get('/item-name-master', async (req, res) => {
   const { category, active_only } = req.query;
   if (category && !['video', 'design'].includes(category)) {
@@ -26704,7 +27015,10 @@ router.get('/item-name-master', async (req, res) => {
       if (error) throw new Error(error.message);
       return data || [];
     });
-    res.json(out);
+    const codes = await getEffectiveRoleCodes(req);
+    const allowed = await Promise.all(ITEM_NAME_MASTER_PRICE_KEYS.map(key => roleCodesHavePermission(codes, key)));
+    if (allowed.some(v => v === true)) return res.json(out);
+    res.json(out.map(({ default_unit_price: _price, ...rest }) => rest));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -28008,6 +28322,8 @@ async function fetchPortfolioFilesByCreative(creativeIds) {
       if (!filesByCreative.has(f.creative_id)) filesByCreative.set(f.creative_id, []);
       filesByCreative.get(f.creative_id).push(f);
     }
+    // 一覧に載せる＝行がまだある、と確かめたことになる（このあとのサムネの配信が、DB に行かずに済む）
+    _notePortfolioFileRowsSeen((files || []).map(f => f.id));
   }
   return filesByCreative;
 }
@@ -29063,15 +29379,12 @@ router.delete('/portfolio/external-works/:id', requireAuth, async (req, res) => 
 router.get('/portfolio/external-works/:id/thumbnail', requireAuth, async (req, res) => {
   if (!process.env.GOOGLE_SERVICE_ACCOUNT_KEY) return res.status(503).end();
   const poster = require('../lib/portfolio-poster');
-  const sendPoster = (p) => {
-    res.setHeader('Content-Type', 'image/jpeg');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    require('fs').createReadStream(p).pipe(res);
-  };
+  // 作品サムネと同じ送り方（ファイルが読めなければ false。ストリームのエラーで応答が止まらない）
+  const sendPoster = (p) => sendPortfolioPoster(req, res, p, 'private, max-age=3600');
   try {
     const cacheKey = `ext-${req.params.id}`;
     const cachedPoster = poster.getCachedPoster(cacheKey);
-    if (cachedPoster) return sendPoster(cachedPoster);
+    if (cachedPoster && await sendPoster(cachedPoster)) return;
 
     const { data: row } = await supabase.from('portfolio_external_works')
       .select('id, drive_file_id, mime_type, thumb_url, source_type').eq('id', req.params.id).is('deleted_at', null).maybeSingle();
@@ -29100,7 +29413,7 @@ router.get('/portfolio/external-works/:id/thumbnail', requireAuth, async (req, r
     if (needsPoster && poster.isAvailable() && String(row.mime_type || '').startsWith('video/')) {
       const drive = await getDriveService();
       const generated = await poster.generatePoster({ drive, driveFileId: row.drive_file_id, cacheKey });
-      if (generated) return sendPoster(generated);
+      if (generated && await sendPoster(generated)) return;
       if (!buf) poster.queuePoster({ drive, driveFileId: row.drive_file_id, cacheKey });
     }
     if (!buf) return res.status(404).end();
@@ -29282,6 +29595,7 @@ router.post('/portfolio/:creativeId/reactions', requireAuth, async (req, res) =>
 const {
   SHOWCASE_BULK_MAX, clampShowcaseDays, showcaseSinceIso, jstDateStr, bundleDeliveries, buildBulkNiceNotification,
 } = require('../utils/showcase');
+const { hideQuiet } = require('../utils/office-post');
 const SHOWCASE_MAX_ITEMS = 300;   // 1 リクエストで拾う納品作品の上限（7 日分としては十分）
 const SHOWCASE_PAGE = 100;        // PostgREST の既定 max rows で silent 打ち切りされないよう range で刻む
 // 「制作」として並べる creative_assignments.role（ディレクターは納品時スナップショットから別枠で出す）
@@ -29401,7 +29715,15 @@ router.get('/showcase', requireAuth, async (req, res) => {
       });
     }
 
-    const items = bundleDeliveries(flat);
+    // 🏢 オフィスのスクリーン（?office=1・ADR 071）: 「そっと納品する」を選んだ人の名前は外す。設定を読めないときは、だれの名前も出さない
+    let works = flat;
+    if (req.query.office === '1') {
+      const { data: quiet, error: qErr } = await supabase.from('office_profiles').select('user_id').eq('quiet_post', true);
+      if (qErr) console.error('[showcase] そっと納品の設定を読めません:', qErr.message);
+      works = hideQuiet(flat, qErr ? null : quiet);
+    }
+
+    const items = bundleDeliveries(works);
     res.json({
       items,
       total: flat.length,
@@ -29638,6 +29960,90 @@ function _rememberThumbLink(fileRowId, url) {
   if (!url) return;
   if (_portfolioThumbLinks.size >= _PORTFOLIO_THUMB_MAX) _portfolioThumbLinks.clear();
   _portfolioThumbLinks.set(fileRowId, { url, expiresAt: Date.now() + _PORTFOLIO_THUMB_TTL_MS });
+}
+
+// 作品サムネの画像そのものを、サーバーに置いておく（utils/image-disk-cache.js。一時ディレクトリ・デプロイで消える）。
+//   以前は表示のたびに「DB を 1 往復 → Drive のメタ → 画像の取得」をやり直していた（1 枚 1 秒強）。
+//   置いてあれば Drive にも取得元にも行かずに返す。キーは creative_files.id × サイズ。
+//   - 返すのは「行（creative_files）がまだある」と 30 分以内に確かめたファイルの分だけ（_portfolioFileRowSeen）。
+//     確かめる場所は、サムネの配信（DB を 1 往復）と、作品一覧・ショーケース（fetchPortfolioFilesByCreative。
+//     一覧に載せた＝行がある）。一覧から開いたサムネは DB にも行かずに返る
+//   - ファイルの行を消す経路（アップロード取り消し・版の入れ替え・クリエイティブ削除）では
+//     invalidatePortfolioThumbs でその場で捨てる。それ以外で行が消えた分（案件ごとの削除など）も、
+//     30 分たてば確かめ直すので返さなくなる
+//   - 黒いサムネ（ポスターの作り直し待ち）・最後まで揃っていない画像は置かない
+//   - 画面の取り直し（?r=）のときは、置いてある画像を使わずに取り直して入れ替える
+const { createImageDiskCache: _createImageDiskCache, etagOf: _imageEtagOf, etagMatches: _imageEtagMatches } = require('../utils/image-disk-cache');
+const _portfolioThumbBytes = _createImageDiskCache({
+  name: 'portfolio-thumb',
+  maxBytes: 64 * 1024 * 1024,
+  maxEntryBytes: 600 * 1024,
+  ttlMs: 6 * 60 * 60 * 1000,
+});
+// ブラウザには 1 時間そのまま使わせ（以前と同じ）、そのあと 1 日までは「手元の画像を先に出して、裏で確かめ直す」
+// （stale-while-revalidate。対応していないブラウザは 1 時間で確かめ直すだけ）。確かめ直しは ETag で本文なし（304）。
+// 1 時間で確かめ直すのは、同じ URL の中身が Drive のサムネ → ポスターへ変わることがあるため
+const PORTFOLIO_THUMB_CACHE_CONTROL = 'private, max-age=3600, stale-while-revalidate=82800';
+
+// 行（creative_files）がまだあると確かめた時刻。新しく確かめたものが後ろに来る
+const _portfolioFileRowSeen = new Map(); // creative_files.id -> 確かめた時刻(ms)
+const _PORTFOLIO_FILE_ROW_SEEN_MS = 30 * 60 * 1000;
+const _PORTFOLIO_FILE_ROW_SEEN_MAX = 20000;
+function _notePortfolioFileRowsSeen(fileRowIds) {
+  const now = Date.now();
+  for (const id of [].concat(fileRowIds || [])) {
+    if (!id) continue;
+    _portfolioFileRowSeen.delete(id);
+    _portfolioFileRowSeen.set(id, now);
+  }
+  while (_portfolioFileRowSeen.size > _PORTFOLIO_FILE_ROW_SEEN_MAX) {
+    _portfolioFileRowSeen.delete(_portfolioFileRowSeen.keys().next().value);
+  }
+}
+function _portfolioFileRowSeenRecently(fileRowId) {
+  const at = _portfolioFileRowSeen.get(fileRowId);
+  return at != null && Date.now() - at <= _PORTFOLIO_FILE_ROW_SEEN_MS;
+}
+
+/** creative_files.id（1 つ or 配列）のサムネをサーバーから捨てる。ファイルの行を消したら呼ぶ */
+function invalidatePortfolioThumbs(fileRowIds) {
+  for (const id of [].concat(fileRowIds || [])) {
+    if (!id) continue;
+    _portfolioThumbBytes.deleteId(id);
+    _portfolioThumbLinks.delete(id);
+    _portfolioFileRowSeen.delete(id);
+    require('../lib/portfolio-poster').forgetPoster(id);
+  }
+}
+
+function sendPortfolioThumb(req, res, buf, etag) {
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('Cache-Control', PORTFOLIO_THUMB_CACHE_CONTROL);
+  res.setHeader('ETag', etag);
+  if (_imageEtagMatches(req, etag)) return res.status(304).end();
+  return res.end(buf);
+}
+
+// ポスター（ffmpeg で作った代表フレーム。lib/portfolio-poster.js）を返す。作り直すまで中身は変わらないので、
+// 大きさと更新時刻を ETag にして、ブラウザの確かめ直しには本文なし（304）で答える。
+// 送ったら true。ファイルが読めなかった（削除と重なって消えていた など）ときは何も送らず false
+// （呼び出し側は Drive のサムネへ進む）。ストリームで流すと、開く前に消えたときのエラーを受け取れず
+// 応答が終わらないままになるので、先に全部読んでから送る（ポスターは 1 枚 数十 KB）
+async function sendPortfolioPoster(req, res, posterPath, cacheControl = PORTFOLIO_THUMB_CACHE_CONTROL) {
+  let buf, st;
+  try {
+    [buf, st] = await Promise.all([require('fs').promises.readFile(posterPath), require('fs').promises.stat(posterPath)]);
+  } catch (_) {
+    return false;
+  }
+  if (!buf.length) return false;
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('Cache-Control', cacheControl);
+  const etag = `"p${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
+  res.setHeader('ETag', etag);
+  if (_imageEtagMatches(req, etag)) { res.status(304).end(); return true; }
+  res.end(buf);
+  return true;
 }
 
 // Drive から 1 ファイル分のメタ（実寸 + サムネURL）を取る。取れなければ null 埋め。
@@ -30059,23 +30465,51 @@ router.get('/creatives-download-zip', requireAuth, async (req, res) => {
 router.get('/portfolio/thumbnail/:fileId', requireAuth, async (req, res) => {
   if (!process.env.GOOGLE_SERVICE_ACCOUNT_KEY) return res.status(503).end();
   const poster = require('../lib/portfolio-poster');
-  const sendPoster = (p) => {
-    res.setHeader('Content-Type', 'image/jpeg');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    require('fs').createReadStream(p).pipe(res);
-  };
+  const sendPoster = (p) => sendPortfolioPoster(req, res, p);
   try {
     const fileRowId = req.params.fileId;
 
-    // 1. 生成済みポスターがあれば最優先（Drive へ行かずに済む）
-    const cachedPoster = poster.getCachedPoster(fileRowId);
-    if (cachedPoster) return sendPoster(cachedPoster);
+    // 一覧のカードは実表示 200〜260px なので既定 480px（Retina 想定で約2倍）。
+    // ライトボックス等でもっと大きく要るときだけ ?s= で上げる。
+    const size = Math.min(Math.max(parseInt(req.query.s, 10) || 480, 120), 1600);
+    // 画面が「読めなかったので取り直す」と言ってきたとき（pfOnThumbError が付ける ?r=1, 2）は、
+    // 置いてある画像・覚えている URL を使わずに取り直す（置いた画像が壊れていても、ここで入れ替わる）
+    const refetch = /^\d{1,2}$/.test(String(req.query.r ?? ''));
 
-    const { data: row } = await supabase
+    // 1. サーバーにあるもの（生成済みポスター → 置いてあるサムネ）を返す。
+    //    返すのは、行がまだあると 30 分以内に確かめたファイルの分だけ（消した作品の画像を配り続けない）
+    const sendKept = async () => {
+      const cachedPoster = poster.getCachedPoster(fileRowId);
+      if (cachedPoster && await sendPoster(cachedPoster)) return true;   // 読めなければ（削除と重なった）次へ
+      if (refetch) return false;
+      const stored = await _portfolioThumbBytes.get(fileRowId, size);
+      if (stored) { sendPortfolioThumb(req, res, stored.buf, stored.etag); return true; }
+      return false;
+    };
+    const rowSeen = _portfolioFileRowSeenRecently(fileRowId);
+    if (rowSeen && await sendKept()) return;
+    if (refetch) {
+      // 取り直し: 置いてある画像と覚えている URL を捨ててから取りに行く。
+      // 捨てると、並んで走っている前からの取得（古い画像）は置けなくなるので、新しい画像が古い画像で上書きされない
+      _portfolioThumbBytes.deleteId(fileRowId);
+      _portfolioThumbLinks.delete(fileRowId);
+    }
+    // これから取りに行く。この間に行が消されたら（invalidatePortfolioThumbs）置かないための控え
+    const storeTicket = _portfolioThumbBytes.begin(fileRowId);
+
+    const { data: row, error: rowErr } = await supabase
       .from('creative_files')
       .select('id, drive_file_id, mime_type, faststart_drive_file_id, faststart_status')
       .eq('id', fileRowId).maybeSingle();
-    if (!row?.drive_file_id) return res.status(404).end();
+    if (!row) {
+      // 行が無い（消された）と分かったら、置いてある画像も捨てる。DB に聞けなかっただけのときは捨てない
+      if (!rowErr) invalidatePortfolioThumbs(fileRowId);
+      return res.status(404).end();
+    }
+    if (!row.drive_file_id) return res.status(404).end();
+    _notePortfolioFileRowsSeen(fileRowId);
+    // 行はまだある。ポスター・置いてある画像があれば、Drive にも取得元にも行かずに返す
+    if (!rowSeen && await sendKept()) return;
 
     // 2. Drive のサムネURL（短命なのでキャッシュしつつ失効したら取り直す）
     let cached = _portfolioThumbLinks.get(fileRowId);
@@ -30084,10 +30518,6 @@ router.get('/portfolio/thumbnail/:fileId', requireAuth, async (req, res) => {
       await fetchPortfolioMediaMeta(drive, row);
       cached = _portfolioThumbLinks.get(fileRowId);
     }
-
-    // 一覧のカードは実表示 200〜260px なので既定 480px（Retina 想定で約2倍）。
-    // ライトボックス等でもっと大きく要るときだけ ?s= で上げる。
-    const size = Math.min(Math.max(parseInt(req.query.s, 10) || 480, 120), 1600);
 
     let buf = null;
     if (cached?.url) {
@@ -30113,7 +30543,7 @@ router.get('/portfolio/thumbnail/:fileId', requireAuth, async (req, res) => {
         ? row.faststart_drive_file_id : row.drive_file_id;
       const drive = await getDriveService();
       const generated = await poster.generatePoster({ drive, driveFileId: srcId, cacheKey: fileRowId });
-      if (generated) return sendPoster(generated);
+      if (generated && await sendPoster(generated)) return;
       // 生成枠が埋まっていて作れなかった場合。Drive サムネも無い（buf が null）と
       // ここで 404 になり、カードのサムネが永久に欠けたままになるので、
       // 背景で作らせておいてフロントの再取得（pfOnThumbError）で拾わせる。
@@ -30121,10 +30551,27 @@ router.get('/portfolio/thumbnail/:fileId', requireAuth, async (req, res) => {
     }
 
     if (!buf) return res.status(404).end();
-    res.setHeader('Content-Type', 'image/jpeg');
-    // 黒いまま返した場合は次回すぐ作り直せるようキャッシュを短くする
-    res.setHeader('Cache-Control', poster.looksBlank(buf, blankMax) ? 'private, max-age=60' : 'private, max-age=3600');
-    res.end(buf);
+    if (poster.looksBlank(buf, blankMax)) {
+      // 黒いまま返した場合は次回すぐ作り直せるようキャッシュを短くする（サーバーにも置かない）
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'private, max-age=60');
+      return res.end(buf);
+    }
+    const thumbMime = SAFE_IMAGE.sniffImageMime(buf);
+    if (!thumbMime) {
+      // 画像として読めないものが返ってきたときは、置かない・長く持たせない（従来どおり 1 時間）
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      return res.end(buf);
+    }
+    // 次からは Drive にも取得元にも行かずに返せるよう、サーバーに置いておく（置けなくても配信は続ける）。
+    // 最後まで揃っていない画像は置かない（取り直しのときは、置いてあった分をこれで入れ替える）
+    if (SAFE_IMAGE.looksCompleteImage(buf, thumbMime)) {
+      _portfolioThumbBytes.put(fileRowId, size, buf, { mime: 'image/jpeg', begin: storeTicket }).catch(() => {});
+    } else {
+      SAFE_IMAGE.noteIncompleteImage('portfolio/thumbnail', buf);
+    }
+    sendPortfolioThumb(req, res, buf, _imageEtagOf(buf));
   } catch (e) {
     console.warn('[portfolio/thumbnail] failed:', e.message);
     res.status(500).end();
@@ -31337,14 +31784,56 @@ router.get('/my-stats', requireAuth, async (req, res) => {
   };
 
   try {
+    // ---- 0. ほかの結果を待たずに始められる問い合わせを、先に同時に走らせる（perf）----
+    // 本番は DB 1 往復 ≒ 170ms。以前は「案件 → CR → 👍 → 拍手」と 4 往復ぶんを順に待っていた。
+    // 問い合わせの中身は変えず、uid と「今月」だけで決まるものを先に投げておく。
+    // 結果を受け取る順番（＝エラーを確かめる順番）は従来どおりなので、返す内容は変わらない。
+    // hold: await する前に reject しても unhandledRejection にならないよう空の catch を付ける
+    //       （エラー自体は、下で await した所で従来どおり投げられる・使わない結果のエラーは捨てる）
+    const hold = (p) => { p.catch(() => {}); return p; };
+    // 「今月」は受け付けた時点で決める（👍 の取得範囲と、下の集計の両方で同じ now を使う）
+    const now = new Date();
+    const nowJst = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }); // 'YYYY-MM-DD'（JST）
+    const [jy, jm] = nowJst.split('-').map(Number);
+    const { startIso, endIso } = jstMonthRangeIso(jy, jm);
+    const leaderProjectsP = hold(Promise.all([
+      supabase.from('projects').select('id').eq('director_id', uid),
+      supabase.from('projects').select('id').eq('producer_id', uid),
+    ]));
+    const assignedP = hold(fetchAllRows(() => supabase.from('creatives')
+      .select(`${CREATIVE_SELECT}, assignee_filter:creative_assignments!inner(user_id)`)
+      .eq('assignee_filter.user_id', uid)
+      .order('id', { ascending: true })));
+    const snapshotDirP = hold(fetchAllRows(() => supabase.from('creatives')
+      .select(CREATIVE_SELECT)
+      .contains('delivered_director_ids', [uid])
+      .order('id', { ascending: true })));
+    const snapshotProdP = hold(fetchAllRows(() => supabase.from('creatives')
+      .select(CREATIVE_SELECT)
+      .contains('delivered_producer_ids', [uid])
+      .order('id', { ascending: true })));
+    // 👍 と拍手は「自分の CR が 1 本でもあるとき」だけ使う。ほぼ全員が使うので、CR を待たずに投げておく
+    // （CR が 0 本の人では結果を使わない＝従来は問い合わせなかった 2 本が増えるが、応答は同じ）
+    const fileLikesP = hold(fetchAllRows(() => supabase
+      .from('creative_file_likes')
+      .select('id, user_id, created_at, creative_files!inner(creative_id)')
+      .neq('user_id', uid)
+      .gte('created_at', startIso)
+      .lt('created_at', endIso)
+      .order('id', { ascending: true })));
+    const portfolioReactionsP = hold(fetchAllRows(() => supabase
+      .from('portfolio_reactions')
+      .select('id, user_id, created_at, creative_id')
+      .neq('user_id', uid)
+      .gte('created_at', startIso)
+      .lt('created_at', endIso)
+      .order('id', { ascending: true })));
+
     // ---- 1. 自分のクリエイティブ候補を3経路で一括取得（/invoices/preview-items と同じ取り方）----
     //   a) creative_assignments に自分の行がある（aliased inner join で絞り、本体の assignments 埋め込みは全行のまま）
     //   b) 自分が D / P の案件にぶら下がる creatives（assignment 無しの D / P を救う）
     //   c) 納品時スナップショット delivered_director_ids に自分がいる（交代後も納品実績は自分の分・ADR 009）
-    const [directedRes, producedRes] = await Promise.all([
-      supabase.from('projects').select('id').eq('director_id', uid),
-      supabase.from('projects').select('id').eq('producer_id', uid),
-    ]);
+    const [directedRes, producedRes] = await leaderProjectsP;
     if (directedRes.error) throw new Error(directedRes.error.message);
     if (producedRes.error) throw new Error(producedRes.error.message);
     const leaderProjectIds = Array.from(new Set([
@@ -31353,24 +31842,15 @@ router.get('/my-stats', requireAuth, async (req, res) => {
     ]));
 
     const [assigned, leader, snapshotDir, snapshotProd] = await Promise.all([
-      fetchAllRows(() => supabase.from('creatives')
-        .select(`${CREATIVE_SELECT}, assignee_filter:creative_assignments!inner(user_id)`)
-        .eq('assignee_filter.user_id', uid)
-        .order('id', { ascending: true })),
+      assignedP,
       leaderProjectIds.length
         ? fetchAllRows(() => supabase.from('creatives')
             .select(CREATIVE_SELECT)
             .in('project_id', leaderProjectIds)
             .order('id', { ascending: true }))
         : Promise.resolve([]),
-      fetchAllRows(() => supabase.from('creatives')
-        .select(CREATIVE_SELECT)
-        .contains('delivered_director_ids', [uid])
-        .order('id', { ascending: true })),
-      fetchAllRows(() => supabase.from('creatives')
-        .select(CREATIVE_SELECT)
-        .contains('delivered_producer_ids', [uid])
-        .order('id', { ascending: true })),
+      snapshotDirP,
+      snapshotProdP,
     ]);
 
     // 重複排除して結合（最終的な「自分の分」判定は computeMyStats 内の isCreativeOfUser が行う）
@@ -31382,19 +31862,10 @@ router.get('/my-stats', requireAuth, async (req, res) => {
     const creatives = Array.from(byId.values());
 
     // ---- 2. 今月の👍候補（当月 JST・他人の like）を 1 クエリで取得。creative_id は creative_files 経由 ----
-    const now = new Date();
-    const nowJst = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }); // 'YYYY-MM-DD'（JST）
-    const [jy, jm] = nowJst.split('-').map(Number);
-    const { startIso, endIso } = jstMonthRangeIso(jy, jm);
+    // （問い合わせ自体は 0. で先に走らせてある。ここでは結果を受け取るだけ）
     let likes = [];
     if (creatives.length) {
-      const rows = await fetchAllRows(() => supabase
-        .from('creative_file_likes')
-        .select('id, user_id, created_at, creative_files!inner(creative_id)')
-        .neq('user_id', uid)
-        .gte('created_at', startIso)
-        .lt('created_at', endIso)
-        .order('id', { ascending: true }));
+      const rows = await fileLikesP;
       likes = rows.map(r => ({
         user_id: r.user_id,
         created_at: r.created_at,
@@ -31405,13 +31876,7 @@ router.get('/my-stats', requireAuth, async (req, res) => {
       // 作品ギャラリーの 👏 拍手 / ❤️ 等（portfolio_reactions・ADR 042）。creative_id 直持ちなので embed 不要。
       // テーブル未適用環境（migration 前）でも マイ実績 全体を落とさないよう、失敗時はファイル👍のみで続行する
       try {
-        const prRows = await fetchAllRows(() => supabase
-          .from('portfolio_reactions')
-          .select('id, user_id, created_at, creative_id')
-          .neq('user_id', uid)
-          .gte('created_at', startIso)
-          .lt('created_at', endIso)
-          .order('id', { ascending: true }));
+        const prRows = await portfolioReactionsP;
         for (const r of prRows) {
           likes.push({ user_id: r.user_id, created_at: r.created_at, creative_id: r.creative_id, source: 'portfolio' });
         }
@@ -31475,12 +31940,32 @@ router.get('/dashboard/my-focus', requireAuth, async (req, res) => {
   };
 
   try {
+    // ---- 0. ほかの結果を待たずに始められる問い合わせを、先に同時に走らせる（perf）----
+    // 本番は DB 1 往復 ≒ 170ms。以前は下の 1 → 2 → 3 を上から順に待っていたので 5〜6 往復ぶん
+    // かかっていた。問い合わせの中身と本数は変えず、uid だけで決まるものを先に投げておく。
+    // 結果を受け取る順番（＝エラーを確かめる順番）は従来どおりなので、返す内容は変わらない。
+    // hold: await する前に reject しても unhandledRejection にならないよう空の catch を付ける
+    //       （エラー自体は、下で await した所で従来どおり投げられる）
+    const hold = (p) => { p.catch(() => {}); return p; };
+    const myTeamsP = hold(supabase
+      .from('teams').select('id, team_members(user_id)').eq('director_id', uid).then(r => r));
+    const leaderProjectsP = hold(Promise.all([
+      supabase.from('projects').select('id').eq('director_id', uid),
+      supabase.from('projects').select('id').eq('producer_id', uid),
+    ]));
+    const assignedP = hold(fetchAllRows(() => supabase.from('creatives')
+      .select(`${CREATIVE_SELECT}, assignee_filter:creative_assignments!inner(user_id)`)
+      .eq('assignee_filter.user_id', uid)
+      .not('status', 'in', DELIVERED_STATUSES)
+      .order('id', { ascending: true })));
+    const teamsAllP = hold(supabase
+      .from('teams').select('id, director_id, director:director_id(full_name), team_members(user_id)').then(r => r));
+
     // ---- 1. 自分が代表ディレクターのチーム → そのメンバー集合 ----
     // getBallHolder はチーム経由フォールバック（案件に director 未設定でも、編集者の
     // チーム代表ディレクターがDチェックのボールを持つ）を行う。この経路のCRは自分の
     // assignments にも projects.director_id にも出ないため、メンバー集合から引き当てる。
-    const myTeamsRes = await supabase
-      .from('teams').select('id, team_members(user_id)').eq('director_id', uid);
+    const myTeamsRes = await myTeamsP;
     if (myTeamsRes.error) throw new Error(myTeamsRes.error.message);
     const myTeamIds = (myTeamsRes.data || []).map(t => t.id);
     const teamMemberIds = new Set();
@@ -31498,10 +31983,7 @@ router.get('/dashboard/my-focus', requireAuth, async (req, res) => {
     //   a) creative_assignments に自分の行がある（role 問わず＝編集/デザイン/D/P/Wチェック全部）
     //   b) 自分が案件の director_id / producer_id（assignment 無しの D/P を救う）
     //   c) 自分が代表ディレクターのチームのメンバーが担当（チーム経由フォールバックの受け皿）
-    const [directedRes, producedRes] = await Promise.all([
-      supabase.from('projects').select('id').eq('director_id', uid),
-      supabase.from('projects').select('id').eq('producer_id', uid),
-    ]);
+    const [directedRes, producedRes] = await leaderProjectsP;
     if (directedRes.error) throw new Error(directedRes.error.message);
     if (producedRes.error) throw new Error(producedRes.error.message);
     const leaderProjectIds = Array.from(new Set([
@@ -31513,11 +31995,7 @@ router.get('/dashboard/my-focus', requireAuth, async (req, res) => {
     const teamMemberIdList = Array.from(teamMemberIds).slice(0, 200);
 
     const [assigned, leader, teamFallback] = await Promise.all([
-      fetchAllRows(() => supabase.from('creatives')
-        .select(`${CREATIVE_SELECT}, assignee_filter:creative_assignments!inner(user_id)`)
-        .eq('assignee_filter.user_id', uid)
-        .not('status', 'in', DELIVERED_STATUSES)
-        .order('id', { ascending: true })),
+      assignedP, // 経路 a は uid だけで決まるので 0. で先に走らせてある
       leaderProjectIds.length
         ? fetchAllRows(() => supabase.from('creatives')
             .select(CREATIVE_SELECT)
@@ -31542,8 +32020,7 @@ router.get('/dashboard/my-focus', requireAuth, async (req, res) => {
     const teamScopeEnabled = leaderProjectIds.length > 0 || teamMemberIdList.length > 0;
 
     // ---- 3. getBallHolder 用 Map 組み立て（/team-load・syncBallHolderId と同じ形）----
-    const { data: teamsRaw, error: tErr } = await supabase
-      .from('teams').select('id, director_id, director:director_id(full_name), team_members(user_id)');
+    const { data: teamsRaw, error: tErr } = await teamsAllP; // 0. で先に走らせてある
     if (tErr) throw new Error(tErr.message);
     const directorByTeamId   = new Map();
     const directorByUserId   = new Map();

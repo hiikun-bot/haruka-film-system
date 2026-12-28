@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0F3D3A">
+<title>マインドマップ｜HARUKA FILM</title>
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- 一覧 -->
+<div id="home" hidden>
+  <header class="top">
+    <a class="logo" href="/haruka.html" title="HARUKA FILM SYSTEM へ戻る"><b>HARUKA FILM</b><i></i><span>光を当てる、あなたのストーリーに</span></a>
+    <a class="top-link" href="/haruka.html">システムへ戻る</a>
+  </header>
+  <section class="hero">
+    <svg class="hero-map" viewBox="0 0 780 300" preserveAspectRatio="xMinYMid slice" fill="none" aria-hidden="true"><g stroke-linecap="round"><g stroke="#72D5C5"><path stroke-width="7" d="M30 150C180 150 180 -8 330 -8"/><path stroke-width="3.5" d="M330 -8C429 -8 429 -24 528 -24"/><path stroke-width="1.6" opacity=".7" d="M528 -24C714 -24 714 -32 900 -32"/><path stroke-width="1.6" opacity=".7" d="M528 -24C714 -24 714 -16 900 -16"/><path stroke-width="3.5" d="M330 -8C444 -8 444 8 558 8"/><path stroke-width="1.6" opacity=".7" d="M558 8C729 8 729 0 900 0"/><path stroke-width="1.6" opacity=".7" d="M558 8C729 8 729 16 900 16"/></g><g stroke="#87B9DD"><path stroke-width="7" d="M30 150C160 150 160 54 290 54"/><path stroke-width="3.5" d="M290 54C391 54 391 38 493 38"/><path stroke-width="1.6" opacity=".7" d="M493 38C696 38 696 30 900 30"/><path stroke-width="1.6" opacity=".7" d="M493 38C696 38 696 46 900 46"/><path stroke-width="3.5" d="M290 54C406 54 406 70 523 70"/><path stroke-width="1.6" opacity=".7" d="M523 70C711 70 711 62 900 62"/><path stroke-width="1.6" opacity=".7" d="M523 70C711 70 711 78 900 78"/></g><g stroke="#E3C274"><path stroke-width="7" d="M30 150C187 150 187 116 345 116"/><path stroke-width="3.5" d="M345 116C446 116 446 100 548 100"/><path stroke-width="1.6" opacity=".7" d="M548 100C724 100 724 92 900 92"/><path stroke-width="1.6" opacity=".7" d="M548 100C724 100 724 108 900 108"/><path stroke-width="3.5" d="M345 116C461 116 461 132 578 132"/><path stroke-width="1.6" opacity=".7" d="M578 132C739 132 739 124 900 124"/><path stroke-width="1.6" opacity=".7" d="M578 132C739 132 739 140 900 140"/></g><g stroke="#E59E80"><path stroke-width="7" d="M30 150C165 150 165 178 300 178"/><path stroke-width="3.5" d="M300 178C404 178 404 162 508 162"/><path stroke-width="1.6" opacity=".7" d="M508 162C704 162 704 154 900 154"/><path stroke-width="1.6" opacity=".7" d="M508 162C704 162 704 170 900 170"/><path stroke-width="3.5" d="M300 178C419 178 419 194 538 194"/><path stroke-width="1.6" opacity=".7" d="M538 194C719 194 719 186 900 186"/><path stroke-width="1.6" opacity=".7" d="M538 194C719 194 719 202 900 202"/></g><g stroke="#A5C983"><path stroke-width="7" d="M30 150C190 150 190 240 350 240"/><path stroke-width="3.5" d="M350 240C446 240 446 224 543 224"/><path stroke-width="1.6" opacity=".7" d="M543 224C721 224 721 216 900 216"/><path stroke-width="1.6" opacity=".7" d="M543 224C721 224 721 232 900 232"/><path stroke-width="3.5" d="M350 240C461 240 461 256 573 256"/><path stroke-width="1.6" opacity=".7" d="M573 256C736 256 736 248 900 248"/><path stroke-width="1.6" opacity=".7" d="M573 256C736 256 736 264 900 264"/></g><g stroke="#D79BBB"><path stroke-width="7" d="M30 150C170 150 170 302 310 302"/><path stroke-width="3.5" d="M310 302C414 302 414 286 518 286"/><path stroke-width="1.6" opacity=".7" d="M518 286C709 286 709 278 900 278"/><path stroke-width="1.6" opacity=".7" d="M518 286C709 286 709 294 900 294"/><path stroke-width="3.5" d="M310 302C429 302 429 318 548 318"/><path stroke-width="1.6" opacity=".7" d="M548 318C724 318 724 310 900 310"/><path stroke-width="1.6" opacity=".7" d="M548 318C724 318 724 326 900 326"/></g></g><circle cx="30" cy="150" r="11" fill="#E0F7F5"/></svg>
+    <div class="hero-in">
+      <div class="hero-copy"><h1>マインドマップ</h1>
+      <p>会議や面談で話すことを、先に広げておく。</p>
+      <div class="hero-btns">
+        <button class="btn main" id="b-meeting">会議・面談の準備をする</button>
+        <button class="btn line" id="b-blank">白紙から作る</button>
+        <button class="btn line" id="b-text">文章から作る</button>
+      </div></div>
+    </div>
+  </section>
+  <main class="wrap">
+    <div class="list-head">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="maps">自分のマップ</button>
+        <button role="tab" data-tab="templates">テンプレート</button>
+        <button role="tab" data-tab="shared">みんなの公開</button>
+      </div>
+      <input id="q" type="search" placeholder="題名でさがす" aria-label="題名でさがす">
+    </div>
+    <div id="cards" class="cards"></div>
+  </main>
+</div>
+
+<!-- 編集 -->
+<div id="editor" hidden>
+  <header class="bar">
+    <button class="icon-btn" id="e-back" title="一覧へ戻る" aria-label="一覧へ戻る"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <input id="e-title" maxlength="200" aria-label="題名" placeholder="題名">
+    <span id="e-state" role="status"></span>
+    <span class="grow"></span>
+    <span id="e-progress" title="チェックした数"></span>
+    <a class="btn small line" id="e-meeting" target="_blank" rel="noopener" hidden>会議に入る</a>
+    <a class="btn small line" id="e-slides" target="_blank" rel="noopener" hidden>資料を開く</a>
+    <div class="seg" role="group" aria-label="見え方"><button data-view="map">マップ</button><button data-view="list">リスト</button></div>
+    <button class="btn small main" id="e-copy" hidden>自分用に保存</button>
+    <button class="btn small line" id="e-menu" aria-haspopup="true">メニュー</button>
+  </header>
+  <div id="notice" hidden></div>
+  <div id="stage" tabindex="-1">
+    <div id="world">
+      <svg id="lines" aria-hidden="true"></svg>
+      <textarea id="ed" rows="1" spellcheck="false" autocomplete="off" aria-label="項目の文字" maxlength="500"></textarea>
+    </div>
+    <div id="pick" hidden aria-hidden="true"></div>
+    <div id="ghost" hidden aria-hidden="true"></div>
+  </div>
+  <div id="list" hidden></div>
+  <div id="tools">
+    <button data-act="pick" id="t-pick" title="まとめて選ぶ" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span class="tool-label">選ぶ</span></button>
+    <b id="t-n" role="status" hidden></b>
+    <button data-act="child" title="子を足す（Tab）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v7h14M14 7l5 5-5 5"/></svg><span class="tool-label">子を足す</span></button>
+    <button data-act="sibling" title="下に足す（Enter）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M12 9v11M8 16l4 4 4-4"/></svg><span class="tool-label">下に足す</span></button>
+    <button data-act="edit" title="文字を直す（F2・ダブルクリック）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3"/></svg><span class="tool-label">文字</span></button>
+    <button data-act="note" title="手元メモとリンク"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM8 8h8M8 12h8M8 16h4"/></svg><span class="tool-label">メモ・リンク</span></button>
+    <button data-act="done" title="チェック（⌘Enter）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg><span class="tool-label">チェック</span></button>
+    <button data-act="up" title="上へ（⌥↑）" aria-label="上へ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg><span class="tool-label">上へ</span></button>
+    <button data-act="down" title="下へ（⌥↓）" aria-label="下へ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M5 13l7 7 7-7"/></svg><span class="tool-label">下へ</span></button>
+    <button data-act="del" title="消す（Delete）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg><span class="tool-label">消す</span></button>
+    <span class="sep"></span>
+    <button data-act="undo" title="元に戻す（⌘Z）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 10l6 6M3 10h10a7 7 0 017 7"/></svg><span class="tool-label">戻す</span></button>
+    <button data-act="redo" title="やり直す（⇧⌘Z）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l6 6-6 6M21 10H11a7 7 0 00-7 7"/></svg><span class="tool-label">やり直す</span></button>
+  </div>
+  <div id="zoom"><button data-z="out" aria-label="縮小">−</button><button data-z="fit">全体</button><button data-z="in" aria-label="拡大">＋</button></div>
+  <aside id="side" hidden>
+    <div class="side-head"><b id="s-name"></b><button class="icon-btn" id="s-close" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <label>手元メモ<textarea id="s-note" rows="9" maxlength="5000" placeholder="聞いた答えや、言い回しなど"></textarea></label>
+    <p class="hint">マップには印だけが出ます。画面共有のときは、この欄を閉じてください。</p>
+    <label>リンク（スライド・資料）<input id="s-link" type="url" placeholder="https://"></label>
+    <a id="s-open" target="_blank" rel="noopener" hidden>リンクを開く</a>
+  </aside>
+</div>
+
+<div id="menu" hidden></div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

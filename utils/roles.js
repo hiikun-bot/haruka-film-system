@@ -218,15 +218,35 @@ function getMaxRoleLevel(codes) {
 
 /**
  * リクエストの "実効ロール集合" を返す（配列、sort_order 昇順）。
- * - X-View-As ヘッダは最高管理者のみ尊重（VALID_PREVIEW_ROLES に含まれる場合）
+ * - X-View-As ヘッダは最高管理者のみ尊重（isValidPreviewRole を満たす場合）
  *   - 'producer_director' プレビュー時は ['producer','director'] に展開
  * - 通常時は user_roles を読み、空ならフォールバックで users.role を 1 要素として返す
  *   （dual-read 期間の安全策）
  */
+// 切り替えを必ず受け付ける基本の役割（roles マスタが読めないときの下支え）。
+// これ以外でも、roles マスタにある役割（サブディレクター・サブプロデューサー・外部ディレクターなど）は
+// isValidPreviewRole で受け付ける。画面の VIEW AS の一覧は roles マスタから作るので、
+// ここが基本の 7 つだけだと「画面は切り替わるのに、サーバーは管理者のまま返す」ずれが起きる。
 const VALID_PREVIEW_ROLES = new Set([
   'admin', 'secretary', 'producer', 'producer_director',
   'director', 'editor', 'designer',
 ]);
+
+/**
+ * VIEW AS で切り替えてよい役割か（同期）。基本の 7 つ、または読み込み済みの roles マスタにある役割。
+ * マスタをまだ読んでいないあいだは基本の 7 つだけ true。
+ */
+function isValidPreviewRole(code) {
+  if (!code) return false;
+  if (VALID_PREVIEW_ROLES.has(code)) return true;
+  const row = _rolesCache ? _rolesCache.get(code) : null;
+  return !!row && !row.archived_at;
+}
+
+/** roles マスタの読み込みを始めておく（同期の判定が次のリクエストから効くように。失敗しても何もしない） */
+function warmRoles() {
+  loadRoles().catch(() => {});
+}
 
 function _expandPreviewRole(code) {
   if (code === 'producer_director') return ['producer', 'director'];
@@ -236,9 +256,10 @@ function _expandPreviewRole(code) {
 async function getEffectiveRoleCodes(req, { isSuperAdminUser } = {}) {
   if (!req || !req.user) return [];
   const headerRole = String((req.headers && req.headers['x-view-as']) || '').trim().toLowerCase();
-  if (headerRole && VALID_PREVIEW_ROLES.has(headerRole)
-      && typeof isSuperAdminUser === 'function' && isSuperAdminUser(req.user)) {
-    return _expandPreviewRole(headerRole);
+  if (headerRole && typeof isSuperAdminUser === 'function' && isSuperAdminUser(req.user)) {
+    // 基本の 7 つ以外は roles マスタで確かめる（短期キャッシュつき）
+    if (!VALID_PREVIEW_ROLES.has(headerRole)) await loadRoles();
+    if (isValidPreviewRole(headerRole)) return _expandPreviewRole(headerRole);
   }
   // user_roles から取得
   const codes = await getUserRoleCodes(req.user.id);
@@ -407,6 +428,8 @@ module.exports = {
   pickPrimaryRoleCode,
   roleCodesMatchAny,
   VALID_PREVIEW_ROLES,
+  isValidPreviewRole,
+  warmRoles,
   // level
   ROLE_LEVEL,
   getRoleLevel,

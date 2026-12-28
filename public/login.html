@@ -90,6 +90,18 @@ body{
 }
 .error-msg.show{display:block}
 
+/* パスキーボタン */
+.btn-passkey{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:16px;border:0;border-radius:12px;background:#1a1a1a;color:#fff;font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.btn-passkey:hover{transform:translateY(-1px);box-shadow:0 6px 24px rgba(0,0,0,0.25)}
+.btn-passkey:disabled{opacity:.6;cursor:default;transform:none}
+.passkey-hint{margin-top:8px;font-size:12px;line-height:1.6;opacity:.75;text-align:center}
+.passkey-help{margin-top:8px;font-size:12px;line-height:1.7}
+.passkey-help summary{cursor:pointer;text-align:center;text-decoration:underline;opacity:.85}
+.passkey-help ol{margin:8px 0 0;padding-left:1.6em}
+.passkey-help code{user-select:all;overflow-wrap:anywhere;font-weight:700}
+/* パソコンでは一番上に出す（区切り線はボタンの下へ） */
+#passkey-login-wrap.is-first{display:flex;flex-direction:column}
+#passkey-login-wrap.is-first .divider{order:1}
 /* Google ボタン */
 .btn-google{
   display:flex;align-items:center;justify-content:center;gap:10px;
@@ -220,6 +232,24 @@ body{
 
     <button class="btn-primary" onclick="login()" id="login-btn">ログイン</button>
 
+    <!-- 🔐 パスキー（顔認証・指紋）でログイン。対応している端末だけ表示（ADR 062） -->
+    <div id="passkey-login-wrap" style="display:none">
+      <div class="divider"><div class="divider-line"></div><span class="divider-text">または</span><div class="divider-line"></div></div>
+      <button type="button" class="btn-passkey" id="passkey-login-btn" onclick="passkeyLogin()">
+        <span aria-hidden="true">🔐</span> <span id="passkey-login-label">顔認証・指紋でログイン（パスキー）</span>
+      </button>
+      <div class="passkey-hint" id="passkey-login-hint">はじめて使う端末（スマホ・パソコンそれぞれ）では、ログインしたあと 🔐 メニューの「パスキー」から登録すると使えます</div>
+      <!-- Bitwarden の拡張機能は端末の指紋認証より先に割り込む。除外ドメインに入れると端末側へ渡る（パソコンだけ表示） -->
+      <details class="passkey-help" id="passkey-bw-help" style="display:none">
+        <summary>Bitwarden の画面が出たときは</summary>
+        <ol>
+          <li>Bitwarden のロックを解除する</li>
+          <li>Bitwarden の「設定」→「通知」→「除外するドメイン」に <code id="passkey-bw-host"></code> を追加して保存する</li>
+          <li>このページを再読み込みして、もう一度ボタンを押す</li>
+        </ol>
+      </details>
+    </div>
+
     <!-- Google でログイン（サーバー側で有効なときだけ表示。招待済みメールの Google アカウントのみ） -->
     <div id="google-login-wrap" style="display:none">
       <div class="divider"><div class="divider-line"></div><span class="divider-text">または</span><div class="divider-line"></div></div>
@@ -240,6 +270,7 @@ body{
   </div>
 </div>
 
+<script src="/js/passkey.js"></script>
 <script>
 const params = new URLSearchParams(location.search);
 // ?error=<code> の表示文言（utils/google-login.js の ERROR_MESSAGES と同じ）
@@ -260,6 +291,41 @@ const LOGIN_ERROR_MESSAGES = {
 };
 if (params.get('error')) {
   showError(LOGIN_ERROR_MESSAGES[params.get('error')] || 'ログインエラーが発生しました');
+}
+
+// 🔐 パスキーでログイン（ADR 062）: 対応している端末だけボタンを出す
+(async () => {
+  if (!window.HfsPasskey || !HfsPasskey.supported()) return;
+  const wrap = document.getElementById('passkey-login-wrap');
+  // パソコンで Touch ID / Windows Hello が使えるときは、メールアドレスの欄より上に出す。
+  // iPad は UA が Mac と同じなので、タッチの点数で見分けてスマホ側（従来の並び）にする。
+  const ua = navigator.userAgent;
+  const isPc = /Macintosh|Windows NT/.test(ua) && !(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (isPc) {
+    document.getElementById('passkey-bw-host').textContent = location.hostname;
+    document.getElementById('passkey-bw-help').style.display = '';
+  }
+  let onTop = false;
+  try { onTop = isPc && await HfsPasskey.platformAvailable(); } catch (_) { /* 従来の並びのまま */ }
+  if (onTop) {
+    document.getElementById('passkey-login-label').textContent = '指紋・顔認証でログイン（パスキー）';
+    document.getElementById('passkey-login-hint').textContent = 'このパソコンではじめて使うときは、下の方法でログインしたあと、画面上の 🔐 から登録してください';
+    wrap.classList.add('is-first');
+    document.getElementById('error-msg').after(wrap);
+  }
+  wrap.style.display = '';
+})();
+async function passkeyLogin() {
+  const btn = document.getElementById('passkey-login-btn');
+  const label = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>確認中...';
+  try {
+    const r = await HfsPasskey.login(resolveNextUrl());
+    location.href = r.next || resolveNextUrl();
+  } catch (e) {
+    if (!e.cancelled) showError(e.message || 'パスキーでログインできませんでした');
+    btn.disabled = false; btn.innerHTML = label;
+  }
 }
 
 // Google ログインボタン: サーバーで有効なときだけ出す。通知リンク経由の ?next= も引き継ぐ
@@ -301,7 +367,8 @@ function showError(msg) {
 function resolveNextUrl() {
   try {
     const nextParam = new URLSearchParams(location.search).get('next') || '';
-    if (/^\/haruka\.html(\?|$)/.test(nextParam)) return nextParam;
+    // 許可する戻り先はサーバーの utils/google-login.js の SAFE_NEXT_RE と同じ
+    if (/^\/(?:haruka\.html|drone-gakka\/|drone-log\/|office\/|mindmap\/)(?:\?|$)/.test(nextParam)) return nextParam;
   } catch (_) { /* noop */ }
   return '/haruka.html';
 }

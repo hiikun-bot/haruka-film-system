@@ -333,6 +333,78 @@
     return `⚠ ${who}も${CO_ASSIGNEE_ROLE_LABELS[role]}として登録されています${price}。どなたが請求するか、念のためご確認ください`;
   }
 
+  // ---------- 制作した人（ディレクション費 / プロデュース費 の確認用・ADR 046 追補 2026-12-27） ----------
+
+  const NON_MAKER_ASSIGNMENT_ROLES = ['director', 'producer', ...NON_BILLABLE_ASSIGNMENT_ROLES];
+
+  /**
+   * この CR を制作した人（編集・デザインなどの担当）の user_id 一覧。D / P / Wチェックだけの担当は含めない。
+   * 「だれが作ったものか」を見ながら D費 / P費 を請求するための表示用で、金額・提出チェックには使わない。
+   * @returns {string[]}
+   */
+  function makerIds(creative) {
+    const ids = [];
+    for (const a of ((creative && creative.creative_assignments) || [])) {
+      if (!a || !a.role || NON_MAKER_ASSIGNMENT_ROLES.includes(a.role)) continue;
+      const id = a.user_id || (a.users && a.users.id) || null;
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  /** 制作した人を出す費目か（自分の制作費の行は自分が作ったものなので出さない） */
+  function showsMakers(costType) { return !!CO_ASSIGNEE_ROLE_BY_COST_TYPE[costType]; }
+
+  /**
+   * 「🎬 制作: ◯◯さん」の文面。null（対象外・名前が読めなかった）は ''、空の配列は「担当の登録なし」。
+   * @param {string[]|null} names
+   */
+  function makersText(names) {
+    if (!Array.isArray(names)) return '';
+    const list = names.map(n => String(n == null ? '' : n).trim()).filter(Boolean);
+    return `🎬 制作: ${list.length ? list.map(n => `${n}さん`).join('・') : '担当の登録なし'}`;
+  }
+
+  // ---------- 候補一覧で「はじめはチェックを付けない」行（ADR 046 追補 2026-12-28） ----------
+
+  const MIN_MANUAL_MATCH_LENGTH = 5; // これより短い名前は、別の行の文字にたまたま含まれるので照合しない
+
+  function nameKey(s) {
+    return String(s == null ? '' : s).normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/\.(mp4|mov|png|jpe?g|gif|webp|pdf)$/, '');
+  }
+
+  /** text に name がひとまとまりで入っているか（D-55-1 が D-55-10 や D-55-1-2 に当たらないよう、前後を見る） */
+  function containsName(text, name) {
+    const t = nameKey(text), n = nameKey(name);
+    if (n.length < MIN_MANUAL_MATCH_LENGTH) return false;
+    // 名前の前後に英数字、または「-1」「_2」のような続きがあれば、別の作品の名前の一部とみなす
+    for (let i = t.indexOf(n); i !== -1; i = t.indexOf(n, i + 1)) {
+      if (!/[a-z0-9][-_]?$/.test(t.slice(0, i)) && !/^[-_]?[a-z0-9]/.test(t.slice(i + n.length))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 候補一覧で、はじめはチェックを付けない理由（'' なら今までどおりチェックを付ける）。
+   * 止めるのではなく知らせるだけ。本人がチェックを付ければ請求できる。
+   *   1. 残っている役割が D費 / P費 だけで、本人が制作した CR（制作費は請求済みで、D費だけが「未請求」に見える）
+   *   2. 本人の提出済み・承認済みの請求書の HFS外の行に、同じ名前がある（CR に紐づかないので billedKey では分からない）
+   * @param {object} creative
+   * @param {string} uid
+   * @param {Array<{cost_type}>} openRoles   まだ請求していない役割
+   * @param {Array<{text: string, month: number}>} [manualLines] 本人の請求済みの HFS外の行
+   */
+  function uncheckedReason(creative, uid, openRoles, manualLines) {
+    if (!creative || !openRoles || !openRoles.length) return '';
+    const hit = (manualLines || []).find(l => containsName(l.text, creative.file_name));
+    if (hit) return `${hit.month}月分の請求書の「HFS外の行」に同じ名前があります。請求ずみでなければチェックを付けてください`;
+    if (openRoles.every(r => showsMakers(r.cost_type)) && makerIds(creative).includes(uid)) {
+      const label = openRoles.map(r => COST_TYPE_LABELS[r.cost_type]).join('・');
+      return `ご自身が制作した作品です。${label}も請求するときだけチェックを付けてください`;
+    }
+    return '';
+  }
+
   /** 二重請求判定のキー */
   function billedKey(creativeId, costType) { return `${creativeId}::${costType}`; }
 
@@ -668,6 +740,7 @@
     billingTimingOf, isBillableCreative, billingDateOf, lookbackStartYm, previousStartYm, classifyCandidate,
     issuerCostRoles, issuerRankApplied, billedKey,
     CO_ASSIGNEE_ROLE_BY_COST_TYPE, coAssigneeIds, coAssigneeNote,
+    makerIds, showsMakers, makersText, containsName, uncheckedReason,
     parseMoney, isCrLine, isFixedLine, isManualLine, isExpenseLine, isManualExpenseLine, isAdjustmentLine, lineKind,
     lineAmount, computeTotals, expenseOfInvoice, defaultWithholding,
     lineIssues, checkInvoiceForSubmit, crItemLabel, expenseItemLabel, adjustmentItemLabel,

@@ -155,6 +155,8 @@ beforeEach(() => {
   mockDb.tables = {
     system_settings: [{ key: 'drive_root_folder_id', value: 'root' }],
     creatives: [{ id: 'cr1', project_id: 'p1', projects: { id: 'p1', name: '案件X', clients: { id: 'c1', name: 'クライアントA' } } }],
+    // u1 は cr1 の担当編集者（アップロード・取り消しは担当の人だけ。requireCreativeFileWrite）
+    creative_assignments: [{ id: 'as1', creative_id: 'cr1', user_id: 'u1', role: 'editor' }],
     creative_files: [
       { id: 'cf1', creative_id: 'cr1', drive_file_id: VIDEO_ID, generated_name: 'a.mp4', mime_type: 'video/mp4', file_size: 100, version: 1 },
       { id: 'cf2', creative_id: 'cr1', drive_file_id: IMAGE_ID, generated_name: 'b.png', mime_type: null, file_size: 50, version: 2 },
@@ -264,6 +266,11 @@ describe('POST /creatives/:id/upload-session/complete', () => {
   const post = (body) => fetch(`${base}/creatives/cr1/upload-session/complete`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
+  // 担当の確認（requireCreativeFileWrite）は通ったうえで、ファイルの目印の確認で断られていること
+  const expectRejectedByMarker = async (r) => {
+    expect(r.status).toBe(403);
+    expect((await r.json()).error).not.toContain('担当に入っていない');
+  };
 
   test('init → Drive 直送 → complete の正しい流れでは登録・公開設定される（init が目印を付ける）', async () => {
     // init: Resumable セッション発行の fetch を偽物にし、送られたメタデータ（目印）を受け取る
@@ -298,21 +305,21 @@ describe('POST /creatives/:id/upload-session/complete', () => {
   test('別のクリエイティブ用の目印のファイルは 403', async () => {
     mockDrive.files.set('otherTagged01234567', { id: 'otherTagged01234567', name: 'v.mp4', parents: ['f-type'], appProperties: { hfs_creative_id: 'cr2', hfs_uploader_id: 'u1' } });
     const r = await post({ driveFileId: 'otherTagged01234567', version: 9, generated_name: 'x.mp4' });
-    expect(r.status).toBe(403);
+    await expectRejectedByMarker(r);
     expect(mockDrive.granted).toEqual([]);
   });
 
   test('別の人がアップロード中のファイルは 403', async () => {
     mockDrive.files.set('otherUser0123456789', { id: 'otherUser0123456789', name: 'v.mp4', parents: ['f-type'], appProperties: { hfs_creative_id: 'cr1', hfs_uploader_id: 'u2' } });
     const r = await post({ driveFileId: 'otherUser0123456789', version: 9, generated_name: 'x.mp4' });
-    expect(r.status).toBe(403);
+    await expectRejectedByMarker(r);
     expect(mockDrive.granted).toEqual([]);
   });
 
   test('目印の無いファイル（案件フォルダ内の既存ファイル・請求書など）は 403 で、公開設定も登録もしない', async () => {
     for (const id of ['uploadedVideo0123456', VIDEO_ID, INVOICE_ID]) {
       const r = await post({ driveFileId: id, version: 9, generated_name: 'x.mp4', mimeType: 'video/mp4' });
-      expect(r.status).toBe(403);
+      await expectRejectedByMarker(r);
     }
     expect(mockDrive.granted).toEqual([]);
     expect(mockDb.tables.creative_files.some(f => f.drive_file_id === INVOICE_ID)).toBe(false);
@@ -320,7 +327,7 @@ describe('POST /creatives/:id/upload-session/complete', () => {
 
   test('存在しないファイルは 403 で、何もしない', async () => {
     const r = await post({ driveFileId: 'doesNotExist01234567', version: 9, generated_name: 'x.mp4' });
-    expect(r.status).toBe(403);
+    await expectRejectedByMarker(r);
     expect(mockDrive.granted).toEqual([]);
   });
 });

@@ -62,7 +62,7 @@ async function notifyMember(user, message, opts = {}) {
   const slackText = text.slack || text.chatwork || '';
   if (!user) return { ok: false, channel: 'none', reason: 'メンバーが見つからないため送信していません', body: null };
   if (!chatworkText && !slackText) return { ok: false, channel: 'none', reason: '送信本文が空です', body: null };
-  if (opts && opts.privateOnly) return notifyMemberPrivate(user, { chatworkText, slackText });
+  if (opts && opts.privateOnly) return notifyMemberPrivate(user, { chatworkText, slackText, noForward: opts.noForward === true });
 
   const { sendChatworkRoom, sendSlackDm, sendSlackDmAsUser } = require('../notifications');
   const dm = String(user.chatwork_dm_id || '').trim();
@@ -101,7 +101,7 @@ async function notifyMember(user, message, opts = {}) {
  * 共有ルームへ送らない個別通知（ADR 049 追補）。届かなければ管理者のマイチャットへ転送依頼として送る。
  * @returns {Promise<{ok:boolean, channel:string, reason:string|null, body:string|null, forwarded?:boolean}>}
  */
-async function notifyMemberPrivate(user, { chatworkText, slackText }) {
+async function notifyMemberPrivate(user, { chatworkText, slackText, noForward = false }) {
   const notif = require('../notifications');
   const token = process.env.CHATWORK_API_TOKEN || '';
   const dm = String(user.chatwork_dm_id || '').trim();
@@ -141,6 +141,9 @@ async function notifyMemberPrivate(user, { chatworkText, slackText }) {
     reasons.push(`Slack DM 送信に失敗（${r.reason || r.status}）`);
   }
   if (reasons.length === 0) reasons.push('Chatwork 個別チャット・Slack とも未登録');
+
+  // その場かぎりの呼び出し（オフィスの会議など）は、あとから転送しても役に立たないので転送しない
+  if (noForward) return { ok: false, channel: 'none', reason: reasons.join(' / '), body: null };
 
   // 4) 届かない → 管理者のマイチャットへ転送依頼（共有ルームには出さない）
   const reason = reasons.join(' / ');

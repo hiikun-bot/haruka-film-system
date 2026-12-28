@@ -1,0 +1,51 @@
+// utils/office-play.js — 置き手紙・なかよし度・会議に呼ぶ の純関数（ADR 066）
+const ITEMS = { letter: '手紙', coffee: 'コーヒー', donut: 'ドーナツ', choco: 'チョコ', flower: '花束' };
+// 何をしたら何点か。質問と答えを一番高くする（聞きやすい場所を作るのが目的なので）
+const POINTS = { hello: 1, letter: 2, thanks: 2, ask: 4, answer: 4, meet: 4, quest: 4 };
+const LEVELS = [0, 5, 15, 30, 50];   // レベル 1〜5 に必要な点。下がることはない
+const ZONES = { meet: '作戦会議室', cafe: 'ひらめきカフェ', edit: '編集スタジオ' };
+const CALL_MS = 15 * 60 * 1000;
+const LIVE_MS = 30 * 60 * 1000;      // 参加中の人の画面から、これだけ何も届かなければ「抜けた」とみなす
+const MAX_MS = 4 * 3600 * 1000;      // 終わりにするのを忘れても、ここで消える
+
+const PING_MS = 10 * 60 * 1000;      // Chatwork での呼び出しは、同じ人へこの間隔に 1 回まで
+const LETTER_PING_MS = 20 * 3600 * 1000;   // 手紙のお知らせは、1 日 1 回まで
+const letterText = (to, from, item, url) => `${to}\n${from}が、バーチャルオフィスのあなたの席に「${item}」を置きました！\n\nひとことがそえてあります。\n時間のあるときに、開けてみてください😊\n${url}`;
+/** Chatwork・Slack での呼び出し文。1 行に 1 文 */
+const callText = (to, from, room, url) => `${to}\n${from}が、バーチャルオフィスの「${room}」で会議に呼んでいます！\n\n来られそうなら、ここから入ってください。\n${url}\n\nむずかしいときは、そのままで大丈夫です😊`;
+
+/** 呼びかけがまだ続いているか。だれかが参加中なら続く。だれも来ない呼びかけは 15 分で消える */
+function isLive(c, now) {
+  if (now - c.at > MAX_MS) return false;
+  const here = Object.keys(c.who).some((id) => c.who[id] === 'join' && now - (c.seen[id] || 0) <= LIVE_MS);
+  return here || (!c.open && now - c.at <= CALL_MS);
+}
+
+function levelOf(points) {
+  const p = Number(points) || 0;
+  const level = LEVELS.filter((n) => p >= n).length;
+  return { points: p, level, left: level < LEVELS.length ? LEVELS[level] - p : 0 };
+}
+const pair = (a, b) => (a < b ? [a, b] : [b, a]);
+
+function cleanLetter(b) {
+  if (!b || typeof b.body !== 'string' || !Object.hasOwn(ITEMS, String(b.item))) return null;
+  const body = b.body.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim();
+  return body && body.length <= 200 ? { item: b.item, body } : null;
+}
+
+/** 通話の参加 URL。決まった形だけ通し、うしろに付いたもの（主催者の鍵など）は捨てる */
+function cleanRoomUrl(v) {
+  try {
+    const u = new URL(String(v).trim());
+    return u.protocol === 'https:' && !u.port && !u.username && /^remote-rec-studio\.[a-z0-9-]+\.workers\.dev$/.test(u.hostname) && /^\/r\/[0-9a-f]{32}$/.test(u.pathname) ? u.origin + u.pathname : null;
+  } catch { return null; }
+}
+
+/** rows は新しい順のふたりの会話。相手の質問のあと、自分がまだ返していなければ「答え」とみなす */
+function isAnswer(rows, me) {
+  for (const m of rows) { if (m.sender_id === me) return false; if (m.kind === 'ask') return true; }
+  return false;
+}
+
+module.exports = { PING_MS, LETTER_PING_MS, callText, letterText, ITEMS, POINTS, LEVELS, ZONES, CALL_MS, LIVE_MS, MAX_MS, isLive, levelOf, pair, cleanLetter, cleanRoomUrl, isAnswer };
