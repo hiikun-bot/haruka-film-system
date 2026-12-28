@@ -38087,6 +38087,8 @@ function _twLinkifyPlain(text) {
     // オフィスの「みんなの木」が育った場面（private/office/js/tree.js の「つぶやく」から付くリンク）
     const tree = href.match(/^https?:\/\/[^/?#]+\/office\/\?tree=(\d{1,3})$/); // 本番のアドレスは2つあるので、いま開いている側の /office/ へ付け替える
     if (tree) return `<a href="/office/?tree=${tree[1]}" target="_blank" rel="noopener" class="tw-pf-link" title="バーチャルオフィスで見る" onclick="event.stopPropagation()">🌱 アニメーションを見る</a>`;
+    // オフィスで出たレアな小物のシェア（private/office/js/daily.js）。読んだ人も、自分の今日の箱を開けに行ける
+    if (/^https?:\/\/[^/?#]+\/office\/\?daily=1$/.test(href)) return `<a href="/office/?daily=1" target="_blank" rel="noopener" class="tw-pf-link" title="バーチャルオフィスで開ける" onclick="event.stopPropagation()">🎁 今日の箱を開けにいく</a>`;
     if (!href.startsWith(base)) return m;
     const id = (href.slice(base.length).match(/^[0-9a-zA-Z-]+/) || [])[0];
     if (!id) return m;
