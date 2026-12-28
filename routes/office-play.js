@@ -19,7 +19,7 @@ const { notifyMember } = require('../utils/member-notify');
 const F = require('../utils/office-features');
 const { sendCall } = require('../utils/office-chatwork');
 
-const calls = new Map();   // id → {id, from, zone, note, at, open, who: {user_id: 'wait'|'join'|'later'}, seen: {user_id: 時刻}}
+const calls = new Map();   // id → {id, from, zone, note, at, open, who: {user_id: 'wait'|'join'|'later'}, seen: {user_id: 時刻}, again: {user_id: 呼び直した時刻}}
 const tickets = new Map(); // `会議の id:user_id` → {url, ticket, at} まだ使っていない入場券（ADR 069）
 const pinged = new Map();  // `種類:user_id` → 最後に Chatwork で知らせた時刻（同じ人へ続けて送らない）
 let rooms = null; let roomsAt = 0;
@@ -59,7 +59,7 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     const mine = [...calls.values()].filter((c) => c.open || c.from === me || c.who[me]);
     if (!mine.length) return [];
     const urls = await roomUrls();
-    return mine.map(({ seen, ...c }) => {
+    return mine.map(({ seen, again, ...c }) => {
       const shut = barred(me, c.zone);   // ロックの外の人には、話の中身も通話 URL も渡さない
       return { ...c, note: shut ? '' : c.note, room: P.ZONES[c.zone], url: !shut && urls[c.zone] ? talkUrl(c, me, urls[c.zone], now) : null, ...(shut ? { shut: true } : {}) };
     });
@@ -154,10 +154,13 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
       if (c.from !== me && c.who[me] !== 'join') return res.status(403).json({ error: '人を呼べるのは、会議に入っている人だけです' });
       if (barred(me, c.zone)) return res.status(409).json({ error: 'この部屋は、いまロック中です' });
       const all = new Set((await members()).map((u) => u.id));
-      const add = Array.isArray(req.body.to) ? [...new Set(req.body.to)].filter((id) => id !== me && id !== c.from && all.has(id) && !['wait', 'join'].includes(c.who[id])) : [];
-      if (!add.length || Object.keys(c.who).length + add.length > 20) return res.status(400).json({ error: '呼ぶ人を選んでください（全部で20人まで）' });
+      // 参加ずみでも、通話に入れていないことがあるので、もう一度呼べる（同じ人へは 1 分に 1 回）。自分が抜けた会議では、残っている人を呼び直さない
+      const now = Date.now(); const again = c.again || (c.again = {}); const back = (id) => c.who[id] === 'join' && (!c.open || c.who[me] === 'join');
+      const add = Array.isArray(req.body.to) ? [...new Set(req.body.to)].filter((id) => id !== me && id !== c.from && all.has(id) && (back(id) || !['wait', 'join'].includes(c.who[id]))) : [];
+      if (!add.length || new Set([...Object.keys(c.who), ...add]).size > 20) return res.status(400).json({ error: '呼ぶ人を選んでください（全部で20人まで）' });
       const shy = add.filter(noCall); if (shy.length) return res.status(409).json({ error: await shyText(shy) });
-      for (const id of add) c.who[id] = 'wait';
+      if (add.some((id) => back(id) && now - again[id] < 60000)) return res.status(429).json({ error: 'いま呼び直したところです。1分ほど待ってください' });
+      for (const id of add) { if (back(id)) again[id] = now; c.who[id] = 'wait'; }
       if (!c.open) c.at = Date.now();   // 呼ばれた人が返事をする 15 分を、数え直す
       res.json({ calls: await callsFor(me) });
       return summon(req.user, c, add);

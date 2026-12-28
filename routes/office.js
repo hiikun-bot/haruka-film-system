@@ -12,6 +12,8 @@
 //   POST /push, /push/off  … この端末でお知らせを受け取る／やめる
 //   GET・POST /notify      … お知らせの種類ごとの設定（本人の分だけ・ADR 081）
 //
+// ホームの「オフィスの窓」（ADR 083）には、いまいる人数だけを出す。名前は出さず、「そっといる」人は人数にも入れない。
+//
 // 個別チャットは、送った人と受け取った人だけが読める。管理者も読めない（req.user.id で絞る。VIEW AS の影響なし）。
 // ただし near で話した言葉は、その瞬間に近くにいた人の画面にも吹き出しで出る（routes/office-talk.js）。
 // テーブルがまだ無いときは 503 を返し、画面はチャットを出さずに動く。
@@ -175,11 +177,12 @@ router.post('/read', wrap(async (req, res, me) => {
 }));
 
 router.get('/unread', wrap(async (req, res, me) => {
-  const [counts, letters, gift] = await Promise.all([unread(me), play.letters(me), daily.waiting(me)]);
+  const [counts, letters, gift, seat, open] = await Promise.all([unread(me), play.letters(me), daily.waiting(me), supabase.from('office_profiles').select('char_id').eq('user_id', me).maybeSingle().then(ok), F.isOpen('window')]);
+  const here = open ? [...online].filter(([id, s]) => id !== me && isHere(id) && s.st !== 'quiet').length : 0;
   // ホームには、だれから届いたかまで出す（中身はオフィスで開けてのお楽しみ）
   const from = [...new Set(letters.map((l) => l.sender_id))].slice(0, 3);
   const users = from.length ? ok(await supabase.from('users').select('id, full_name, nickname').in('id', from)) : [];
-  res.json({ total: Object.values(counts).reduce((a, b) => a + b, letters.length), daily: gift, letters: letters.length, letters_from: users.map((u) => U.withSan(U.callName(u))) });
+  res.json({ total: Object.values(counts).reduce((a, b) => a + b, letters.length), daily: gift, here, fresh: open && !seat?.char_id, letters: letters.length, letters_from: users.map((u) => U.withSan(U.callName(u))) });
 }));
 
 // 📮 そっと納品する（ADR 071）：オフィスのスクリーンで、作品に自分の名前を出さない

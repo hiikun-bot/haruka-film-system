@@ -4736,12 +4736,11 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
   <!-- 💭 みんなのつぶやき（全ロール共通・ADR 041）: 最新 3 件＋新着チップ。loadDashboard() の renderDashTweetsCard() が描画。
        ポップアップで割り込む代わりに「ホームを開いたら仲間の気配がある」場所として、マイフォーカスの直下に置く。 -->
   <div id="dash-tweets"></div>
+  <!-- 🏢 オフィスの窓（ADR 083・全ロール）: いまいる人数・届いた置き手紙（ADR 066）・今日のひとつ（ADR 079）を 1 行にまとめ、
+       ここから「そっと入る」。出すことが何も無いときは出さない。refreshOfficeUnread() が描く -->
+  <div id="dash-office-window"></div>
   <!-- 🏅 マイ実績（本人専用・ADR 036。editor/designer/director ダッシュで renderMyStatsCard() が描画。admin ダッシュには出さない） -->
   <div id="dash-my-stats"></div>
-  <!-- 🎁 バーチャルオフィスの席に届いた置き手紙（ADR 066・全ロール）: 0 件なら出さない。refreshOfficeUnread() が描く -->
-  <div id="dash-office-letters"></div>
-  <!-- 🎁 机に毎日ひとつ届く（ADR 079・全ロール）: 開けた日と、× で閉じた日は出さない -->
-  <div id="dash-office-daily"></div>
   <!-- 🎬 新着納品（ADR 042 追補 2026-09-20・全ロール）: ホームは 1 行の導線だけ（「この7日で N本（未見 M本）」＋ 🏆 作品で見る ＋ ▶ スライドショー）。
        フルカードは作品ページ先頭の #pf-showcase に renderShowcaseCard() が描く。renderShowcaseLine() が描画し、
        実効ロールで置き場を移す（作り手＝マイ実績の直下 / ディレクター＝自チームの直下 / 管理層＝全体連絡の前）。
@@ -30202,19 +30201,33 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(() => { if (document.visibilityState === 'visible') refreshShowcaseUnread(); }, 10 * 60 * 1000);
 
-// 🎁 机に毎日ひとつ届く（ADR 079）。× は、その日だけ・この端末だけ
-const officeDailyToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
-function renderOfficeDaily(waiting) {
-  const box = document.getElementById('dash-office-daily');
-  if (!box) return;
-  let off = false; try { off = localStorage.getItem('hfs_office_daily_off') === officeDailyToday(); } catch (_) { /* 覚えられない端末では出す */ }
-  const show = !!waiting && !off;
-  box.style.marginBottom = show ? '14px' : '';
-  box.innerHTML = show ? `<div class="dash-section dash-showcase-line"><span class="sc-line-title">🎁 あなたの机</span><span class="sc-line-sub" style="white-space:normal">今日のひとつが届いています</span><span class="dash-tweets-actions"><button class="btn-sm" onclick="location.href='/office/?daily=1'">オフィスで開ける</button> <button class="btn-sm" aria-label="今日は閉じる" title="今日は閉じる" onclick="closeOfficeDaily()">×</button></span></div>` : '';
+// 🏢 オフィスの窓（ADR 083）。× は、この端末だけ。その日は手紙のほかを出さない（まだ入ったことのない人には、7日間出さない）
+let officeWindow = null;
+const officeToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+function officeWindowOff(fresh) {
+  try {
+    const at = localStorage.getItem('hfs_office_daily_off');
+    return !!at && (Date.parse(officeToday()) - Date.parse(at)) / 86400000 < (fresh ? 7 : 1);
+  } catch (_) { return false; /* 覚えられない端末では出す */ }
 }
-function closeOfficeDaily() {
-  try { localStorage.setItem('hfs_office_daily_off', officeDailyToday()); } catch (_) { /* 覚えられなくても、いまは閉じる */ }
-  renderOfficeDaily(false);
+function renderOfficeWindow(d) {
+  officeWindow = d;
+  const box = document.getElementById('dash-office-window');
+  if (!box) return;
+  const off = officeWindowOff(d.fresh), from = d.letters_from || [], says = [];
+  if (d.letters) says.push(`🎁 ${from.join('、')}${from.length >= 3 ? 'ほか' : ''}から、おみやげが${d.letters}つ`);
+  if (!off && d.here) says.push(`いま${d.here}人います`);
+  if (!off && d.daily && !d.fresh) says.push('📦 今日のひとつが届いています');
+  if (!off && d.fresh) says.push('あなたの席を用意してあります。好きなキャラで、のぞいてみませんか？');
+  box.style.marginBottom = says.length ? '14px' : '';
+  if (!says.length) { box.innerHTML = ''; return; }
+  const gift = d.daily && !d.fresh && !off ? '&daily=1' : '';
+  box.innerHTML = `<div class="dash-section dash-showcase-line"><span class="sc-line-title">🏢 オフィスの窓</span><span class="sc-line-sub" style="white-space:normal"></span><span class="dash-tweets-actions"><button class="btn-sm" title="だれにも知らせずに入ります" onclick="location.href='/office/?quiet=1${gift}'">🌙 そっと入る</button> <button class="btn-sm" onclick="location.href='/office/?quiet=0${gift}'">入る</button>${off ? '' : ' <button class="btn-sm" aria-label="閉じる" title="閉じる" onclick="closeOfficeWindow()">×</button>'}</span></div>`;
+  box.querySelector('.sc-line-sub').textContent = says.join('　');
+}
+function closeOfficeWindow() {
+  try { localStorage.setItem('hfs_office_daily_off', officeToday()); } catch (_) { /* 覚えられなくても、いまは閉じる */ }
+  if (officeWindow) renderOfficeWindow({ ...officeWindow, here: 0, daily: false, fresh: false });
 }
 
 // 🏢 バーチャルオフィスの未読チャット（ADR 065）
@@ -30222,14 +30235,8 @@ async function refreshOfficeUnread() {
   try {
     const res = await fetch('/api/haruka/office/unread');
     if (!res.ok) return;
-    const { total, letters, letters_from: from, daily } = await res.json();
-    renderOfficeDaily(daily);
-    const box = document.getElementById('dash-office-letters');
-    if (box) {
-      box.innerHTML = letters ? `<div class="dash-section dash-showcase-line"><span class="sc-line-title">🎁 あなたの席</span><span class="sc-line-sub" style="white-space:normal"></span><span class="dash-tweets-actions"><button class="btn-sm" onclick="location.href='/office/'">オフィスで開ける</button></span></div>` : '';
-      box.style.marginBottom = letters ? '14px' : '';
-      if (letters) box.querySelector('.sc-line-sub').textContent = `${(from || []).join('、')}${from?.length >= 3 ? 'ほか' : ''}から、おみやげが ${letters}つ 届いています`;
-    }
+    const d = await res.json(), { total } = d;
+    renderOfficeWindow(d);
     document.querySelectorAll('.nav-unread-badge[data-for="office"]').forEach(b => {
       b.hidden = !total;
       b.textContent = total > 99 ? '99+' : String(total || '');
