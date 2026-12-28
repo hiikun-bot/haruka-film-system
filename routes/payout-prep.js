@@ -16,6 +16,9 @@
 //   POST /csv-zip                { selections, lookback } → 1 人 1 ファイルの CSV を ZIP にまとめたもの
 //   POST /mark-paid              { selections, lookback, paid_date, memo, expected_count, expected_total }
 //                                 → payout_records に status=paid・paid_at=着金日・paid_via=manual・memo・ledger_snapshot を付ける。本人への連絡は送らない
+//   POST /bank-check             { selections, lookback, bank_text } → 銀行の「振込状況照会」との照合（二重払いの防止）
+//   ※ /csv・/csv-zip・/mark-paid は bank_text が必須（サーバーが毎回照合する。画面の結果は信用しない）。
+//     bank_text は保存しない・ログに出さない。照合の決まりは utils/payout-bank-check.js（ADR 060 追補 2026-12-28）
 //   GET  /notify-queue           支払い済みにしたが「振り込みました」を送っていない人
 //   PUT  /users/:id/transfer-kana          振込用カナ名義（ADR 060 Stage 3。列が無ければ 503）
 //   POST /external/payees ・ PATCH /external/payees/:id      外部の支払先（口座は任意・全桁は返さない）
@@ -32,6 +35,7 @@ const supabase = require('../supabase');
 const { requireAuth, requirePermission, requireSuperAdmin } = require('../auth');
 const prep = require('../utils/payout-prep');
 const source = require('../utils/payout-prep-source');
+const bankCheck = require('../utils/payout-bank-check');
 const { maskAccountNumber } = require('../utils/zengin-format');
 
 const router = express.Router();
@@ -102,6 +106,39 @@ router.get('/unpaid', ...guard, async (req, res) => {
   }
 });
 
+/**
+ * 銀行の記録（貼り付けた「振込状況照会」）と照合する。作ってはいけないときは { status, body } を返す。
+ * 画面で照合ずみでも、CSV を作る直前にサーバーが毎回やり直す。
+ */
+function transferGate(body, rows, today) {
+  const bank = bankCheck.parseBankHistory(body?.bank_text);
+  if (!bank.ok) return { status: 400, body: { error: '銀行の記録と照合できないため、振込ファイルは作れません', problems: bank.problems } };
+  const check = bankCheck.checkBeforeTransfer({ rows, entries: bank.entries, todayJst: today });
+  const blockers = bankCheck.blockersOf(check, bankCheck.parseConfirmations(body?.confirmations));
+  if (blockers.length) return { status: 409, body: { error: '二重払いのおそれがあるため、振込ファイルは作れません', problems: blockers, check } };
+  return null;
+}
+
+// POST /bank-check（照合だけ。何も変えない）
+router.post('/bank-check', ...guard, async (req, res) => {
+  const parsed = parseSelections(req.body);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  try {
+    const bank = bankCheck.parseBankHistory(req.body?.bank_text);
+    if (!bank.ok) return res.status(400).json({ error: '銀行の記録を読み取れませんでした', problems: bank.problems });
+    const r = await source.loadUnpaid({ lookbackMonths: req.body?.lookback });
+    const sel = resolveSelection(r, parsed);
+    if (sel.problems.length) return res.status(409).json({ error: '選んだ内容が最新の状態と合いません。一覧を読み込み直してください', problems: sel.problems });
+    const check = bankCheck.checkBeforeTransfer({ rows: sel.rows, entries: bank.entries, todayJst: r.today });
+    const newest = bank.entries.reduce((a, e) => (e.accepted_at > a ? e.accepted_at : a), '');
+    res.set('Cache-Control', 'no-store');
+    res.json({ ...check, bank_count: bank.total, bank_newest: newest || null, reserved_count: bank.entries.filter(e => e.active && e.reserved).length });
+  } catch (e) {
+    console.error('[payout-prep/bank-check]', e.message);
+    res.status(500).json({ error: `銀行の記録との照合に失敗しました: ${e.message}` });
+  }
+});
+
 // POST /csv
 router.post('/csv', ...guard, async (req, res) => {
   const parsed = parseSelections(req.body);
@@ -110,6 +147,8 @@ router.post('/csv', ...guard, async (req, res) => {
     const r = await source.loadUnpaid({ lookbackMonths: req.body?.lookback });
     const sel = resolveSelection(r, parsed);
     if (sel.problems.length) return res.status(409).json({ error: '選んだ内容をそのまま CSV にできません。一覧を読み込み直してください', problems: sel.problems });
+    const blocked = transferGate(req.body, sel.rows, r.today);
+    if (blocked) return res.status(blocked.status).json(blocked.body);
     const csv = prep.buildGmoCsv(sel.rows);
     console.log(`[payout-prep/csv] by user=${req.user?.id} count=${csv.count}`);
     res.set({
@@ -134,6 +173,8 @@ router.post('/csv-zip', ...guard, async (req, res) => {
     const r = await source.loadUnpaid({ lookbackMonths: req.body?.lookback });
     const sel = resolveSelection(r, parsed);
     if (sel.problems.length) return res.status(409).json({ error: '選んだ内容をそのまま CSV にできません。一覧を読み込み直してください', problems: sel.problems });
+    const blocked = transferGate(req.body, sel.rows, r.today);
+    if (blocked) return res.status(blocked.status).json(blocked.body);
     const stamp = r.today.replace(/-/g, '');
     const files = prep.buildGmoCsvFiles(sel.rows);
     const zip = await zipBuffers(files);
@@ -244,12 +285,25 @@ router.post('/mark-paid', ...guard, async (req, res) => {
       return res.status(409).json({ error: '確認した件数・合計と現在の内容が違います。一覧を読み込み直して、もう一度確かめてください', count: sel.rows.length, total });
     }
 
+    // 銀行に「1 回ずつ・同じ金額・同じ振込日」で入っていることを確かめてから記録する（ADR 060 追補 2026-12-28）
+    const bank = bankCheck.parseBankHistory(req.body?.bank_text);
+    if (!bank.ok) return res.status(400).json({ error: '銀行の記録と照合できないため、支払い済みにできません', problems: bank.problems });
+    const after = bankCheck.checkAfterTransfer({ rows: sel.rows, entries: bank.entries, paidDate: date.value });
+    if (!after.ok) {
+      return res.status(409).json({
+        error: '銀行の記録と合わない人がいるため、だれも支払い済みにしていません',
+        problems: after.results.filter(x => !x.ok).map(x => `${x.display_name}: ${x.problems.join(' / ')}`),
+      });
+    }
+    const receiptOf = new Map(after.results.map(x => [x.user_id, x.receipt]));
+    const memoOf = (row) => prep.cleanMemo([memo, receiptOf.get(row.user_id)].filter(Boolean).join(' '));
+
     const recByKey = new Map((r.payoutRecords || []).map(x => [prep.recordKey(x.user_id, x.year, x.month), x]));
     const marked = [];
     const skipped = [];
     const errors = [];
     for (const row of sel.externalRows) {
-      const out = await markExternalPaid({ paidDate: date.value, memo, payments: row.payments });
+      const out = await markExternalPaid({ paidDate: date.value, memo: memoOf(row), payments: row.payments });
       if (out.error) errors.push({ user_id: row.user_id, display_name: row.display_name, month: '外部', error: out.error });
       if (out.skipped) skipped.push({ user_id: row.user_id, display_name: row.display_name, month: '外部' });
       if (out.done) marked.push({ user_id: row.user_id, display_name: row.display_name, months: [], external_payment_ids: out.doneIds });
@@ -257,7 +311,7 @@ router.post('/mark-paid', ...guard, async (req, res) => {
     for (const row of sel.memberRows) {
       const done = [];
       for (const month of row.months) {
-        const out = await markMonthPaid({ row, month, paidDate: date.value, memo, recByKey });
+        const out = await markMonthPaid({ row, month, paidDate: date.value, memo: memoOf(row), recByKey });
         if (out.ok) done.push(month.key);
         else if (out.skipped) skipped.push({ user_id: row.user_id, display_name: row.display_name, month: month.key });
         else errors.push({ user_id: row.user_id, display_name: row.display_name, month: month.key, error: out.error });

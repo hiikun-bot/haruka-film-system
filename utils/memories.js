@@ -3,7 +3,8 @@
 // 🎞 思い出アルバム（ADR 052）の純関数。Drive / DB に触らないので jest で直接テストする。
 //   - ファイル種別判定（写真 / 動画 / 対象外）
 //   - Drive に置くファイル名の最小限の整形（元の名前はそのまま残す）
-//   - 撮影日時の解釈（写真の EXIF → ブラウザの lastModified → Drive の作成日時）
+//   - 撮影日時の解釈（補正済みの日時 → 写真の EXIF → ブラウザの lastModified → Drive の作成日時）
+//   - 🎬 まとめ動画（アルバムのフォルダの appProperties ⇔ 画面に返す形）
 //   - Drive の files.list の1行 → 画面に返すアイテムへの変換
 // 時刻はすべて JST で扱う（Railway は UTC 動作のため timeZone を明示）。
 // =============================================================
@@ -66,12 +67,66 @@ function lastModifiedToIso(ms, nowMs = Date.now()) {
   return new Date(n).toISOString();
 }
 
-// 撮影日時の優先順位: 写真の EXIF → アップロード時の lastModified → Drive の作成日時
+// 管理者が Drive 側で付ける補正済みの撮影日時（appProperties.hfs_taken_at_fixed）。日時として読めなければ null
+// カメラの時計がずれていた写真（例: 2021 年のまま撮られた合宿写真）を、正しい日に並べるためのもの
+function fixedTakenAtOf(value) {
+  const s = String(value || '').trim();
+  if (!s) return null;
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+}
+
+// 撮影日時の優先順位: 補正済みの日時 → 写真の EXIF → アップロード時の lastModified → Drive の作成日時
 function takenAtOf(file) {
-  return parseExifTime(file?.imageMediaMetadata?.time)
+  return fixedTakenAtOf(file?.appProperties?.hfs_taken_at_fixed)
+    || parseExifTime(file?.imageMediaMetadata?.time)
     || (file?.appProperties?.hfs_taken_at || null)
     || file?.createdTime
     || null;
+}
+
+// ----- 🎬 まとめ動画（アルバムのフォルダの appProperties に持つ。ADR 052 追補 2026-12-08） -----
+// Drive の appProperties は「キー＋値」で 124 バイト（UTF-8）まで。題名はこの範囲に収まる長さで切る
+const MOVIE_TITLE_MAX_BYTES = 100;
+const MOVIE_DEFAULT_TITLE = 'まとめ動画';
+const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+// 題名: 改行・連続した空白を 1 つの空白にし、残った制御文字を落として、100 バイトまで（文字の途中では切らない）。空なら null
+function normalizeMovieTitle(title) {
+  const s = String(title || '').replace(/\s+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (!s) return null;
+  let out = '';
+  let bytes = 0;
+  for (const ch of s) {
+    const n = Buffer.byteLength(ch, 'utf8');
+    if (bytes + n > MOVIE_TITLE_MAX_BYTES) break;
+    out += ch;
+    bytes += n;
+  }
+  return out.trim() || null;
+}
+
+// アルバムのフォルダの appProperties → まとめ動画（無ければ null）
+function albumMovieOf(appProperties) {
+  const id = String(appProperties?.hfs_movie_yt || '');
+  if (!YT_ID_RE.test(id)) return null;
+  return {
+    youtube_id: id,
+    title: normalizeMovieTitle(appProperties?.hfs_movie_title) || MOVIE_DEFAULT_TITLE,
+    by_user_id: String(appProperties?.hfs_movie_by || '').trim() || null,
+  };
+}
+
+// まとめ動画 → Drive に書く appProperties。null を渡すと 3 つとも消す（Drive は値 null でキーを削除する）
+function movieAppProperties(movie) {
+  if (!movie || !YT_ID_RE.test(String(movie.youtube_id || ''))) {
+    return { hfs_movie_yt: null, hfs_movie_title: null, hfs_movie_by: null };
+  }
+  return {
+    hfs_movie_yt: String(movie.youtube_id),
+    hfs_movie_title: normalizeMovieTitle(movie.title) || MOVIE_DEFAULT_TITLE,
+    hfs_movie_by: String(movie.by_user_id || '').trim() || null,
+  };
 }
 
 // ISO → JST の日付キー 'YYYY-MM-DD'
@@ -137,7 +192,12 @@ module.exports = {
   normalizeAlbumName,
   parseExifTime,
   lastModifiedToIso,
+  fixedTakenAtOf,
   takenAtOf,
+  MOVIE_DEFAULT_TITLE,
+  normalizeMovieTitle,
+  albumMovieOf,
+  movieAppProperties,
   jstDateKey,
   toMemoryItem,
   sortMemoryItems,

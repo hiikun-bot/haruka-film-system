@@ -13,6 +13,10 @@
   const THUMB_KEY = 'hfs.invoiceEditor.thumbs';
   const SORT_KEY = 'hfs.invoiceEditor.candSort';
   const SAVE_DELAY_MS = 1500;
+  const CREATE_LABEL = '請求書を作成する';
+  const CREATE_BLANK_LABEL = '制作物なしで作成する';
+  // 提出の返事（ふつうは数秒）をここまでは待ってもらう。超えても返事が来なければ、閉じられるようにする
+  const SUBMIT_HOLD_MS = 60000;
   const PASTE_COLS = ['label', 'price', 'qty', 'reason']; // 貼り付けの列順（Excel の 品目→単価→数量→理由。行に在るものだけ）
 
   const yen = (n) => (Number(n) || 0).toLocaleString('ja-JP');
@@ -43,7 +47,20 @@
     if (sel) sel.style.display = exclusive ? '' : 'none';
     const sort = document.getElementById('gi-sort');
     if (sort) { sort.style.display = exclusive ? '' : 'none'; sort.value = candSort(); }
-    if (!exclusive) outside.box = null;
+    const search = document.getElementById('gi-search');
+    if (search) search.placeholder = exclusive ? '🔍 ファイル名・案件・制作者で探す' : '🔍 ファイル名・クライアント・案件で絞り込み';
+    if (!exclusive) {
+      outside.box = null;
+      const btn = document.getElementById('gi-submit-btn');
+      if (btn) btn.textContent = CREATE_LABEL;
+    }
+  }
+
+  /** D費 / P費 で請求する作品に「だれが作ったか」を出す（ADR 046 追補 2026-12-27。makers が null の行には出さない） */
+  function makersHtml(it) {
+    const calc = C();
+    const text = it && calc && typeof calc.makersText === 'function' ? calc.makersText(it.makers) : '';
+    return text ? `<div class="ie-makers">${h(text)}</div>` : '';
   }
 
   /**
@@ -79,7 +96,7 @@
     const undelivered = d.items.filter(i => i.kind === 'undelivered');
     const total = billable.length + d.hourly.length + d.installments.length;
     if (!total && !undelivered.length) {
-      wrap.innerHTML = `<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:40px">${d.year}年${d.month}月に請求できるものはありません<br><span style="font-size:11px">一覧に無いクリエイティブは上の 🔍 にファイル名を入れると探せます</span></div><div id="ie-outside"></div>`;
+      wrap.innerHTML = `<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:40px">${d.year}年${d.month}月に請求できるものはありません<br><span style="font-size:11px">一覧に無いクリエイティブは上の 🔍 にファイル名を入れると探せます<br>撮影や立替経費だけを請求するときは、下の「${CREATE_BLANK_LABEL}」を押してください</span></div><div id="ie-outside"></div>`;
       outside.box = null;
       if (typeof applyInvoiceSearch === 'function') applyInvoiceSearch();
       updateCandidateCount();
@@ -98,7 +115,7 @@
         ${thumbCell(it)}
         <td>
           <div class="ie-c-sub">${h(it.client_name)}${it.project_name ? ' / ' + h(it.project_name) : ''}${it.kind === 'previous' ? ' <span class="ie-badge-prev">前月・未請求</span>' : ''}${it.kind === 'extra' ? ' <span class="ie-badge-prev">検索で追加</span>' : ''}${disabled ? ` <span class="ie-badge-status">${h(it.status || '未納品')}</span>` : ''}</div>
-          <div class="ie-c-file">${h(it.file_name)} ${roleText(it)}</div>
+          <div class="ie-c-file">${h(it.file_name)} ${roleText(it)}</div>${makersHtml(it)}
         </td>
         <td class="ie-c-view"><a href="/haruka.html?creative=${encodeURIComponent(it.creative_id)}" target="_blank" rel="noopener" title="クリエイティブ詳細を別タブで開く">🔗</a></td>
       </tr>`;
@@ -138,7 +155,8 @@
     const el = document.getElementById('gi-selected-count');
     if (el) el.textContent = `${n} 件を選択中`;
     const btn = document.getElementById('gi-submit-btn');
-    if (btn) { btn.disabled = n === 0; btn.style.opacity = n === 0 ? '0.5' : '1'; btn.title = ''; }
+    // 何も選んでいないときは、明細 0 行の下書きを作るボタンに変わる（撮影・立替経費だけの月）
+    if (btn) { btn.disabled = false; btn.style.opacity = '1'; btn.title = ''; btn.textContent = n === 0 ? CREATE_BLANK_LABEL : CREATE_LABEL; }
   }
 
   function toggleAllCandidates(checked) {
@@ -190,7 +208,7 @@
       ${thumb}
       <div class="ie-out-main">
         <div class="ie-c-sub">${it.billing_date ? slashDate(it.billing_date) + ' 納品　' : ''}${h(it.client_name)}${it.project_name ? ' / ' + h(it.project_name) : ''}</div>
-        <div class="ie-c-file">${h(it.file_name)} ${roles}</div>
+        <div class="ie-c-file">${h(it.file_name)} ${roles}</div>${makersHtml(it)}
         ${it.note ? `<div class="ie-out-note">${h(it.note)}</div>` : ''}
       </div>
       <a href="/haruka.html?creative=${encodeURIComponent(it.creative_id)}" target="_blank" rel="noopener" title="クリエイティブ詳細を別タブで開く" class="ie-out-link">🔗</a>
@@ -256,8 +274,10 @@
 
   async function createDraftFromModal() {
     const checked = [...document.querySelectorAll('.ie-cand-check:checked:not(:disabled)')];
-    if (!checked.length) { showToast('請求するものを 1 件以上選んでください', 'warn'); return; }
+    const blank = !checked.length;
+    if (blank && !window.confirm(`${cand.year}年${cand.month}月分の請求書を、制作物を 1 件も入れずに作ります。\n撮影などの仕事や立替経費は、次の画面の「＋ HFS外の行」「＋ 立替経費」で入れてください。\n\n作成しますか？`)) return;
     const body = {
+      ...(blank ? { blank: true } : {}),
       year: cand.year, month: cand.month,
       creative_ids: checked.filter(cb => cb.dataset.kind === 'cr').map(cb => cb.dataset.id),
       hourly_keys: checked.filter(cb => cb.dataset.kind === 'hourly').map(cb => cb.dataset.key),
@@ -271,7 +291,7 @@
       res = await apiFetch(`${API}/invoice-editor/drafts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       data = await res.json().catch(() => ({}));
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '請求書を作成する'; }
+      if (btn) updateCandidateCount();
     }
     if (!res || !res.ok) {
       const detail = Array.isArray(data.problems) && data.problems.length ? `（${data.problems.slice(0, 3).map(p => p.message).join(' / ')}）`
@@ -281,7 +301,8 @@
       return;
     }
     closeModal('modal-gen-invoice');
-    showToast(`請求書 ${data.invoice_number} を作りました。単価を入れて提出してください`, 'success');
+    showToast(blank ? `請求書 ${data.invoice_number} を作りました。「＋ HFS外の行」などで明細を足してください`
+      : `請求書 ${data.invoice_number} を作りました。単価を入れて提出してください`, 'success');
     if (typeof loadMyInvoices === 'function') loadMyInvoices();
     open(data.id);
   }
@@ -292,12 +313,15 @@
   const ed = {
     id: null, state: null, rows: [], updatedAt: null, withholding: true, notes: '',
     timer: null, saving: null, dirty: false, conflict: false, problems: new Map(), keySeq: 0, lastSavedAt: null,
-    pickOpen: false, pickTimer: null,
+    pickOpen: false, pickTimer: null, composing: false,
+    // 提出の通信中（サーバーの確かめ直しと Drive への PDF 保存で数秒かかる）。この間は閉じない・直させない・二重に提出しない
+    // submitSeq: 「いま待っている提出」の番号。長く返事が来ずに閉じたときに進めて、古い提出の返事が画面を触らないようにする
+    submitting: false, submitSeq: 0, submitStartedAt: 0, submitWarnedAt: 0,
   };
 
   // 保存できていない変更があるままタブを閉じる・再読み込みするときはブラウザの確認を出す（ADR 046 追補 2026-11-24（3））
   window.addEventListener('beforeunload', (e) => {
-    if (!ed.id || !(ed.dirty || ed.saving)) return;
+    if (!ed.id || !(ed.dirty || ed.saving || ed.submitting)) return;
     e.preventDefault();
     e.returnValue = '';
   });
@@ -315,8 +339,33 @@
       el.addEventListener('paste', onPaste);
       el.addEventListener('input', onInput);
       el.addEventListener('change', onChange);
+      el.addEventListener('compositionstart', onCompositionStart);
+      el.addEventListener('compositionend', onCompositionEnd);
     }
     return el;
+  }
+
+  // ---------- 日本語入力（IME）の変換中 ----------
+  // 変換中に入力欄を作り直す（refreshRow）と、変換中の文字が確定されたうえで新しい欄にもう一度入り、
+  // 「最初に打った文字が 2 つ出る」（2026-11-30 報告）。理由欄などは空→1 文字目で注意書きが消えて行を作り直すため、
+  // 1 文字目でちょうど起きていた。変換中は何もせず、確定（compositionend）の後でまとめて反映する。
+  // keyCode 229 は Safari の「確定の Enter」など、isComposing が false でも IME が処理中のキー
+  function isImeComposing(e) {
+    return !!(e && (e.isComposing || e.keyCode === 229));
+  }
+  function onCompositionStart(e) {
+    if (e.target && e.target.classList && e.target.classList.contains('ie-in')) ed.composing = true;
+  }
+  function onCompositionEnd(e) {
+    const t = e.target;
+    if (!t || !t.classList || !t.classList.contains('ie-in')) return;
+    ed.composing = false;
+    // ブラウザが確定した文字を欄に入れ終わってから反映する（Safari は compositionend の後に最後の input が来る）。
+    // その間に次の変換が始まっていたら、その確定のときにまとめて反映する
+    setTimeout(() => {
+      if (ed.composing || !t.isConnected) return;
+      onInput({ target: t });
+    }, 0);
   }
 
   async function open(id) {
@@ -391,6 +440,7 @@
 
   function render() {
     const el = overlay();
+    ed.composing = false; // 欄ごと作り直すので、変換中の印は持ち越さない（compositionend が来ないまま残らないように）
     const s = ed.state;
     const inv = s.invoice;
     const canEdit = editable();
@@ -465,6 +515,17 @@
     if (wh) wh.addEventListener('change', () => { ed.withholding = wh.value === '1'; refreshTotals(); scheduleSave(); });
     const all = el.querySelector('#ie-sel-all');
     if (all) all.addEventListener('change', () => { ed.rows.forEach(r => { r._sel = all.checked; }); el.querySelectorAll('.ie-sel').forEach(cb => { cb.checked = all.checked; }); });
+    if (ed.submitting) setSubmitBusy(true); // 提出の通信中に画面を作り直しても「確認中」のままにする
+  }
+
+  // 提出の通信中は、明細・道具箱・備考を触れないようにして「提出する」を「確認中…」にする。
+  // 通信中に直した内容は提出に入らず、提出が済むと画面ごと閉じて消えてしまうため（見ていた内容と出した内容がずれる）
+  function setSubmitBusy(on) {
+    const el = document.getElementById('ie-overlay');
+    if (!el) return;
+    el.querySelectorAll('.ie-meta, .ie-toolbar, .ie-pick, .ie-body, .ie-notes').forEach(n => { n.inert = !!on; });
+    const b = el.querySelector('#ie-submit');
+    if (b) { b.disabled = !!on; b.textContent = on ? '確認中…' : '提出する'; }
   }
 
   function totalsHtml(t) {
@@ -745,7 +806,7 @@
       const over = issues.some(x => x.code === 'OVER_REFERENCE_NO_REASON') || (r.price_change_reason && r.price_change_reason.trim()) ||
         (r.ref_price > 0 && Number(r.unit_price) > r.ref_price);
       label = `<div class="ie-cr-line">${thumbHtml(r, i)}<div class="ie-cr-main">
-        <div class="ie-cr">${h(r.client_name)}${r.client_name ? '｜' : ''}${h(r.creative_label)}<span class="ie-role">（${h(r.label)}）</span></div>
+        <div class="ie-cr">${h(r.client_name)}${r.client_name ? '｜' : ''}${h(r.creative_label)}<span class="ie-role">（${h(r.label)}）</span></div>${makersHtml(r)}
         <div class="ie-origin" data-i="${i}">${originTagHtml(r)}</div>${coAssigneeNoteHtml(r)}</div></div>
         ${over ? `<div class="ie-reason">理由: <input class="ie-in ie-in-reason" data-i="${i}" data-col="reason" maxlength="500" value="${h(r.price_change_reason)}" placeholder="参考単価より高い理由（必須）" ${dis}></div>` : ''}`;
     } else if (r.kind === 'manual') {
@@ -833,6 +894,7 @@
   function onInput(e) {
     const t = e.target;
     if (!t.classList || !t.classList.contains('ie-in') || !editable()) return;
+    if (e.isComposing || ed.composing) return; // 変換中は欄を作り直さない（確定後に onCompositionEnd から呼ぶ）
     const i = Number(t.dataset.i);
     const col = t.dataset.col;
     const r = ed.rows[i];
@@ -900,6 +962,9 @@
   }
 
   function onKeyDown(e) {
+    // 変換中の Enter（確定）・矢印（候補選び）・Esc（変換の取り消し）は IME に任せる
+    // （行の移動や、エディタを閉じる操作にしない）
+    if (isImeComposing(e)) return;
     if (e.key === 'Escape' && e.target && e.target.id === 'ie-pick-q') { e.preventDefault(); togglePick(false); return; }
     if (e.key === 'Escape') { e.preventDefault(); close(); return; }
     const t = e.target;
@@ -1203,6 +1268,22 @@
   }
 
   async function close() {
+    // 提出の通信中は閉じない。ここで閉じると、提出は成立しているのに「提出しました」の知らせも一覧の更新も出ないまま
+    // 画面だけ消えて、提出できたのか分からなくなる（2026-11-29 のエラー通知: 通信中に閉じられて submit が落ちていた）
+    if (ed.submitting) {
+      const now = Date.now();
+      if (now - ed.submitStartedAt < SUBMIT_HOLD_MS) {
+        // Esc の押しっぱなし・連打で同じ知らせを積まない
+        if (now - ed.submitWarnedAt > 3000) { ed.submitWarnedAt = now; showToast('提出の確認中です。終わるまでそのままお待ちください', 'warn'); }
+        return;
+      }
+      // 返事が長く来ない（通信が止まった等）ときは、閉じ込めずに閉じられるようにする。
+      // 待っている submit() には番号を進めて「もうこの画面の提出ではない」と伝える（あとで返事が来たら知らせだけ出す）
+      ed.submitSeq++;
+      ed.submitting = false;
+      setSubmitBusy(false);
+      showToast('提出の結果をまだ確認できていません。一覧で請求書の状態を確かめてください', 'warn', 9000);
+    }
     if (ed.dirty && editable()) {
       // 閉じる前に保存をやり直す。だめなら「破棄して閉じる」か「編集に戻る」を選んでもらう（入力を黙って捨てない）
       const ok = await save();
@@ -1226,6 +1307,7 @@
   // ---------- 提出（サーバーで全部やり直して確かめる） ----------
   async function submit() {
     if (!editable()) return;
+    if (ed.submitting) { showToast('提出の確認中です。終わるまでそのままお待ちください', 'warn'); return; }
     const localNg = ed.rows.map((r, i) => ({ i, issues: rowIssues(r) })).filter(x => x.issues.length);
     if (!ed.rows.length) { showToast('明細がありません', 'warn'); return; }
     if (localNg.length) {
@@ -1243,16 +1325,28 @@
       return;
     }
     const t = totals();
+    const id = ed.id;
     const ok = typeof window.showConfirmDialog === 'function'
       ? await window.showConfirmDialog({ title: '請求書を提出', message: `ご請求金額（税込）${yen(t.grand_total)}円${t.expense ? `（うち立替経費 ${yen(t.expense)}円）` : ''} / 差引お振込額 ${yen(t.payout)}円 で提出します。提出後は管理者の承認が必要です。`, okLabel: '提出する' })
       : window.confirm(`ご請求金額（税込）${yen(t.grand_total)}円 / 差引お振込額 ${yen(t.payout)}円 で提出します。よろしいですか？`);
-    if (!ok) return;
-    const btn = overlay().querySelector('#ie-submit');
-    if (btn) { btn.disabled = true; btn.textContent = '確認中…'; }
+    if (!ok || ed.submitting || !ed.state) return;
+    // 確認のあいだに内容が変わっていたら（別の画面での更新を読み直した等）、見せた金額と違うものは出さない
+    const t2 = totals();
+    if (ed.id !== id || !editable() || t2.grand_total !== t.grand_total || t2.payout !== t.payout) {
+      showToast('確認のあいだに請求書の内容が変わりました。金額を確かめて、もう一度「提出する」を押してください', 'warn', 8000);
+      return;
+    }
+    // 通信が終わるまでに画面の状態が変わっても困らないよう、請求書の ID と番号は先に控えておく
+    const invoiceNumber = ed.state.invoice.invoice_number;
+    const seq = ++ed.submitSeq;
+    // この画面がまだ「この提出」を待っているか（長く返事が来ずに閉じられた・別の請求書に切り替わった、なら false）
+    const current = () => ed.submitSeq === seq && ed.id === id;
+    ed.submitting = true; ed.submitStartedAt = Date.now(); ed.submitWarnedAt = 0;
+    setSubmitBusy(true);
     try {
       const saved = await save();
-      if (saved === false || ed.conflict) return;
-      const res = await apiFetch(`${API}/invoice-editor/${encodeURIComponent(ed.id)}/submit`, {
+      if (saved === false || ed.conflict || !current()) return;
+      const res = await apiFetch(`${API}/invoice-editor/${encodeURIComponent(id)}/submit`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         // 画面に出ている明細（id・単価・数量）も送る。サーバーは保存済みの明細と違えば 409 STALE_ITEMS で止める
         body: JSON.stringify({
@@ -1262,6 +1356,8 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        // もうこの画面の提出ではない（閉じられた等）ときは、画面には触らず結果だけ知らせる
+        if (!current()) { showToast(`請求書 ${invoiceNumber} は提出できませんでした${data.error ? `（${data.error}）` : ''}。開き直して確かめてください`, 'error', 9000); return; }
         if (data.code === 'CONFLICT') { ed.conflict = true; render(); return; }
         if (data.code === 'STALE_ITEMS') { showToast(data.error, 'warn', 8000); ed.dirty = true; await save(); return; }
         if (data.code === 'INVOICE_CHECK_FAILED' && Array.isArray(data.problems)) {
@@ -1279,13 +1375,20 @@
         return;
       }
       (data.warnings || []).forEach(w => showToast(w, 'warn', 9000));
-      showToast(`請求書 ${ed.state.invoice.invoice_number} を提出しました`, 'success');
+      showToast(`請求書 ${invoiceNumber} を提出しました`, 'success');
       if (typeof notifyInvoiceDrivePdfResult === 'function') notifyInvoiceDrivePdfResult(data);
+      // もうこの画面の提出ではないときは、いま開いているものを閉じたりせず、一覧だけ最新にする
+      if (!current()) {
+        // 閉じたあとで同じ請求書を開き直していたら、提出済みの表示に読み直す（下書きのまま直せる・もう一度出せる状態を残さない）
+        if (ed.id === id) { clearTimeout(ed.timer); ed.dirty = false; await open(id); }
+        if (typeof loadMyInvoices === 'function') loadMyInvoices();
+        return;
+      }
       ed.dirty = false;
+      ed.submitting = false; // ここからは閉じてよい（close は提出の通信中だけ止める）
       await close();
     } finally {
-      const b = overlay().querySelector('#ie-submit');
-      if (b) { b.disabled = false; b.textContent = '提出する'; }
+      if (ed.submitSeq === seq) { ed.submitting = false; setSubmitBusy(false); }
     }
   }
 

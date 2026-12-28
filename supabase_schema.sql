@@ -1116,6 +1116,8 @@ INSERT INTO role_permissions (role, permission_key, allowed) VALUES
   ('admin','project.create_edit',true),('secretary','project.create_edit',true),('producer','project.create_edit',true),('producer_director','project.create_edit',true),
   -- 案件・クライアントの新規作成のみ（単価・既存編集は含まない）。director にも開放（migration 2026-08-26_project_create_permission.sql）
   ('admin','project.create',true),('secretary','project.create',true),('producer','project.create',true),('producer_director','project.create',true),('director','project.create',true),
+  -- 既存案件の基本情報の修正＋クリエイティブ 0 件の案件の削除（お金の項目は含まない）。director にも開放（migration 2026-12-13_project_edit_basic_permission.sql）
+  ('admin','project.edit_basic',true),('secretary','project.edit_basic',true),('producer','project.edit_basic',true),('producer_director','project.edit_basic',true),('director','project.edit_basic',true),
   -- ADR 037: 成果物グループ・単価の編集を director にも開放。承認（確定）は admin のみ（migration 2026-09-03_line_pricing_approval.sql）
   ('admin','project.pricing_edit',true),('secretary','project.pricing_edit',true),('producer','project.pricing_edit',true),('producer_director','project.pricing_edit',true),('director','project.pricing_edit',true),
   ('admin','project.pricing_approve',true),
@@ -4394,3 +4396,130 @@ BEGIN
 END
 $$;
 
+
+-- ==================== 🧾 クライアント向け書類（ADR 068） ====================
+CREATE TABLE IF NOT EXISTS client_document_issuers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  detail_text TEXT NOT NULL DEFAULT '',
+  registration_number TEXT,
+  bank_text TEXT NOT NULL DEFAULT '',
+  default_note TEXT NOT NULL DEFAULT '',
+  is_default BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS client_documents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind TEXT NOT NULL DEFAULT 'invoice' CHECK (kind IN ('invoice', 'estimate', 'receipt')),
+  number TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'issued', 'paid')),
+  client_id UUID REFERENCES clients(id) ON DELETE SET NULL,
+  client_name TEXT NOT NULL,
+  honorific TEXT NOT NULL DEFAULT '御中',
+  subject TEXT NOT NULL DEFAULT '',
+  issue_date DATE NOT NULL,
+  due_date DATE,
+  issuer JSONB NOT NULL DEFAULT '{}'::jsonb,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  subtotal BIGINT NOT NULL DEFAULT 0,
+  tax BIGINT NOT NULL DEFAULT 0,
+  withholding BIGINT NOT NULL DEFAULT 0,
+  total BIGINT NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'hfs' CHECK (source IN ('hfs', 'invoy')),
+  created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  issued_at TIMESTAMPTZ,
+  paid_at TIMESTAMPTZ,
+  archived_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (kind, number)
+);
+CREATE INDEX IF NOT EXISTS idx_client_documents_issue_date ON client_documents (kind, issue_date DESC);
+
+-- 請求の統計で、同じ会社の別の名前をまとめる対応表（ADR 068 追補）
+CREATE TABLE IF NOT EXISTS client_document_client_names (
+  name TEXT PRIMARY KEY,
+  group_name TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE client_document_client_names ENABLE ROW LEVEL SECURITY;
+ALTER TABLE client_document_issuers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE client_documents ENABLE ROW LEVEL SECURITY;
+
+INSERT INTO role_permissions (role, permission_key, allowed) VALUES
+  ('admin',             'client_document.manage', true),
+  ('secretary',         'client_document.manage', false),
+  ('producer',          'client_document.manage', false),
+  ('producer_director', 'client_document.manage', false),
+  ('director',          'client_document.manage', false),
+  ('editor',            'client_document.manage', false),
+  ('designer',          'client_document.manage', false),
+  ('external_director', 'client_document.manage', false)
+ON CONFLICT (role, permission_key) DO NOTHING;
+
+UPDATE role_permissions rp SET role_id = r.id
+FROM roles r
+WHERE rp.permission_key = 'client_document.manage' AND rp.role_id IS NULL AND r.code = rp.role;
+
+-- 🧠 マインドマップ（会議・面談で話すことの下書きとテンプレート。ADR 070）
+-- 新しい表を1つ足すだけ。いまあるデータには触らない。何度流しても同じ結果になる。
+
+CREATE TABLE IF NOT EXISTS mindmaps (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  data JSONB NOT NULL,
+  is_template BOOLEAN NOT NULL DEFAULT false,
+  shared BOOLEAN NOT NULL DEFAULT false,
+  meeting_at TIMESTAMPTZ,
+  meeting_url TEXT,
+  slides_url TEXT,
+  rev INTEGER NOT NULL DEFAULT 1,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_mindmaps_owner ON mindmaps (owner_id, updated_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_mindmaps_shared ON mindmaps (updated_at DESC) WHERE shared AND deleted_at IS NULL;
+
+ALTER TABLE mindmaps ENABLE ROW LEVEL SECURITY;
+
+COMMENT ON TABLE mindmaps IS 'マインドマップ（ADR 070）。本人だけが読み書き。shared=true のときだけ、ログインした人が見る・写すことができる';
+
+-- 🚁 ドローンの飛行日誌（機体・飛行記録・日常点検・点検整備・飛行申請。ADR 076）
+-- 新しい表を2つ足すだけ。いまあるデータには触らない。何度流しても同じ結果になる。
+
+CREATE TABLE IF NOT EXISTS drone_aircraft (
+  id UUID PRIMARY KEY,
+  owner_id UUID NOT NULL REFERENCES users(id),
+  data JSONB NOT NULL,
+  shared BOOLEAN NOT NULL DEFAULT false,
+  rev INTEGER NOT NULL DEFAULT 1,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_drone_aircraft_owner ON drone_aircraft (owner_id) WHERE deleted_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS drone_log_entries (
+  id UUID PRIMARY KEY,
+  aircraft_id UUID NOT NULL REFERENCES drone_aircraft(id),
+  created_by UUID NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('flight', 'daily', 'maintenance', 'permit')),
+  happened_at TIMESTAMPTZ NOT NULL,
+  data JSONB NOT NULL,
+  rev INTEGER NOT NULL DEFAULT 1,
+  deleted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_drone_log_entries_aircraft ON drone_log_entries (aircraft_id, happened_at DESC) WHERE deleted_at IS NULL;
+
+ALTER TABLE drone_aircraft ENABLE ROW LEVEL SECURITY;
+ALTER TABLE drone_log_entries ENABLE ROW LEVEL SECURITY;
+
+COMMENT ON TABLE drone_aircraft IS 'ドローンの機体（ADR 076）。持ち主だけが見る。shared=true のときだけ、ログインした人が見る・記録を足すことができる';
+COMMENT ON TABLE drone_log_entries IS '飛行日誌の1件（ADR 076）。国の様式1〜3＋飛行申請。id は端末で作る（電波の無い場所からの送り直しで二重にしないため）';

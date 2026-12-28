@@ -5,6 +5,7 @@ const bcrypt         = require('bcryptjs');
 const supabase       = require('./supabase');
 // Stage 0 / Step 2 (ADR 003): ロール判定を user_roles ベースに置換するためのヘルパ群
 const rolesUtil = require('./utils/roles');
+const { isSafeNextPath } = require('./utils/google-login');
 
 // ==================== セッションのシリアライズ ====================
 passport.serializeUser((user, done) => done(null, user.id));
@@ -92,15 +93,19 @@ passport.use(new LocalStrategy(
 // ==================== 認証ミドルウェア ====================
 function requireAuth(req, res, next) {
   if (req.isAuthenticated()) return next();
-  if (req.xhr || req.path.startsWith('/api/')) {
+  // req.path はルーター内では相対パス（/api/haruka 配下なら '/clients' 等）になるため、
+  // originalUrl で判定する。req.path だけだと API なのに 302 → login.html(HTML 200) が返り、
+  // フロントの res.json() が失敗して「保存を押しても何も起きない」状態になっていた（2026-12-03）。
+  const fullPath = req.originalUrl || req.url || req.path || '';
+  if (req.xhr || fullPath.startsWith('/api/')) {
     return res.status(401).json({ error: 'ログインが必要です', redirect: '/login.html' });
   }
   // 通知 URL（例: /haruka.html?creative=xxx）を踏んで未ログインだった場合、
   // ログイン後に元の URL へ戻れるよう ?next= に originalUrl を保持する。
-  // GET 以外、または originalUrl が /haruka.html 以外（オープンリダイレクト防止）
-  // の場合は素朴に /login.html へ。
+  // GET 以外、または originalUrl が許可した戻り先（/haruka.html・/drone-gakka/。utils/google-login.js）以外
+  // （オープンリダイレクト防止）の場合は素朴に /login.html へ。
   const originalUrl = req.originalUrl || '';
-  if (req.method === 'GET' && /^\/haruka\.html(\?|$)/.test(originalUrl)) {
+  if (req.method === 'GET' && isSafeNextPath(originalUrl)) {
     return res.redirect('/login.html?next=' + encodeURIComponent(originalUrl));
   }
   res.redirect('/login.html');
@@ -183,12 +188,8 @@ function requireSuperAdmin(req, res, next) {
 }
 
 // ==================== VIEW AS（X-View-As ヘッダ）解決 ====================
-// 受け取れる preview ロール一覧。ここに無い文字列は無視（実ロールにフォールバック）。
-//
-// Stage 0 / Step 2 (ADR 003): roles マスタ参照に揃えるため utils/roles.js の
-// VALID_PREVIEW_ROLES と同一集合を保つ。ここはハードコードのまま残すが、
-// utils/roles.js 側と同期している前提（差分が出たら片方を更新したら両方を見直す）。
-const VALID_PREVIEW_ROLES = rolesUtil.VALID_PREVIEW_ROLES;
+// 受け取れる preview ロールは utils/roles.js#isValidPreviewRole が決める
+// （基本の 7 つ ＋ roles マスタにある役割）。そこに無い文字列は無視（実ロールにフォールバック）。
 
 /**
  * リクエストの "実効ロール" を **単一文字列で** 返す（同期API、互換用）。
@@ -196,7 +197,7 @@ const VALID_PREVIEW_ROLES = rolesUtil.VALID_PREVIEW_ROLES;
  * セキュリティ仕様:
  *   - X-View-As ヘッダはリクエスト元が **最高管理者 (isSuperAdminUser)** の場合に限り尊重する。
  *   - それ以外（一般ユーザーが偽造）は完全に無視し、実ユーザーのロールを返す。
- *   - ヘッダ値が VALID_PREVIEW_ROLES に含まれない場合も無視。
+ *   - ヘッダ値が isValidPreviewRole を満たさない場合も無視。
  *
  * 注意:
  *   - これは **同期版** で、互換のため `req.user.role` (旧 TEXT 列) をそのまま返す。
@@ -207,8 +208,10 @@ const VALID_PREVIEW_ROLES = rolesUtil.VALID_PREVIEW_ROLES;
 function getEffectiveRole(req) {
   if (!req || !req.user) return null;
   const headerRole = String((req.headers && req.headers['x-view-as']) || '').trim().toLowerCase();
-  if (headerRole && VALID_PREVIEW_ROLES.has(headerRole) && isSuperAdminUser(req.user)) {
-    return headerRole;
+  if (headerRole && isSuperAdminUser(req.user)) {
+    if (rolesUtil.isValidPreviewRole(headerRole)) return headerRole;
+    // roles マスタにだけある役割で、まだマスタを読んでいないとき。読み込みを始めておく（次のリクエストから効く）
+    rolesUtil.warmRoles();
   }
   return req.user.role;
 }
@@ -217,7 +220,7 @@ function getEffectiveRole(req) {
  * リクエストの "実効ロール" を **単一プライマリコード** で返す（async版）。
  *
  * - user_roles 経由で実ロール集合を取り、`pickPrimaryRoleCode` で互換用の単一値に畳む。
- * - X-View-As ヘッダは最高管理者のみ尊重（VALID_PREVIEW_ROLES 内のみ）。
+ * - X-View-As ヘッダは最高管理者のみ尊重（isValidPreviewRole を満たす役割のみ）。
  *   producer_director プレビュー時は ['producer','director'] に展開された後、
  *   pickPrimaryRoleCode で再度 'producer_director' に戻る（合成値の互換挙動）。
  *

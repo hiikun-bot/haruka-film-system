@@ -76,6 +76,7 @@ NNN は連番（`001`, `002`, ...）。
 | [044](decisions/044-tweet-reactions-extended-palette.md) | つぶやきのリアクションは「基本 5 種 ＋『＋』で開く拡張パレット（🤣 🔥 🎉 …約 40 種）」。DB は形式 CHECK のみ・許可値はコード側 | tweets, reactions, emoji, picker, palette, notifications |
 | [056](decisions/056-sales-crm-business-cards.md) | 🤝 営業・名刺管理：名刺を全員で共有し進み具合をかんばんで見る。メールは本人の Gmail から確認して送る（本人か代理のみ）。プロモ動画の紹介ページ URL・AI は月次上限 | sales, crm, business-card, pipeline, gmail, promo-page, ai, delegation |
 | [060](decisions/060-payout-prep-manual-upload.md) | 🏦 月末の支払い準備：承認済みで未払いの分を人ごとに合算し、GMOあおぞら一括振込 CSV（Shift_JIS・1 ファイル／1 人 1 ファイル ZIP）を作る。口座の不備を先に知らせ、着金日で支払い記録を付け、連絡は着金後に別操作。ADR 054 の口座変換・振込額・台帳スナップショットを流用 | payout, gmo, csv, bulk-transfer, ledger_snapshot, zengin |
+| [064](decisions/064-meishi-app-intake.md) | 📇 名刺アプリからの受け皿：人の情報の正本は別システムの名刺アプリ。HFS は署名つきの知らせを受け取って写しを置く（休眠が既定・新しい知らせだけ反映・消された人は番号だけ残す）。`sales_contacts` とは混ぜない。画面は次の段 | meishi, intake, webhook, hmac, external-system, sales |
 
 ### 共通参照
 - [philosophy.md](philosophy.md) — 共通設計原則

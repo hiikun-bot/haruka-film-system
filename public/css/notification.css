@@ -147,15 +147,16 @@
   height: 100vh;
   background: #FFFFFF;
   z-index: 401;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
   display: flex;
   flex-direction: column;
   transform: translateX(100%);
-  transition: transform 0.25s ease;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
 }
 
+/* 影は開いているときだけ。閉じている間も付けると、画面の右端に影だけが漏れて見える */
 .notification-panel.open {
   transform: translateX(0);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
 }
 
 /* パネルヘッダー */

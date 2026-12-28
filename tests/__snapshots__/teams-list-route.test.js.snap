@@ -1,0 +1,216 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`GET /teams の応答（変更の前後で同じ） leader_rank 列が無い環境では user_id だけで取り直す 1`] = `
+{
+  "body": [
+    {
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "director": {
+        "avatar_url": null,
+        "full_name": "無印 次郎",
+        "id": "u-plain",
+        "nickname": "むじ",
+      },
+      "director_id": "u-plain",
+      "id": "t-a",
+      "is_active": true,
+      "producer": null,
+      "producer_id": null,
+      "team_code": "A",
+      "team_members": [
+        {
+          "user_id": "u-plain",
+        },
+      ],
+      "team_name": "Aチーム",
+      "team_type": "video",
+      "updated_at": "2026-06-01T00:00:00+00:00",
+    },
+    {
+      "created_at": "2026-01-02T00:00:00+00:00",
+      "director": {
+        "avatar_url": "/api/haruka/members/u-dir/avatar?v=de31ge",
+        "full_name": "監督 太郎",
+        "id": "u-dir",
+        "nickname": "かんとく",
+      },
+      "director_id": "u-dir",
+      "id": "t-b",
+      "is_active": true,
+      "producer": {
+        "avatar_url": "/api/haruka/members/u-prod/avatar?v=1i4dzuh",
+        "full_name": "製作 花子",
+        "id": "u-prod",
+        "nickname": null,
+      },
+      "producer_id": "u-prod",
+      "team_code": "B",
+      "team_members": [
+        {
+          "user_id": "u-dir",
+        },
+        {
+          "user_id": "u-plain",
+        },
+      ],
+      "team_name": "Bチーム",
+      "team_type": "video",
+      "updated_at": "2026-06-01T00:00:00+00:00",
+    },
+    {
+      "created_at": "2026-01-03T00:00:00+00:00",
+      "director": {
+        "avatar_url": "/api/haruka/members/u-dir/avatar?v=de31ge",
+        "full_name": "監督 太郎",
+        "id": "u-dir",
+        "nickname": "かんとく",
+      },
+      "director_id": "u-dir",
+      "id": "t-d1",
+      "is_active": true,
+      "producer": {
+        "avatar_url": "https://example.test/legacy.png",
+        "full_name": "旧式 三郎",
+        "id": "u-legacy",
+        "nickname": null,
+      },
+      "producer_id": "u-legacy",
+      "team_code": "D1",
+      "team_members": [],
+      "team_name": "デザイン1",
+      "team_type": "design",
+      "updated_at": "2026-06-01T00:00:00+00:00",
+    },
+    {
+      "created_at": "2026-01-04T00:00:00+00:00",
+      "director": null,
+      "director_id": null,
+      "id": "t-s",
+      "is_active": false,
+      "producer": null,
+      "producer_id": null,
+      "team_code": "S",
+      "team_members": [],
+      "team_name": "秘書",
+      "team_type": "secretary",
+      "updated_at": "2026-06-01T00:00:00+00:00",
+    },
+  ],
+  "sha256": "ed0cd01f896d01339fde11862ef90aa81658f38f5dfe590bffe76e9233e21a91",
+  "status": 200,
+}
+`;
+
+exports[`GET /teams の応答（変更の前後で同じ） チームコード順。D / P のアバターは参照 URL で返り、base64 は応答に出ない 1`] = `
+{
+  "body": [
+    {
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "director": {
+        "avatar_url": null,
+        "full_name": "無印 次郎",
+        "id": "u-plain",
+        "nickname": "むじ",
+      },
+      "director_id": "u-plain",
+      "id": "t-a",
+      "is_active": true,
+      "producer": null,
+      "producer_id": null,
+      "team_code": "A",
+      "team_members": [
+        {
+          "leader_rank": "sub_leader",
+          "user_id": "u-plain",
+        },
+      ],
+      "team_name": "Aチーム",
+      "team_type": "video",
+      "updated_at": "2026-06-01T00:00:00+00:00",
+    },
+    {
+      "created_at": "2026-01-02T00:00:00+00:00",
+      "director": {
+        "avatar_url": "/api/haruka/members/u-dir/avatar?v=de31ge",
+        "full_name": "監督 太郎",
+        "id": "u-dir",
+        "nickname": "かんとく",
+      },
+      "director_id": "u-dir",
+      "id": "t-b",
+      "is_active": true,
+      "producer": {
+        "avatar_url": "/api/haruka/members/u-prod/avatar?v=1i4dzuh",
+        "full_name": "製作 花子",
+        "id": "u-prod",
+        "nickname": null,
+      },
+      "producer_id": "u-prod",
+      "team_code": "B",
+      "team_members": [
+        {
+          "leader_rank": "leader",
+          "user_id": "u-dir",
+        },
+        {
+          "leader_rank": null,
+          "user_id": "u-plain",
+        },
+      ],
+      "team_name": "Bチーム",
+      "team_type": "video",
+      "updated_at": "2026-06-01T00:00:00+00:00",
+    },
+    {
+      "created_at": "2026-01-03T00:00:00+00:00",
+      "director": {
+        "avatar_url": "/api/haruka/members/u-dir/avatar?v=de31ge",
+        "full_name": "監督 太郎",
+        "id": "u-dir",
+        "nickname": "かんとく",
+      },
+      "director_id": "u-dir",
+      "id": "t-d1",
+      "is_active": true,
+      "producer": {
+        "avatar_url": "https://example.test/legacy.png",
+        "full_name": "旧式 三郎",
+        "id": "u-legacy",
+        "nickname": null,
+      },
+      "producer_id": "u-legacy",
+      "team_code": "D1",
+      "team_members": [],
+      "team_name": "デザイン1",
+      "team_type": "design",
+      "updated_at": "2026-06-01T00:00:00+00:00",
+    },
+    {
+      "created_at": "2026-01-04T00:00:00+00:00",
+      "director": null,
+      "director_id": null,
+      "id": "t-s",
+      "is_active": false,
+      "producer": null,
+      "producer_id": null,
+      "team_code": "S",
+      "team_members": [],
+      "team_name": "秘書",
+      "team_type": "secretary",
+      "updated_at": "2026-06-01T00:00:00+00:00",
+    },
+  ],
+  "sha256": "4b9143c6f7e492f3c5d2e80e569794f6c5b0e5f6e3b147dc8c17b258832eff1b",
+  "status": 200,
+}
+`;
+
+exports[`GET /teams の応答（変更の前後で同じ） 取り直しも失敗したら 500（エラーはキャッシュしない） 1`] = `
+{
+  "body": {
+    "error": "teams が読めません",
+  },
+  "sha256": "b460858d34c6228c5a99586cc9ce9a73d555e997f97c91982744013c2cef0bd8",
+  "status": 500,
+}
+`;

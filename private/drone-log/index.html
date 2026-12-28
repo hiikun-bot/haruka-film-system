@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0F3D3A">
+<title>飛行日誌｜HARUKA FILM</title>
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <a class="logo" href="/haruka.html" title="HARUKA FILM SYSTEM へ戻る"><b>HARUKA FILM</b><i></i><span>光を当てる、あなたのストーリーに</span></a>
+    <nav><a href="/drone-gakka/">ドローンの学習</a><a href="/haruka.html">システムへ戻る</a></nav>
+  </header>
+  <section class="hero"><div class="in">
+    <h1>飛行日誌・飛行申請</h1>
+    <div id="air"></div>
+  </div></section>
+  <main class="in">
+    <div id="sync" role="status" hidden></div>
+    <div id="body" hidden>
+      <div class="tabs" role="tablist" aria-label="記録の種類">
+        <button role="tab" data-tab="flight">飛行記録</button>
+        <button role="tab" data-tab="daily">日常点検</button>
+        <button role="tab" data-tab="maintenance">点検整備</button>
+        <button role="tab" data-tab="permit">申請と許可</button>
+      </div>
+      <div class="acts"><button class="btn main" id="b-new"></button><button class="btn line" id="b-paper">国の様式で見る・印刷</button></div>
+      <div id="list"></div>
+    </div>
+    <div id="empty"></div>
+  </main>
+</div>
+<div id="paper" hidden></div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

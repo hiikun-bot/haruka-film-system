@@ -357,6 +357,57 @@ describe('getEffectiveRoleCodes', () => {
   });
 });
 
+describe('VIEW AS で roles マスタの役割（サブディレクターなど）を受け付ける', () => {
+  const master = {
+    data: [
+      { id: 'r1', code: 'sub_director', label: 'サブディレクター', sort_order: 60, archived_at: null },
+      { id: 'r2', code: 'old_role', label: '廃止した役割', sort_order: 99, archived_at: '2026-01-01T00:00:00Z' },
+    ],
+    error: null,
+  };
+  const asSuper = { isSuperAdminUser: () => true };
+  const reqAs = (code) => ({ user: { id: 'u1', role: 'admin' }, headers: { 'x-view-as': code } });
+
+  test('基本の 7 つは、マスタが空でも受け付ける。マスタに無い役割は受け付けない', async () => {
+    await roles.loadRoles(true); // 空のマスタ
+    expect(roles.isValidPreviewRole('editor')).toBe(true);
+    expect(roles.isValidPreviewRole('producer_director')).toBe(true);
+    expect(roles.isValidPreviewRole('sub_director')).toBe(false);
+    expect(roles.isValidPreviewRole('')).toBe(false);
+    expect(roles.isValidPreviewRole(null)).toBe(false);
+  });
+
+  test('マスタにある役割は受け付け、廃止済み・マスタに無い文字は受け付けない', async () => {
+    supabase.__setResponse('roles', master);
+    await roles.loadRoles(true);
+    expect(roles.isValidPreviewRole('sub_director')).toBe(true);
+    expect(roles.isValidPreviewRole('old_role')).toBe(false);
+    expect(roles.isValidPreviewRole('client')).toBe(false);
+  });
+
+  test('最高管理者の X-View-As がマスタだけにある役割でも切り替わる（先に読み込んでいなくても）', async () => {
+    await roles.loadRoles(true); // いったん空にする
+    roles.invalidateRolesCache();
+    supabase.__setResponse('roles', master);
+    expect(await roles.getEffectiveRoleCodes(reqAs('Sub_Director'), asSuper)).toEqual(['sub_director']);
+  });
+
+  test('マスタに無い文字・廃止済みの役割は無視して、実ロールを返す', async () => {
+    supabase.__setResponse('roles', master);
+    supabase.__setResponse('user_roles', { data: [{ roles: { code: 'admin', sort_order: 10 } }], error: null });
+    expect(await roles.getEffectiveRoleCodes(reqAs('client'), asSuper)).toEqual(['admin']);
+    expect(await roles.getEffectiveRoleCodes(reqAs('old_role'), asSuper)).toEqual(['admin']);
+  });
+
+  test('最高管理者でなければ、マスタにある役割でも無視する', async () => {
+    supabase.__setResponse('roles', master);
+    await roles.loadRoles(true);
+    supabase.__setResponse('user_roles', { data: [{ roles: { code: 'editor', sort_order: 70 } }], error: null });
+    const req = { user: { id: 'u2', role: 'editor' }, headers: { 'x-view-as': 'sub_director' } };
+    expect(await roles.getEffectiveRoleCodes(req, { isSuperAdminUser: () => false })).toEqual(['editor']);
+  });
+});
+
 describe('loadRoles / getRolesMap', () => {
   test('roles テーブルから code/id の Map を作る', async () => {
     supabase.__setResponse('roles', {

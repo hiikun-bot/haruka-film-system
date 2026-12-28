@@ -137,6 +137,10 @@ app.use('/terms.html',   express.static(path.join(__dirname, 'public/terms.html'
 // 🎬 プロモ動画の紹介ページ（ADR 056）。営業メールの相手（メンバーではない人）が開くので
 // セッション・認証より前に置く。URL は推測できない token（/pv/<token>）・noindex
 app.use('/pv', require('./routes/promo-public'));
+// 📇 名刺アプリからの受け皿（ADR 064）。相手は人ではなく別システムの名刺アプリなので、
+// セッション・認証・JSON 読み取りより前に置く（署名の確かめに、届いた本文そのままのバイト列が要る）。
+// 合言葉 MEISHI_INTAKE_SECRET が無いあいだは休眠（404）
+app.use('/intake/meishi', require('./routes/meishi-intake'));
 
 // サーキットブレーカーが open のとき:
 //  - /healthz, /maintenance.html, 静的アセット (画像/CSS/フォント) は素通し
@@ -305,7 +309,7 @@ app.use(async (req, res, next) => {
       // ?next=/haruka.html?creative=xxx 形式で指定があれば、許可済みパターンに限り尊重する
       if (req.path === '/login.html' || req.path === '/') {
         const nextParam = String(req.query?.next || '');
-        const safeNext = /^\/haruka\.html(\?|$)/.test(nextParam) ? nextParam : '/haruka.html';
+        const safeNext = googleLogin.safeNext(nextParam);
         return res.redirect(safeNext);
       }
       next();
@@ -343,9 +347,22 @@ app.use('/api/haruka/admin/payout-prep', require('./routes/payout-prep'));
 app.use('/api/haruka/memories', require('./routes/memories'));
 // 🤝 営業・名刺管理 API（ADR 056）。メール送信は本人か代理のみ・AI は ENABLE_SALES_AI=true のときだけ
 app.use('/api/haruka/sales', require('./routes/sales'));
+// 🧾 クライアントへの請求書 API（ADR 068）。だれにも自動では送らない
+app.use('/api/haruka/client-documents', require('./routes/client-documents'));
 // 🏦 あおぞら銀行 API 総合振込（ADR 054）。/admin/bank/* と /admin/payouts/transfer/* だけを受け、
 // それ以外の /api/haruka/admin/* は next() で harukaRouter へ流れる。ENABLE_AOZORA_TRANSFER=true でなければ 404
 app.use('/api/haruka/admin', require('./routes/bank-transfer'));
+
+// 🔐 パスキーの登録・一覧・削除（ADR 062）。本人のパスキーだけ。ログインは /auth/passkey/login/*
+app.use('/api/haruka/passkeys', require('./routes/passkeys'));
+// 🚁 ドローン二等 学科トレーニングの人ごとの学習記録（ADR 061）。本人の記録だけを読み書き
+app.use('/api/haruka/drone-gakka', require('./routes/drone-gakka'));
+// 🏢 バーチャルオフィスの在室・チャット・お知らせ（ADR 065）。個別チャットは当人どうしだけ
+app.use('/api/haruka/office', require('./routes/office'));
+// 🧠 マインドマップ（ADR 070）。本人だけ。公開したものだけ、ほかの人が見る・写すことができる
+app.use('/api/haruka/mindmaps', require('./routes/mindmap'));
+// 🚁 飛行日誌・飛行申請（ADR 076）。機体の持ち主だけ。共有した機体だけ、ほかの人が見る・記録を足すことができる
+app.use('/api/haruka/drone-log', require('./routes/drone-log'));
 
 // HARUKA FILM SYSTEM API
 app.use('/api/haruka', harukaRouter);
@@ -400,7 +417,7 @@ if (videoOrgEnabled) {
 app.get('/login.html', (req, res) => {
   if (req.isAuthenticated?.()) {
     const nextParam = String(req.query?.next || '');
-    const safeNext = /^\/haruka\.html(\?|$)/.test(nextParam) ? nextParam : '/haruka.html';
+    const safeNext = googleLogin.safeNext(nextParam);
     return res.redirect(safeNext);
   }
   res.sendFile(path.join(__dirname, 'public', 'login.html'));
@@ -461,10 +478,44 @@ app.use('/js/drive-folder-url.js', express.static(path.join(__dirname, 'utils/dr
 // 🧾 請求書の「提出後に直すためのロック解除」（utils/invoice-unlock.js・UMD形式・ADR 046 追補 2026-11-22）。
 // ロック解除／差し戻しの見分け（rejection_reason の先頭の固定文言）と理由の検証を画面とサーバーで共有する
 app.use('/js/invoice-unlock.js', express.static(path.join(__dirname, 'utils/invoice-unlock.js')));
+// 📨 アップロードに続けてチェック依頼まで送る: 出してよい場面の判定と文面の下書き（utils/upload-submit.js・UMD形式）。
+// 画面（public/js/cd-auto-submit.js）と jest で同じロジックを使う
+app.use('/js/upload-submit.js', express.static(path.join(__dirname, 'utils/upload-submit.js')));
+// 🧾 クライアントへの請求の計算・検査（ADR 068・UMD形式）。画面とサーバーで同じものを使う
+app.use('/js/client-documents-calc.js', express.static(path.join(__dirname, 'utils/client-documents.js')));
+app.use('/js/client-document-stats.js', express.static(path.join(__dirname, 'utils/client-document-stats.js')));
 // haruka.html は認証後のみ配信（ミニファイ + 事前圧縮 + ETag/304 の最適化配信）
 app.get('/haruka.html', requireAuth, (req, res) => {
   harukaHtmlDelivery.serve(req, res);
 });
+// ドローン二等 学科トレーニング（ドローン部の学習アプリ・1ページ＋data.json）。
+// 講習動画（YouTube 限定公開）へのリンクを含むので、public/ には置かず、ログインした人だけに配信する。
+// 中身は別リポジトリ drone-gakka-app で組み立てて private/drone-gakka/ に置く（README 参照）。
+// 末尾の / が無い入口だけ / 付きへ（Express は /drone-gakka/ もこのルートに当てるので、そのときは素通し）
+app.get('/drone-gakka', (req, res, next) => (req.originalUrl.split('?')[0] === '/drone-gakka' ? res.redirect('/drone-gakka/') : next()));
+// 問題データは動画の ID（限定公開・DB にだけある）を足して配る（routes/drone-gakka.js。ADR 061）
+app.get('/drone-gakka/data.json', requireAuth, require('./routes/drone-gakka').serveData);
+app.use('/drone-gakka', requireAuth, express.static(path.join(__dirname, 'private/drone-gakka'), {
+  setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
+}));
+// バーチャルオフィス（3D・メンバーのキャラ選択）。ログインした人だけに配信し、名前とニックネームは画面が /auth/me から読む。
+// 中身は別フォルダ haruka-virtual-office で組み立てて private/office/ に置く（README 参照）。
+app.get('/office', (req, res, next) => (req.originalUrl.split('?')[0] === '/office' ? res.redirect('/office/') : next()));
+app.use('/office', requireAuth, express.static(path.join(__dirname, 'private/office'), {
+  setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
+}));
+// 🧠 マインドマップ（ADR 070）。ログインした人だけに配信する別ページ。木の計算はサーバーと同じ utils/mindmap.js を使う
+app.get('/mindmap', (req, res, next) => (req.originalUrl.split('?')[0] === '/mindmap' ? res.redirect('/mindmap/' + req.originalUrl.slice('/mindmap'.length)) : next()));
+app.get('/mindmap/core.js', requireAuth, (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'utils/mindmap.js')); });
+app.use('/mindmap', requireAuth, express.static(path.join(__dirname, 'private/mindmap'), {
+  setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
+}));
+// 🚁 飛行日誌・飛行申請（ADR 076）。ログインした人だけに配信する別ページ。検査と計算はサーバーと同じ utils/drone-log.js を使う
+app.get('/drone-log', (req, res, next) => (req.originalUrl.split('?')[0] === '/drone-log' ? res.redirect('/drone-log/' + req.originalUrl.slice('/drone-log'.length)) : next()));
+app.get('/drone-log/core.js', requireAuth, (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'utils/drone-log.js')); });
+app.use('/drone-log', requireAuth, express.static(path.join(__dirname, 'private/drone-log'), {
+  setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
+}));
 // その他の静的ファイル（ロゴ・/js・/css 等）
 // 静的アセットは 1時間キャッシュさせて再訪時の読み込みを高速化する。
 // ただし HTML（login.html / guide.html 等）と service-worker.js は
@@ -795,6 +846,76 @@ app.get('/auth/google/callback', async (req, res) => {
   } catch (e) {
     console.warn('[auth/google] callback failed:', e?.message);
     return fail('google_failed');
+  }
+});
+
+// ==================== パスキーでログイン（顔認証・指紋。ADR 062） ====================
+// 登録はログイン後に本人が行う（routes/passkeys.js）。ここはログイン画面の「パスキーでログイン」用。
+// 端末に保存された鍵（discoverable credential）を選んでもらうので、メールアドレスの入力は要らない。
+// 本人確認（顔・指紋・端末のパスコード）を必須にし、鍵の持ち主が有効なメンバーのときだけログインさせる。
+const passkeyUtil = require('./utils/passkey');
+let _swa = null;
+const swaLib = () => (_swa = _swa || require('@simplewebauthn/server'));
+
+app.post('/auth/passkey/login/options', loginRateLimit, async (req, res) => {
+  const rp = passkeyUtil.resolveRp(googleLoginHost(req));
+  if (!rp) return res.status(400).json({ error: 'このアドレスからはパスキーでログインできません。いつもの HFS のアドレスで開き直してください' });
+  try {
+    const options = await swaLib().generateAuthenticationOptions({ rpID: rp.rpID, userVerification: 'required', allowCredentials: [] });
+    req.session.passkey_auth = { challenge: options.challenge, at: Date.now() };
+    res.json(options);
+  } catch (e) {
+    console.warn('[auth/passkey] options failed:', e?.message);
+    res.status(500).json({ error: 'パスキーでのログインを始められませんでした' });
+  }
+});
+
+app.post('/auth/passkey/login/verify', loginRateLimit, async (req, res, next) => {
+  const fail = (status, error) => res.status(status).json({ error });
+  const rp = passkeyUtil.resolveRp(googleLoginHost(req));
+  const c = passkeyUtil.takeChallenge(req.session, 'passkey_auth');
+  const response = req.body && req.body.response;
+  if (!rp || !c) return fail(400, 'ログインの有効期限が切れました。もう一度「パスキーでログイン」を押してください');
+  if (!response || typeof response.id !== 'string') return fail(400, 'パスキーの情報が届きませんでした');
+  try {
+    const { data: pk, error } = await supabase.from('user_passkeys').select('*').eq('credential_id', response.id).maybeSingle();
+    if (error) { console.warn('[auth/passkey] lookup:', error.message); return fail(500, 'ログインに失敗しました'); }
+    if (!pk) return fail(401, 'このパスキーは HFS に登録されていません。メールアドレスか Google でログインしてから、パスキーを登録し直してください');
+    const { data: user, error: uerr } = await supabase.from('users').select('*').eq('id', pk.user_id).maybeSingle();
+    if (uerr || !user) return fail(401, 'ログインに失敗しました');
+    if (!user.is_active) { logLoginEvent(req, 'login_failed', user.id); return fail(401, 'このアカウントは現在使えません'); }
+    let v;
+    try {
+      v = await swaLib().verifyAuthenticationResponse({
+        response,
+        expectedChallenge: c.challenge,
+        expectedOrigin: rp.origin,
+        expectedRPID: rp.rpID,
+        credential: { id: pk.credential_id, publicKey: new Uint8Array(Buffer.from(pk.public_key, 'base64url')), counter: Number(pk.counter) || 0, transports: pk.transports || undefined },
+        requireUserVerification: true,
+      });
+    } catch (e) {
+      console.warn('[auth/passkey] verify failed:', e?.message);
+      logLoginEvent(req, 'login_failed', user.id);
+      return fail(401, 'パスキーを確かめられませんでした。もう一度お試しください');
+    }
+    if (!v.verified) { logLoginEvent(req, 'login_failed', user.id); return fail(401, 'パスキーを確かめられませんでした'); }
+    await supabase.from('user_passkeys').update({ counter: v.authenticationInfo.newCounter || 0, last_used_at: new Date().toISOString() }).eq('id', pk.id);
+    req.logIn(user, async (err) => {
+      if (err) return next(err);
+      await applySessionLifetime(req, user);
+      res.setHeader('Set-Cookie', `auto_login_off=; Max-Age=0; Path=/`);
+      try {
+        const ip = getClientIP(req);
+        const ua = req.headers['user-agent'] || '';
+        await supabase.from('user_activity_logs').insert({ user_id: user.id, action: 'login', ip_address: ip, user_agent: ua });
+        await supabase.from('users').update({ login_count: (user.login_count || 0) + 1, last_seen_at: new Date().toISOString() }).eq('id', user.id);
+      } catch (e) { console.warn('[auth/passkey] login log failed:', e?.message); }
+      res.json({ ok: true, next: googleLogin.safeNext(req.body && req.body.next) });
+    });
+  } catch (e) {
+    console.warn('[auth/passkey] login failed:', e?.message);
+    return fail(500, 'ログインに失敗しました');
   }
 });
 

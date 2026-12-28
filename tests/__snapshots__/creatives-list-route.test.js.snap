@@ -1,0 +1,1536 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`GET /creatives の応答（変更の前後で同じ） VIEW AS（最高管理者 → 編集者）: 編集者の権限で判定する（本人は担当ではないので全部不可） 1`] = `
+{
+  "sha256": "b589e12f659fb3fc77d30c590644e7f97eed69285565a3608d9ebcaa3b000054",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の応答（変更の前後で同じ） admin・既定: 納品済みを除き、最終納期の順。ボール・チーム・訴求軸・サムネ・perm を付ける 1`] = `
+{
+  "body": {
+    "data": [
+      {
+        "appeal_name": "訴求B（案件側）",
+        "appeal_type_id": "ax-p1",
+        "ball_holder": {
+          "holder": "監督 三太",
+          "holder_user": {
+            "avatar_url": "/api/haruka/members/u-dir/avatar?v=eumvh1",
+            "full_name": "監督 三太",
+            "id": "u-dir",
+            "nickname": null,
+          },
+          "holder_users": [
+            {
+              "avatar_url": "/api/haruka/members/u-dir/avatar?v=eumvh1",
+              "full_name": "監督 三太",
+              "id": "u-dir",
+              "nickname": null,
+            },
+          ],
+          "holders": [
+            "監督 三太",
+          ],
+          "type": "director",
+          "user_id": "u-dir",
+          "user_ids": [
+            "u-dir",
+          ],
+        },
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-02",
+            "rank_applied": null,
+            "role": "editor",
+            "users": {
+              "avatar_url": "/api/haruka/members/u-ed/avatar?v=1r7p5ga",
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+              "rank": "A",
+              "role": "editor",
+              "team_id": "t-1",
+            },
+          },
+        ],
+        "creative_type": "video_long",
+        "delivered_at": null,
+        "draft_deadline": null,
+        "file_name": "B_動画_Dチェック.mp4",
+        "final_deadline": "2026-12-18",
+        "force_delivered": false,
+        "force_delivered_at": null,
+        "force_delivered_reason": null,
+        "frameio_url": null,
+        "help_flag": false,
+        "id": "c-02",
+        "internal_code": null,
+        "memo": null,
+        "perm": {
+          "can_delete": true,
+          "can_edit": true,
+          "can_edit_assignees": true,
+        },
+        "project_cycles": {
+          "id": "cy-1",
+          "month": 12,
+          "year": 2026,
+        },
+        "project_id": "p-1",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+            "status": "active",
+          },
+          "director_id": "u-dir",
+          "id": "p-1",
+          "name": "案件一",
+          "producer_id": "u-pd",
+          "regulation_url": null,
+          "sheet_url": "https://example.test/sheet/p-1",
+          "sub_director_ids": [],
+          "sub_producer_ids": [],
+        },
+        "special_payable_by": null,
+        "status": "Dチェック",
+        "talent_flag": false,
+        "team_id": "t-1",
+        "teams": {
+          "id": "t-1",
+          "team_code": "A",
+          "team_name": "Aチーム",
+        },
+        "thumb_file_id": "f-5",
+        "updated_at": "2026-12-02T00:00:00+00:00",
+      },
+      {
+        "appeal_name": "訴求C（クライアント側）",
+        "appeal_type_id": "ax-both",
+        "ball_holder": {
+          "holder": "製作 二葉",
+          "holder_user": {
+            "avatar_url": null,
+            "full_name": "製作 二葉",
+            "id": "u-pd",
+            "nickname": "ふたば",
+            "rank": "B",
+            "role": "producer",
+            "team_id": null,
+          },
+          "holder_users": [
+            {
+              "avatar_url": null,
+              "full_name": "製作 二葉",
+              "id": "u-pd",
+              "nickname": "ふたば",
+              "rank": "B",
+              "role": "producer",
+              "team_id": null,
+            },
+          ],
+          "holders": [
+            "製作 二葉",
+          ],
+          "type": "producer",
+          "user_id": "u-pd",
+          "user_ids": [
+            "u-pd",
+          ],
+        },
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-04",
+            "rank_applied": null,
+            "role": "editor",
+            "users": {
+              "avatar_url": "/api/haruka/members/u-ed/avatar?v=1r7p5ga",
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+              "rank": "A",
+              "role": "editor",
+              "team_id": "t-1",
+            },
+          },
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-05",
+            "rank_applied": null,
+            "role": "director",
+            "users": {
+              "avatar_url": "/api/haruka/members/u-dir/avatar?v=eumvh1",
+              "full_name": "監督 三太",
+              "id": "u-dir",
+              "nickname": null,
+              "rank": "A",
+              "role": "director",
+              "team_id": "t-1",
+            },
+          },
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-06",
+            "rank_applied": null,
+            "role": "producer",
+            "users": {
+              "avatar_url": null,
+              "full_name": "製作 二葉",
+              "id": "u-pd",
+              "nickname": "ふたば",
+              "rank": "B",
+              "role": "producer",
+              "team_id": null,
+            },
+          },
+        ],
+        "creative_type": "video_short",
+        "delivered_at": null,
+        "draft_deadline": null,
+        "file_name": "D_動画_Pチェック.mp4",
+        "final_deadline": "2026-12-19",
+        "force_delivered": false,
+        "force_delivered_at": null,
+        "force_delivered_reason": null,
+        "frameio_url": "https://example.test/frame/c-04",
+        "help_flag": false,
+        "id": "c-04",
+        "internal_code": null,
+        "memo": null,
+        "perm": {
+          "can_delete": true,
+          "can_edit": true,
+          "can_edit_assignees": true,
+        },
+        "project_cycles": {
+          "id": "cy-1",
+          "month": 12,
+          "year": 2026,
+        },
+        "project_id": "p-1",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+            "status": "active",
+          },
+          "director_id": "u-dir",
+          "id": "p-1",
+          "name": "案件一",
+          "producer_id": "u-pd",
+          "regulation_url": null,
+          "sheet_url": "https://example.test/sheet/p-1",
+          "sub_director_ids": [],
+          "sub_producer_ids": [],
+        },
+        "special_payable_by": null,
+        "status": "Pチェック",
+        "talent_flag": false,
+        "team_id": "t-1",
+        "teams": {
+          "id": "t-1",
+          "team_code": "A",
+          "team_name": "Aチーム",
+        },
+        "thumb_file_id": null,
+        "updated_at": "2026-12-02T00:00:00+00:00",
+      },
+      {
+        "appeal_name": "訴求A（クライアント側）",
+        "appeal_type_id": "ax-c1",
+        "ball_holder": {
+          "holder": "編集 五月",
+          "holder_user": {
+            "avatar_url": "/api/haruka/members/u-ed/avatar?v=1r7p5ga",
+            "full_name": "編集 五月",
+            "id": "u-ed",
+            "nickname": "さつき",
+            "rank": "A",
+            "role": "editor",
+            "team_id": "t-1",
+          },
+          "holder_users": [
+            {
+              "avatar_url": "/api/haruka/members/u-ed/avatar?v=1r7p5ga",
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+              "rank": "A",
+              "role": "editor",
+              "team_id": "t-1",
+            },
+          ],
+          "holders": [
+            "編集 五月",
+          ],
+          "type": "editor",
+          "user_id": "u-ed",
+          "user_ids": [
+            "u-ed",
+          ],
+        },
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-01",
+            "rank_applied": "A",
+            "role": "editor",
+            "users": {
+              "avatar_url": "/api/haruka/members/u-ed/avatar?v=1r7p5ga",
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+              "rank": "A",
+              "role": "editor",
+              "team_id": "t-1",
+            },
+          },
+        ],
+        "creative_type": "video_short",
+        "delivered_at": null,
+        "draft_deadline": null,
+        "file_name": "A_動画_編集中.mp4",
+        "final_deadline": "2026-12-20",
+        "force_delivered": false,
+        "force_delivered_at": null,
+        "force_delivered_reason": null,
+        "frameio_url": null,
+        "help_flag": true,
+        "id": "c-01",
+        "internal_code": "IC-001",
+        "memo": "急ぎ対応",
+        "perm": {
+          "can_delete": true,
+          "can_edit": true,
+          "can_edit_assignees": true,
+        },
+        "project_cycles": {
+          "id": "cy-1",
+          "month": 12,
+          "year": 2026,
+        },
+        "project_id": "p-1",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+            "status": "active",
+          },
+          "director_id": "u-dir",
+          "id": "p-1",
+          "name": "案件一",
+          "producer_id": "u-pd",
+          "regulation_url": null,
+          "sheet_url": "https://example.test/sheet/p-1",
+          "sub_director_ids": [],
+          "sub_producer_ids": [],
+        },
+        "special_payable_by": null,
+        "status": "編集",
+        "talent_flag": false,
+        "team_id": "t-1",
+        "teams": {
+          "id": "t-1",
+          "team_code": "A",
+          "team_name": "Aチーム",
+        },
+        "thumb_file_id": "f-2",
+        "updated_at": "2026-12-02T00:00:00+00:00",
+      },
+      {
+        "appeal_name": null,
+        "appeal_type_id": null,
+        "ball_holder": {
+          "holder": "確認 八雲",
+          "holder_user": {
+            "avatar_url": null,
+            "full_name": "確認 八雲",
+            "id": "u-wc",
+            "nickname": null,
+            "rank": "B",
+            "role": "editor",
+            "team_id": null,
+          },
+          "holder_users": [
+            {
+              "avatar_url": null,
+              "full_name": "確認 八雲",
+              "id": "u-wc",
+              "nickname": null,
+              "rank": "B",
+              "role": "editor",
+              "team_id": null,
+            },
+          ],
+          "holders": [
+            "確認 八雲",
+          ],
+          "type": "wcheck",
+          "user_id": "u-wc",
+          "user_ids": [
+            "u-wc",
+          ],
+        },
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-09",
+            "rank_applied": null,
+            "role": "designer",
+            "users": {
+              "avatar_url": null,
+              "full_name": "意匠 七海",
+              "id": "u-des",
+              "nickname": null,
+              "rank": "B",
+              "role": "designer",
+              "team_id": "t-2",
+            },
+          },
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-10",
+            "rank_applied": null,
+            "role": "wcheck",
+            "users": {
+              "avatar_url": null,
+              "full_name": "確認 八雲",
+              "id": "u-wc",
+              "nickname": null,
+              "rank": "B",
+              "role": "editor",
+              "team_id": null,
+            },
+          },
+        ],
+        "creative_type": "lp",
+        "delivered_at": null,
+        "draft_deadline": null,
+        "file_name": "G_LP_Wチェック",
+        "final_deadline": "2026-12-21",
+        "force_delivered": false,
+        "force_delivered_at": null,
+        "force_delivered_reason": null,
+        "frameio_url": null,
+        "help_flag": false,
+        "id": "c-07",
+        "internal_code": null,
+        "memo": null,
+        "perm": {
+          "can_delete": true,
+          "can_edit": true,
+          "can_edit_assignees": true,
+        },
+        "project_cycles": null,
+        "project_id": "p-3",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+            "status": "active",
+          },
+          "director_id": "u-dir2",
+          "id": "p-3",
+          "name": "案件三",
+          "producer_id": "u-pd",
+          "regulation_url": null,
+          "sheet_url": null,
+          "sub_director_ids": [
+            "u-dir",
+          ],
+          "sub_producer_ids": [],
+        },
+        "special_payable_by": null,
+        "status": "Wチェック",
+        "talent_flag": false,
+        "team_id": "t-2",
+        "teams": {
+          "id": "t-2",
+          "team_code": "B",
+          "team_name": "Bチーム",
+        },
+        "thumb_file_id": null,
+        "updated_at": "2026-12-02T00:00:00+00:00",
+      },
+      {
+        "appeal_name": null,
+        "appeal_type_id": null,
+        "ball_holder": {
+          "holder": "クライアント（監督 四郎）",
+          "holder_user": null,
+          "holder_users": [
+            {
+              "avatar_url": null,
+              "full_name": "監督 四郎",
+              "id": "u-dir2",
+              "nickname": null,
+            },
+          ],
+          "holders": [
+            "監督 四郎",
+          ],
+          "type": "client",
+          "user_id": null,
+          "user_ids": [
+            "u-dir2",
+          ],
+        },
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-07",
+            "rank_applied": null,
+            "role": "director_as_editor",
+            "users": {
+              "avatar_url": null,
+              "full_name": "監督 四郎",
+              "id": "u-dir2",
+              "nickname": null,
+              "rank": "B",
+              "role": "director",
+              "team_id": "t-2",
+            },
+          },
+        ],
+        "creative_type": "video_short",
+        "delivered_at": null,
+        "draft_deadline": null,
+        "file_name": "E_動画_クライアント確認.mp4",
+        "final_deadline": "2026-12-22",
+        "force_delivered": false,
+        "force_delivered_at": null,
+        "force_delivered_reason": null,
+        "frameio_url": null,
+        "help_flag": false,
+        "id": "c-05",
+        "internal_code": null,
+        "memo": null,
+        "perm": {
+          "can_delete": true,
+          "can_edit": true,
+          "can_edit_assignees": true,
+        },
+        "project_cycles": null,
+        "project_id": "p-3",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+            "status": "active",
+          },
+          "director_id": "u-dir2",
+          "id": "p-3",
+          "name": "案件三",
+          "producer_id": "u-pd",
+          "regulation_url": null,
+          "sheet_url": null,
+          "sub_director_ids": [
+            "u-dir",
+          ],
+          "sub_producer_ids": [],
+        },
+        "special_payable_by": null,
+        "status": "クライアントチェック中",
+        "talent_flag": true,
+        "team_id": "t-2",
+        "teams": {
+          "id": "t-2",
+          "team_code": "B",
+          "team_name": "Bチーム",
+        },
+        "thumb_file_id": null,
+        "updated_at": "2026-12-02T00:00:00+00:00",
+      },
+      {
+        "appeal_name": null,
+        "appeal_type_id": "ax-missing",
+        "ball_holder": {
+          "holder": "意匠 七海",
+          "holder_user": {
+            "avatar_url": null,
+            "full_name": "意匠 七海",
+            "id": "u-des",
+            "nickname": null,
+            "rank": "B",
+            "role": "designer",
+            "team_id": "t-2",
+          },
+          "holder_users": [
+            {
+              "avatar_url": null,
+              "full_name": "意匠 七海",
+              "id": "u-des",
+              "nickname": null,
+              "rank": "B",
+              "role": "designer",
+              "team_id": "t-2",
+            },
+          ],
+          "holders": [
+            "意匠 七海",
+          ],
+          "type": "editor",
+          "user_id": "u-des",
+          "user_ids": [
+            "u-des",
+          ],
+        },
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-11",
+            "rank_applied": null,
+            "role": "designer",
+            "users": {
+              "avatar_url": null,
+              "full_name": "意匠 七海",
+              "id": "u-des",
+              "nickname": null,
+              "rank": "B",
+              "role": "designer",
+              "team_id": "t-2",
+            },
+          },
+        ],
+        "creative_type": "design_thumbnail",
+        "delivered_at": null,
+        "draft_deadline": null,
+        "file_name": "I_サムネ_保留.png",
+        "final_deadline": "2026-12-23",
+        "force_delivered": false,
+        "force_delivered_at": null,
+        "force_delivered_reason": null,
+        "frameio_url": null,
+        "help_flag": false,
+        "id": "c-09",
+        "internal_code": null,
+        "memo": "バナーと同時進行",
+        "perm": {
+          "can_delete": true,
+          "can_edit": true,
+          "can_edit_assignees": true,
+        },
+        "project_cycles": null,
+        "project_id": "p-2",
+        "projects": {
+          "client_id": "cl-2",
+          "clients": {
+            "id": "cl-2",
+            "name": "クライアント乙",
+            "status": "ended",
+          },
+          "director_id": null,
+          "id": "p-2",
+          "name": "案件二",
+          "producer_id": null,
+          "regulation_url": "https://example.test/regulation/p-2",
+          "sheet_url": null,
+          "sub_director_ids": null,
+          "sub_producer_ids": null,
+        },
+        "special_payable_by": null,
+        "status": "保留",
+        "talent_flag": false,
+        "team_id": null,
+        "teams": null,
+        "thumb_file_id": null,
+        "updated_at": "2026-12-02T00:00:00+00:00",
+      },
+      {
+        "appeal_name": null,
+        "appeal_type_id": null,
+        "ball_holder": {
+          "holder": "不明",
+          "holder_user": null,
+          "holder_users": [],
+          "holders": [
+            "不明",
+          ],
+          "type": "unknown",
+          "user_ids": [],
+        },
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-13",
+            "rank_applied": null,
+            "role": "director",
+            "users": null,
+          },
+        ],
+        "creative_type": "hp",
+        "delivered_at": null,
+        "draft_deadline": null,
+        "file_name": "J_HP_状態不明",
+        "final_deadline": "2026-12-24",
+        "force_delivered": false,
+        "force_delivered_at": null,
+        "force_delivered_reason": null,
+        "frameio_url": null,
+        "help_flag": false,
+        "id": "c-10",
+        "internal_code": null,
+        "memo": null,
+        "perm": {
+          "can_delete": true,
+          "can_edit": true,
+          "can_edit_assignees": true,
+        },
+        "project_cycles": null,
+        "project_id": "p-1",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+            "status": "active",
+          },
+          "director_id": "u-dir",
+          "id": "p-1",
+          "name": "案件一",
+          "producer_id": "u-pd",
+          "regulation_url": null,
+          "sheet_url": "https://example.test/sheet/p-1",
+          "sub_director_ids": [],
+          "sub_producer_ids": [],
+        },
+        "special_payable_by": "u-pd",
+        "status": "謎の状態",
+        "talent_flag": false,
+        "team_id": "t-1",
+        "teams": {
+          "id": "t-1",
+          "team_code": "A",
+          "team_name": "Aチーム",
+        },
+        "thumb_file_id": null,
+        "updated_at": "2026-12-02T00:00:00+00:00",
+      },
+      {
+        "appeal_name": null,
+        "appeal_type_id": null,
+        "ball_holder": {
+          "holder": "監督 四郎",
+          "holder_user": {
+            "avatar_url": null,
+            "full_name": "監督 四郎",
+            "id": "u-dir2",
+            "nickname": null,
+          },
+          "holder_users": [
+            {
+              "avatar_url": null,
+              "full_name": "監督 四郎",
+              "id": "u-dir2",
+              "nickname": null,
+            },
+          ],
+          "holders": [
+            "監督 四郎",
+          ],
+          "type": "director",
+          "user_id": "u-dir2",
+          "user_ids": [
+            "u-dir2",
+          ],
+        },
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-03",
+            "rank_applied": null,
+            "role": "editor",
+            "users": {
+              "avatar_url": null,
+              "full_name": "編集 六花",
+              "id": "u-ed2",
+              "nickname": null,
+              "rank": "B",
+              "role": "editor",
+              "team_id": null,
+            },
+          },
+        ],
+        "creative_type": "design_banner",
+        "delivered_at": null,
+        "draft_deadline": null,
+        "file_name": "C_バナー_Dチェック.png",
+        "final_deadline": "2026-12-25",
+        "force_delivered": false,
+        "force_delivered_at": null,
+        "force_delivered_reason": null,
+        "frameio_url": null,
+        "help_flag": false,
+        "id": "c-03",
+        "internal_code": null,
+        "memo": null,
+        "perm": {
+          "can_delete": true,
+          "can_edit": true,
+          "can_edit_assignees": true,
+        },
+        "project_cycles": {
+          "id": "cy-2",
+          "month": 1,
+          "year": 2027,
+        },
+        "project_id": "p-2",
+        "projects": {
+          "client_id": "cl-2",
+          "clients": {
+            "id": "cl-2",
+            "name": "クライアント乙",
+            "status": "ended",
+          },
+          "director_id": null,
+          "id": "p-2",
+          "name": "案件二",
+          "producer_id": null,
+          "regulation_url": "https://example.test/regulation/p-2",
+          "sheet_url": null,
+          "sub_director_ids": null,
+          "sub_producer_ids": null,
+        },
+        "special_payable_by": null,
+        "status": "Dチェック",
+        "talent_flag": false,
+        "team_id": null,
+        "teams": null,
+        "thumb_file_id": null,
+        "updated_at": "2026-12-02T00:00:00+00:00",
+      },
+      {
+        "appeal_name": null,
+        "appeal_type_id": null,
+        "ball_holder": {
+          "holder": "編集 五月",
+          "holder_user": {
+            "avatar_url": "/api/haruka/members/u-ed/avatar?v=1r7p5ga",
+            "full_name": "編集 五月",
+            "id": "u-ed",
+            "nickname": "さつき",
+            "rank": "A",
+            "role": "editor",
+            "team_id": "t-1",
+          },
+          "holder_users": [
+            {
+              "avatar_url": "/api/haruka/members/u-ed/avatar?v=1r7p5ga",
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+              "rank": "A",
+              "role": "editor",
+              "team_id": "t-1",
+            },
+          ],
+          "holders": [
+            "編集 五月",
+          ],
+          "type": "editor",
+          "user_id": "u-ed",
+          "user_ids": [
+            "u-ed",
+          ],
+        },
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "created_at": "2026-12-01T00:00:00+00:00",
+            "id": "a-12",
+            "rank_applied": null,
+            "role": "editor",
+            "users": {
+              "avatar_url": "/api/haruka/members/u-ed/avatar?v=1r7p5ga",
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+              "rank": "A",
+              "role": "editor",
+              "team_id": "t-1",
+            },
+          },
+        ],
+        "creative_type": "video_short",
+        "delivered_at": null,
+        "draft_deadline": null,
+        "file_name": "K_動画_強制納品.mp4",
+        "final_deadline": "2026-12-26",
+        "force_delivered": true,
+        "force_delivered_at": "2026-12-10T00:00:00+00:00",
+        "force_delivered_reason": "テスト",
+        "frameio_url": null,
+        "help_flag": false,
+        "id": "c-11",
+        "internal_code": null,
+        "memo": null,
+        "perm": {
+          "can_delete": true,
+          "can_edit": true,
+          "can_edit_assignees": true,
+        },
+        "project_cycles": null,
+        "project_id": "p-3",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+            "status": "active",
+          },
+          "director_id": "u-dir2",
+          "id": "p-3",
+          "name": "案件三",
+          "producer_id": "u-pd",
+          "regulation_url": null,
+          "sheet_url": null,
+          "sub_director_ids": [
+            "u-dir",
+          ],
+          "sub_producer_ids": [],
+        },
+        "special_payable_by": null,
+        "status": "Dチェック後修正",
+        "talent_flag": false,
+        "team_id": "t-1",
+        "teams": {
+          "id": "t-1",
+          "team_code": "A",
+          "team_name": "Aチーム",
+        },
+        "thumb_file_id": null,
+        "updated_at": "2026-12-02T00:00:00+00:00",
+      },
+      {
+        "appeal_name": null,
+        "appeal_type_id": null,
+        "ball_holder": {
+          "holder": "編集者",
+          "holder_user": null,
+          "holder_users": [],
+          "holders": [
+            "編集者",
+          ],
+          "type": "editor",
+          "user_id": null,
+          "user_ids": [],
+        },
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [],
+        "creative_type": "video_short",
+        "delivered_at": null,
+        "draft_deadline": null,
+        "file_name": "H_未着手_期限なし",
+        "final_deadline": null,
+        "force_delivered": false,
+        "force_delivered_at": null,
+        "force_delivered_reason": null,
+        "frameio_url": null,
+        "help_flag": false,
+        "id": "c-08",
+        "internal_code": null,
+        "memo": null,
+        "perm": {
+          "can_delete": true,
+          "can_edit": true,
+          "can_edit_assignees": true,
+        },
+        "project_cycles": null,
+        "project_id": null,
+        "projects": null,
+        "special_payable_by": null,
+        "status": "未着手",
+        "talent_flag": false,
+        "team_id": "t-3",
+        "teams": {
+          "id": "t-3",
+          "team_code": "C",
+          "team_name": "Cチーム",
+        },
+        "thumb_file_id": null,
+        "updated_at": "2026-12-02T00:00:00+00:00",
+      },
+    ],
+    "limit": 50,
+    "offset": 0,
+    "total": 10,
+  },
+  "sha256": "7221743ecd23a4b1cb454bd00dcd75f020460dbedacaf918639b505200f9771f",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の応答（変更の前後で同じ） ディレクター: 案件の担当 D・チームのリーダー・担当行のあるものだけ 1`] = `
+{
+  "sha256": "f88581500ec5365339c6d78fd0505b5e4f0fa3165346baa506bc307f8303d5a5",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の応答（変更の前後で同じ） プロデューサー（案件の編集・削除の権限あり）: admin と同じく全部できる 1`] = `
+{
+  "sha256": "7221743ecd23a4b1cb454bd00dcd75f020460dbedacaf918639b505200f9771f",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の応答（変更の前後で同じ） ログインしていなければ 401 1`] = `
+{
+  "body": {
+    "error": "ログインが必要です",
+    "redirect": "/login.html",
+  },
+  "sha256": "ad0898f51027ed8d18096b47bd3b76aadd9aedbdaaa3715281d4979c96bafd6c",
+  "status": 401,
+}
+`;
+
+exports[`GET /creatives の応答（変更の前後で同じ） 編集者: 自分が担当のものだけ。納品済み（強制納品を含む）は削除できない 1`] = `
+{
+  "sha256": "2e91b8d0ef29eb1f2f3e9e724f914b0eeeedaa435d91cc0c81c31aa7e3b0a438",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） assignee_id: 1 人・複数。絞り込み用の埋め込み（ca_filter）は応答に載せず、担当者は全員返す 1`] = `
+{
+  "sha256": "8a9d454a28da6a7ddeaaae461624d716337e6d745dfd83e3e2249fa79e1c83b7",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） assignee_id: 1 人・複数。絞り込み用の埋め込み（ca_filter）は応答に載せず、担当者は全員返す 2`] = `
+{
+  "sha256": "3783239630743475268f4b18fca7ef79025306d34979ebf6ba197ba3f7e15302",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） client_id: 1 件・複数 1`] = `
+{
+  "sha256": "a7d9128329c66807118ced7d00c9b0fd77073a34aec03958b617ad9fc34195d1",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） client_id: 1 件・複数 2`] = `
+{
+  "sha256": "fd690a526867554c546d95524b53446fdf32393e876672e01611cd6a0e8b4a58",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） fields=light と assignee_id: ca_filter は応答に載せない 1`] = `
+{
+  "sha256": "c1c09d76cb5e423f73ecd3937cd476893ff50cf318b51bc227df9df468eadda2",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） fields=light: 集計用の軽い列だけ。ボール・チーム・perm・アバターは付けない 1`] = `
+{
+  "body": {
+    "data": [
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "id": "a-08",
+            "role": "editor",
+            "users": {
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+            },
+          },
+        ],
+        "creative_type": "video_short",
+        "draft_deadline": null,
+        "file_name": "F_動画_納品済.mp4",
+        "final_deadline": "2026-11-30",
+        "help_flag": false,
+        "id": "c-06",
+        "project_id": "p-1",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+          },
+          "id": "p-1",
+          "name": "案件一",
+        },
+        "status": "納品",
+      },
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "id": "a-02",
+            "role": "editor",
+            "users": {
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+            },
+          },
+        ],
+        "creative_type": "video_long",
+        "draft_deadline": null,
+        "file_name": "B_動画_Dチェック.mp4",
+        "final_deadline": "2026-12-18",
+        "help_flag": false,
+        "id": "c-02",
+        "project_id": "p-1",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+          },
+          "id": "p-1",
+          "name": "案件一",
+        },
+        "status": "Dチェック",
+      },
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "id": "a-04",
+            "role": "editor",
+            "users": {
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+            },
+          },
+          {
+            "id": "a-05",
+            "role": "director",
+            "users": {
+              "full_name": "監督 三太",
+              "id": "u-dir",
+              "nickname": null,
+            },
+          },
+          {
+            "id": "a-06",
+            "role": "producer",
+            "users": {
+              "full_name": "製作 二葉",
+              "id": "u-pd",
+              "nickname": "ふたば",
+            },
+          },
+        ],
+        "creative_type": "video_short",
+        "draft_deadline": null,
+        "file_name": "D_動画_Pチェック.mp4",
+        "final_deadline": "2026-12-19",
+        "help_flag": false,
+        "id": "c-04",
+        "project_id": "p-1",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+          },
+          "id": "p-1",
+          "name": "案件一",
+        },
+        "status": "Pチェック",
+      },
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "id": "a-01",
+            "role": "editor",
+            "users": {
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+            },
+          },
+        ],
+        "creative_type": "video_short",
+        "draft_deadline": null,
+        "file_name": "A_動画_編集中.mp4",
+        "final_deadline": "2026-12-20",
+        "help_flag": true,
+        "id": "c-01",
+        "project_id": "p-1",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+          },
+          "id": "p-1",
+          "name": "案件一",
+        },
+        "status": "編集",
+      },
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "id": "a-09",
+            "role": "designer",
+            "users": {
+              "full_name": "意匠 七海",
+              "id": "u-des",
+              "nickname": null,
+            },
+          },
+          {
+            "id": "a-10",
+            "role": "wcheck",
+            "users": {
+              "full_name": "確認 八雲",
+              "id": "u-wc",
+              "nickname": null,
+            },
+          },
+        ],
+        "creative_type": "lp",
+        "draft_deadline": null,
+        "file_name": "G_LP_Wチェック",
+        "final_deadline": "2026-12-21",
+        "help_flag": false,
+        "id": "c-07",
+        "project_id": "p-3",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+          },
+          "id": "p-3",
+          "name": "案件三",
+        },
+        "status": "Wチェック",
+      },
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "id": "a-07",
+            "role": "director_as_editor",
+            "users": {
+              "full_name": "監督 四郎",
+              "id": "u-dir2",
+              "nickname": null,
+            },
+          },
+        ],
+        "creative_type": "video_short",
+        "draft_deadline": null,
+        "file_name": "E_動画_クライアント確認.mp4",
+        "final_deadline": "2026-12-22",
+        "help_flag": false,
+        "id": "c-05",
+        "project_id": "p-3",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+          },
+          "id": "p-3",
+          "name": "案件三",
+        },
+        "status": "クライアントチェック中",
+      },
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "id": "a-11",
+            "role": "designer",
+            "users": {
+              "full_name": "意匠 七海",
+              "id": "u-des",
+              "nickname": null,
+            },
+          },
+        ],
+        "creative_type": "design_thumbnail",
+        "draft_deadline": null,
+        "file_name": "I_サムネ_保留.png",
+        "final_deadline": "2026-12-23",
+        "help_flag": false,
+        "id": "c-09",
+        "project_id": "p-2",
+        "projects": {
+          "client_id": "cl-2",
+          "clients": {
+            "id": "cl-2",
+            "name": "クライアント乙",
+          },
+          "id": "p-2",
+          "name": "案件二",
+        },
+        "status": "保留",
+      },
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "id": "a-13",
+            "role": "director",
+            "users": null,
+          },
+        ],
+        "creative_type": "hp",
+        "draft_deadline": null,
+        "file_name": "J_HP_状態不明",
+        "final_deadline": "2026-12-24",
+        "help_flag": false,
+        "id": "c-10",
+        "project_id": "p-1",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+          },
+          "id": "p-1",
+          "name": "案件一",
+        },
+        "status": "謎の状態",
+      },
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "id": "a-03",
+            "role": "editor",
+            "users": {
+              "full_name": "編集 六花",
+              "id": "u-ed2",
+              "nickname": null,
+            },
+          },
+        ],
+        "creative_type": "design_banner",
+        "draft_deadline": null,
+        "file_name": "C_バナー_Dチェック.png",
+        "final_deadline": "2026-12-25",
+        "help_flag": false,
+        "id": "c-03",
+        "project_id": "p-2",
+        "projects": {
+          "client_id": "cl-2",
+          "clients": {
+            "id": "cl-2",
+            "name": "クライアント乙",
+          },
+          "id": "p-2",
+          "name": "案件二",
+        },
+        "status": "Dチェック",
+      },
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [
+          {
+            "id": "a-12",
+            "role": "editor",
+            "users": {
+              "full_name": "編集 五月",
+              "id": "u-ed",
+              "nickname": "さつき",
+            },
+          },
+        ],
+        "creative_type": "video_short",
+        "draft_deadline": null,
+        "file_name": "K_動画_強制納品.mp4",
+        "final_deadline": "2026-12-26",
+        "help_flag": false,
+        "id": "c-11",
+        "project_id": "p-3",
+        "projects": {
+          "client_id": "cl-1",
+          "clients": {
+            "id": "cl-1",
+            "name": "クライアント甲",
+          },
+          "id": "p-3",
+          "name": "案件三",
+        },
+        "status": "Dチェック後修正",
+      },
+      {
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "creative_assignments": [],
+        "creative_type": "video_short",
+        "draft_deadline": null,
+        "file_name": "H_未着手_期限なし",
+        "final_deadline": null,
+        "help_flag": false,
+        "id": "c-08",
+        "project_id": null,
+        "projects": null,
+        "status": "未着手",
+      },
+    ],
+    "limit": 500,
+    "offset": 0,
+    "total": 11,
+  },
+  "sha256": "64d361173c8452b4ec9781b598d332bf9b3c6ec400d004681f63bdb155a2d30c",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） include_done=1: 納品済みも含める 1`] = `
+{
+  "sha256": "d73967e4c14039e487f7e6f8c423a0ade7b471b12036d9982bec5ea8f9db6067",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） limit・offset: 件数は全体、行は範囲だけ 1`] = `
+{
+  "sha256": "2af51b94a100f504822644454a30905e8fb2341e8d5cfcee50f8811d99dab9b5",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） project_id・cycle_id・status 1`] = `
+{
+  "sha256": "bcb8e8df085cb3af81c397979160e0c9a38aeeb2534901589003eb6b8ebdced0",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） q: ファイル名・メモ・担当者の名前で探す（納品済みも含む） 1`] = `
+{
+  "sha256": "a7d9128329c66807118ced7d00c9b0fd77073a34aec03958b617ad9fc34195d1",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） q: ファイル名・メモ・担当者の名前で探す（納品済みも含む） 2`] = `
+{
+  "sha256": "1e9a4a30e55eab3f676bb1850638847402f67a2d1fda01d7e110662e80c4e9e1",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） tab=video / tab=design（design は lp・hp・line も含む） 1`] = `
+{
+  "sha256": "4444d94e019a3595c492334cf0b2e1d5dbe86edcfc3babce991cbe88de870d28",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） tab=video / tab=design（design は lp・hp・line も含む） 2`] = `
+{
+  "sha256": "af1f9f7457462169a64f246c9d3a3290e650834ffba9e050bd496a207925c3b7",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives の絞り込み・ページ送り（変更の前後で同じ） 該当なし: 空の一覧 1`] = `
+{
+  "body": {
+    "data": [],
+    "limit": 50,
+    "offset": 0,
+    "total": 0,
+  },
+  "sha256": "77a86cdf253b5b6f610ad600ce64be8f7de7181c34fcf10d76a8cf31818dfdc0",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives: 列・表が無い環境と失敗時（変更の前後で同じ） force_delivered などの列が無い: その列を外して取り直す 1`] = `
+{
+  "sha256": "cc2bf6b248d1cffd363c588fc77fbc35d39fdafca727fe0ac2819f2ef6cf6dcd",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives: 列・表が無い環境と失敗時（変更の前後で同じ） q の担当者名の検索が読めない: 500（一覧本体は引かない） 1`] = `
+{
+  "body": {
+    "error": "担当者の検索に失敗",
+  },
+  "sha256": "88218c383b755d1d141c513359320f4ec7fb503ce9ff4598d6266a75789aabfe",
+  "status": 500,
+}
+`;
+
+exports[`GET /creatives: 列・表が無い環境と失敗時（変更の前後で同じ） teams が読めない: チーム・チーム経由のディレクターを付けずに返す 1`] = `
+{
+  "sha256": "35da33a2b7182949b6c77e5ab7d4b5e2c77533d413f56d84878bbb3c0ae8d29c",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives: 列・表が無い環境と失敗時（変更の前後で同じ） アバターの参照が取れない: avatar_url は null で一覧は返す 1`] = `
+{
+  "sha256": "8de5b63e7cb21c14c510f609f12fdcbc378221e44f68e89d7e2185f73a63fbe6",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives: 列・表が無い環境と失敗時（変更の前後で同じ） 一覧本体が読めない: 500 1`] = `
+{
+  "body": {
+    "error": "creatives が読めません",
+  },
+  "sha256": "8d217ff18cba762bc232fe98f074fa4df4c759ba990528edd4e617557516eb97",
+  "status": 500,
+}
+`;
+
+exports[`GET /creatives: 列・表が無い環境と失敗時（変更の前後で同じ） 案件の D / P が読めない: 案件経由のボール保持者は付かない（チーム経由にフォールバック） 1`] = `
+{
+  "sha256": "7221743ecd23a4b1cb454bd00dcd75f020460dbedacaf918639b505200f9771f",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives: 列・表が無い環境と失敗時（変更の前後で同じ） 権限が読めない: perm を付けずに返す（画面は今までどおり出し、押したときにサーバーが判定する） 1`] = `
+{
+  "sha256": "84b8b24383d6b03d39d082e60e36fe5b65e717121cbb1884eb01f95e45cc9861",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives: 列・表が無い環境と失敗時（変更の前後で同じ） 訴求軸がクライアント側の表だけ読めない: 案件側の名前で埋める 1`] = `
+{
+  "sha256": "ae4d991305bdabeb1823c5e91ce42077299a9135fb7e9fcd050869b9add06981",
+  "status": 200,
+}
+`;
+
+exports[`GET /creatives: 列・表が無い環境と失敗時（変更の前後で同じ） 訴求軸の表が読めない: appeal_name は null 1`] = `
+{
+  "sha256": "013c1405ec2c40800927734a01882e438ab477f2d01bf97bbd4006f80054a02f",
+  "status": 200,
+}
+`;

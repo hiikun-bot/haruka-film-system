@@ -376,6 +376,7 @@ function buildPaidPatch({ userId, month, paidDate, memo, existingMemo, now = new
   const patch = {
     status: 'paid',
     paid_at: paidAtIso(paidDate),
+    invoice_amount: month.amount, // 実際に払った額にそろえる（一覧の合計は この列を読む）
     paid_via: 'manual', // ADR 054 の列。手でアップロードした振込（API 振込 aozora_api と区別）
     memo: mergeMemo(existingMemo, memo),
     ledger_snapshot: snapshot,
@@ -383,7 +384,7 @@ function buildPaidPatch({ userId, month, paidDate, memo, existingMemo, now = new
   };
   return {
     patch,
-    insert: { user_id: userId, year: month.year, month: month.month, invoice_amount: month.amount, amount_source: 'auto', ...patch },
+    insert: { user_id: userId, year: month.year, month: month.month, amount_source: 'auto', ...patch },
   };
 }
 

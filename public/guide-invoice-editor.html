@@ -272,7 +272,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
   <div class="hero-inner">
     <span class="hero-badge">GUIDE ／ 2026年10月分から</span>
     <h1>🧾 請求書エディタの使い方<span>納品したものを選んで、単価を入れて、提出するまで</span></h1>
-    <div class="hero-eta">⏱ 読了 約 8 分</div>
+    <div class="hero-eta">⏱ 読了 約 9 分</div>
   </div>
 </header>
 
@@ -333,7 +333,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
     </div>
   </div>
   <div class="step-card">
-    <p>上のメニューの <b>「請求書」</b> を開き、<b>「請求書（マイページ）」</b> の右にある <b>「＋ 今月の請求書を作成」</b> を押します。今と同じボタンです（新しいボタンは増えません）。</p>
+    <p>上のメニューの <b>「お金 ▾」→「🧾 請求書」</b> を開き、<b>「請求書（マイページ）」</b> の右にある <b>「＋ 今月の請求書を作成」</b> を押します。今と同じボタンです（新しいボタンは増えません）。</p>
     <p style="margin-top:6px">開いた画面で、請求する <b>年と月</b> を選びます。</p>
   </div>
 </section>
@@ -351,6 +351,8 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
     <p>・並ぶのは <b>自分が担当して、納品が完了したもの</b> だけです。</p>
     <p>・前の月までに納品して、まだ請求していないものには <span class="pill prev">前月・未請求</span> と付きます（3か月前の分までさかのぼって出ます。ただし2026年9月以前＝前の方式で請求した月の分は出ません。もし請求し忘れがあれば、上の 🔍 で探して足すか、エディタの「HFS外の行」で足してください）。Wチェックだけを担当した作品は一覧に出ません。</p>
     <p>・まだ納品していないものは、下にグレーで出ます。<b>選べません</b>。日付は「―」になります。</p>
+    <p>・ディレクション費・プロデュース費で請求する作品には、ファイル名の下に <b>「🎬 制作: ◯◯さん」</b> と、作った人の名前が出ます。上の 🔍 に名前を入れると、その人の作品だけに絞り込めます。名前は、作ったあとの請求書の画面にも出ます。</p>
+    <p id="blank">・撮影や立替経費だけで、<b>選ぶ作品が 1 つも無い月</b> は、下のボタンが <b>「制作物なしで作成する」</b> に変わります。押して作ってから、STEP 4 の「＋ HFS外の行」「＋ 立替経費」で足してください。</p>
 
     <div class="ie-screen" role="img" aria-label="請求書作成画面のイメージ">
       <div class="ie-bar">請求書作成　2026年 10月 の請求対象　🔍 絞り込み<span class="ie-sp"></span><span class="ie-saved">🖼 サムネを表示 ON</span></div>
@@ -508,6 +510,72 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
   </div>
 </section>
 
+<!-- 参考単価と、聞いている単価が違うとき -->
+<section class="step-section" id="price-changed">
+  <div class="step-section-head">
+    <div class="step-section-num">？</div>
+    <div class="step-section-meta">
+      <div class="step-section-eyebrow">こういう時は、こうします</div>
+      <h2>参考単価と、聞いている単価が違うとき</h2>
+    </div>
+  </div>
+  <div class="step-card">
+    <div class="step-card-title">💡 まず結論</div>
+    <p><b>「税抜単価」の欄に、正しい単価を入れるだけ</b> で大丈夫です。請求額は、参考単価ではなく <b>あなたが入れた単価</b> で計算されます。</p>
+    <p style="margin-top:6px">参考単価は、HFS に登録されている単価を映した「目安」です。案件の単価が途中で変わると、変わる前に登録された作品には <b>前の単価</b> が出ることがあります。</p>
+  </div>
+  <div class="flow-row">
+    <div class="flow-step">
+      <div class="flow-step-icon">👀</div>
+      <div class="flow-step-label">参考単価が<br>7,000 と出ている</div>
+    </div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-step">
+      <div class="flow-step-icon">✏️</div>
+      <div class="flow-step-label">税抜単価に<br>5,500 と入れる</div>
+    </div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-step">
+      <div class="flow-step-icon">✅</div>
+      <div class="flow-step-label">請求額は<br>5,500 になる</div>
+    </div>
+  </div>
+  <div class="step-card">
+    <div class="step-card-title"><span class="step-card-title-num">1</span>作品の番号と、正しい単価を確かめる</div>
+    <p>作品名の最後の数字（例：…_0000123）を見て、どの作品かを確かめます。正しい単価が分からないときは、入力する前に担当のディレクターに聞いてください。</p>
+  </div>
+  <div class="step-card">
+    <div class="step-card-title"><span class="step-card-title-num">2</span>「税抜単価」を書き換える</div>
+    <p>その行の黄色い欄に、正しい単価を数字で入れます。「参考単価を入れる」で前の単価が入ってしまったときも、上から打ち直せば直ります。</p>
+    <div class="ie-screen" role="img" aria-label="参考単価は7,000円、税抜単価に5,500円を入れた行のイメージ">
+      <div class="ie-scroll"><table class="ie-table">
+        <thead><tr><th>品目 ／ CR</th><th class="n">参考単価</th><th class="n">税抜単価</th><th class="n">数量</th><th class="n">金額</th></tr></thead>
+        <tbody><tr><td>ショート動画<br><span class="ie-cr">…_0000123</span></td><td class="n">7,000</td><td class="n"><span class="pill prev">5,500</span></td><td class="n">1</td><td class="n"><b>5,500</b></td></tr></tbody>
+      </table></div>
+    </div>
+  </div>
+  <div class="step-card">
+    <div class="step-card-title"><span class="step-card-title-num">3</span>金額を見て、提出する</div>
+    <p>右の「金額」が正しい単価になっていれば完了です。そのまま「提出する」を押してください。</p>
+  </div>
+  <div class="step-card">
+    <div class="step-card-title">🔎 あなたの場合はどれ？</div>
+    <div class="ie-scroll"><table class="ie-table">
+      <thead><tr><th>いまの状態</th><th>すること</th></tr></thead>
+      <tbody>
+        <tr><td style="white-space:normal">正しい単価のほうが <b>安い</b></td><td style="white-space:normal">単価を書き換えるだけ。理由は要りません</td></tr>
+        <tr><td style="white-space:normal">正しい単価のほうが <b>高い</b></td><td style="white-space:normal">単価を書き換えて、理由も書く（例：12月から単価が変わったため）</td></tr>
+        <tr><td style="white-space:normal">まだ請求書に入れていない</td><td style="white-space:normal">「＋ HFSのCRを追加」で足してから、単価を入れる</td></tr>
+        <tr><td style="white-space:normal">もう <b>提出してしまった</b></td><td style="white-space:normal"><a href="#after-submit">提出後に直したいとき</a> の手順で戻し、直してもう一度提出する</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="wanpoint">
+    <div class="wanpoint-title">ディレクターにも一言</div>
+    <p>参考単価が違っていたら、<strong>作品の番号</strong> を担当のディレクターに伝えてください。登録されている単価を確かめるきっかけになります。</p>
+  </div>
+</section>
+
 <!-- 提出後に直したいとき（ADR 046 追補 2026-11-22 / 2026-11-30: 本人がその場で戻せる） -->
 <section class="step-section" id="after-submit">
   <div class="step-section-head">
@@ -606,7 +674,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;border:1px solid var
     </div>
     <div class="trouble-item">
       <span class="trouble-icon">💱</span>
-      <div><div class="trouble-q">参考単価が実際と違う</div><div class="trouble-a">請求書には自分で入れた単価が使われます。参考単価より高いときは理由を書いてください。参考単価そのものが違う場合は、担当のディレクターに伝えてください。</div></div>
+      <div><div class="trouble-q">参考単価が実際と違う</div><div class="trouble-a">請求書には自分で入れた単価が使われます。参考単価より高いときは理由を書いてください。手順は <a href="#price-changed" style="color:var(--em-dark);font-weight:700">参考単価と、聞いている単価が違うとき</a> へ。</div></div>
     </div>
     <div class="trouble-item">
       <span class="trouble-icon">🆘</span>

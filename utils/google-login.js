@@ -59,10 +59,22 @@ function resolveCallbackUrl(host, env = process.env) {
   return `${scheme}://${h}${CALLBACK_PATH}`;
 }
 
-/** ログイン後の遷移先。オープンリダイレクトを防ぐため /haruka.html 始まりの相対 URL のみ（login.html と同条件） */
+/**
+ * ログイン後に戻ってよい URL か。オープンリダイレクトを防ぐため、決まった相対 URL だけ許可する（login.html も同条件）。
+ *   /haruka.html … 本体（通知のディープリンク ?creative=… など）
+ *   /office/ … バーチャルオフィス（ログインした人だけに配信）
+ *   /mindmap/ … マインドマップ（ログインした人だけに配信）
+ *   /drone-log/ … 飛行日誌・飛行申請（ログインした人だけに配信）
+ *   /drone-gakka/ … ドローン二等 学科トレーニング（ログインした人だけに配信する学習アプリ）
+ */
+const SAFE_NEXT_RE = /^\/(?:haruka\.html|drone-gakka\/|drone-log\/|office\/|mindmap\/)(?:\?|$)/;
+function isSafeNextPath(next) {
+  return SAFE_NEXT_RE.test(String(next || ''));
+}
+/** ログイン後の遷移先。許可していない URL は /haruka.html */
 function safeNext(next) {
   const s = String(next || '');
-  return /^\/haruka\.html(\?|$)/.test(s) ? s : '/haruka.html';
+  return isSafeNextPath(s) ? s : '/haruka.html';
 }
 
 /**
@@ -167,6 +179,8 @@ module.exports = {
   normalizeHost,
   resolveCallbackUrl,
   safeNext,
+  isSafeNextPath,
+  SAFE_NEXT_RE,
   getStateSecret,
   signState,
   verifyState,

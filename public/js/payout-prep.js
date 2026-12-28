@@ -14,7 +14,8 @@
   'use strict';
 
   const MODAL_ID = 'modal-payout-prep';
-  const S = { lookback: 6, data: null, queue: null, sel: new Map(), extSel: new Set(), notifySel: new Set(), loading: false, busy: false };
+  const S = { lookback: 6, data: null, queue: null, sel: new Map(), extSel: new Set(), notifySel: new Set(), loading: false, busy: false, bankText: '', bankAt: 0, made: new Set() };
+  const BANK_FRESH_MS = 15 * 60 * 1000; // 貼り付けた銀行の記録を「最新」とみなす時間
 
   /* global API */
   function api() { return ((typeof API !== 'undefined' && API) ? API : '/api/haruka') + '/admin/payout-prep'; }
@@ -79,8 +80,8 @@
     const opts = [3, 6, 12].map(n => `<option value="${n}" ${n === S.lookback ? 'selected' : ''}>直近 ${n} か月</option>`).join('');
     return `
       <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.7">
-        承認済みの請求書のうち、まだ「振込済み」になっていない分を人ごとにまとめます。①で CSV を作って GMOあおぞらネット銀行の「一括振込（WEBアップロード）」に取り込み、
-        ②で着金日と受付番号を記録し、③で着金したあとに本人へ連絡します。②では本人への連絡は送りません。
+        承認済みの請求書のうち、まだ「振込済み」になっていない分を人ごとにまとめます。①で銀行の記録と照合してから CSV を作り、GMOあおぞらネット銀行の「一括振込（WEBアップロード）」に取り込みます。
+        銀行で実行したら、②で銀行の記録ともう一度照合して支払いを記録し、③で着金したあとに本人へ連絡します。②では本人への連絡は送りません。
       </div>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
         <label style="font-size:13px">対象
@@ -91,6 +92,18 @@
       </div>
       <h3 style="font-size:14px;margin:12px 0 6px">① まだ払っていない分 <span id="pp-summary" style="font-weight:400;font-size:12px;color:var(--text-muted)"></span></h3>
       <div class="card" style="padding:0;overflow-x:auto"><div id="pp-table"></div></div>
+      <div class="card" style="margin-top:10px;padding:12px">
+        <div style="font-size:13px;font-weight:700;margin-bottom:4px">🔎 銀行の記録を貼り付ける（二重払いの確認・必須）</div>
+        <div style="font-size:12px;color:var(--text-muted);line-height:1.7;margin-bottom:6px">銀行の「残高・明細・振込状況 → 振込状況照会」を開き、表示件数を 100件 にして、画面を全部選んで（⌘A）コピーし、下に貼り付けます。
+          100件を超えるときは、次のページも続けて貼り付けてください。貼り付けた内容は保存しません。</div>
+        <textarea id="pp-bank-text" class="form-input" rows="3" style="width:100%;font-size:11px" placeholder="ここに貼り付け（⌘V）" oninput="window.__ppBankInput()"></textarea>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px">
+          <button class="btn-sm" onclick="window.__ppBankCheck()">🔎 選択中の人を照合する</button>
+          <button class="btn-sm" onclick="window.__ppBankClear()">消す</button>
+          <span id="pp-bank-state" style="font-size:12px;color:var(--text-muted)"></span>
+        </div>
+        <div id="pp-bank-result" style="font-size:12px;line-height:1.7;margin-top:6px"></div>
+      </div>
       <div id="pp-csv-bar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px"></div>
       <h3 style="font-size:14px;margin:18px 0 6px">② 銀行で振込の手続きをしたら記録する</h3>
       <div id="pp-mark-bar" style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap"></div>
@@ -101,7 +114,7 @@
   }
 
   function bankCell(r) {
-    if (!r.bank) return '<span style="color:#C0392B;font-weight:700">⛔ CSV に入れられません</span>';
+    if (!r.bank) return `<span style="color:#C0392B;font-weight:700">⛔ CSV に入れられません</span><div>${kanaBtn(r)}</div>`;
     const b = r.bank;
     const src = r.name_source === 'transfer'
       ? '<span title="振込用カナ名義を使っています" style="font-size:10px;padding:1px 5px;border-radius:5px;background:#e8f5e9;color:#1b5e20;margin-left:4px">振込用名義</span>' : '';
@@ -116,7 +129,7 @@
 
   function renderTable() {
     const rows = (S.data && S.data.rows) || [];
-    if (!rows.length) return '<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:13px">まだ払っていない承認済みの請求書はありません</div>';
+    if (!rows.length && !extRows().length) return '<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:13px">まだ払っていない承認済みの請求書はありません</div>';
     const head = ['', 'メンバー', '請求書（月ごと）', '振込額', '口座・受取人名', '知らせ', ''].map(h => `<th>${h}</th>`).join('');
     const body = rows.map(r => {
       const uid = esc(r.user_id);
@@ -207,9 +220,9 @@
       const prevMemo = el('pp-memo') ? el('pp-memo').value : '';
       mark.innerHTML = `
         <label style="font-size:12px">着金日（振込指定日）<br><input type="date" class="form-input" id="pp-paid-date" value="${esc(prevDate)}" style="width:auto"></label>
-        <label style="font-size:12px;flex:1;min-width:200px">受付番号（メモ）<br><input type="text" class="form-input" id="pp-memo" maxlength="200" value="${esc(prevMemo)}" placeholder="銀行の受付番号"></label>
+        <label style="font-size:12px;flex:1;min-width:200px">メモ（任意）<br><input type="text" class="form-input" id="pp-memo" maxlength="200" value="${esc(prevMemo)}" placeholder="受付番号は自動で入ります"></label>
         <button class="btn-primary" ${list.length ? '' : 'disabled'} onclick="window.__ppMarkPaid()">✅ 選択中の ${yen(list.length)}人を支払い済みにする</button>
-        <div style="flex-basis:100%;font-size:11px;color:var(--text-muted)">土日祝は指定できません。ここでは本人への連絡は送りません（着金してから③で送ります）。</div>`;
+        <div style="flex-basis:100%;font-size:11px;color:var(--text-muted)">土日祝は指定できません。銀行で実行したら、上の欄に「振込状況照会」を貼り直してから押してください。全員が 1 回ずつ・同じ金額・同じ振込日で入っているときだけ記録します（受付番号は自動で入ります）。本人への連絡は送りません。</div>`;
     }
   }
 
@@ -297,11 +310,75 @@
     }
   }
 
+  // ---------- 銀行の記録との照合（ADR 060 追補 2026-12-28）----------
+  // 判定はサーバー（utils/payout-bank-check.js）。ここは貼り付けの新しさと、結果の見せ方だけを受け持つ
+  const idsOf = (list) => list.flatMap(x => (x.external ? x.payments.map(pm => `e:${pm.id}`) : x.months.map(m => `${x.row.user_id}|${m.key}`)));
+  function bankInput() {
+    S.bankText = (el('pp-bank-text') || {}).value || '';
+    S.bankAt = S.bankText.trim() ? Date.now() : 0;
+    S.made = new Set();
+    if (el('pp-bank-result')) el('pp-bank-result').innerHTML = '';
+    if (el('pp-bank-state')) el('pp-bank-state').textContent = S.bankAt ? `貼り付けた時刻 ${new Date(S.bankAt).toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit' })}（15分たったら貼り直し）` : '';
+  }
+  function bankClear() { if (el('pp-bank-text')) el('pp-bank-text').value = ''; bankInput(); }
+  function needBank() {
+    if (!S.bankText.trim()) throw new Error('先に、銀行の「振込状況照会」を貼り付けてください（二重払いの確認）');
+    if (Date.now() - S.bankAt > BANK_FRESH_MS) throw new Error('銀行の記録を貼り付けてから 15 分たっています。銀行の画面を開き直して、もう一度貼り付けてください');
+  }
+  function renderBankResult(out) {
+    const box = el('pp-bank-result');
+    if (!box) return;
+    const mark = { stop: ['⛔', '#C0392B'], confirm: ['⚠', '#8a6d3b'], ok: ['✅', '#1b5e20'] };
+    const lines = out.results.map(r => {
+      const [icon, color] = mark[r.level];
+      const prev = r.previous.length ? `前回: ${r.previous.map(p => `${p.transfer_date} ${yen(p.amount)}円（${p.status}）`).join('、')}` : '銀行の記録では、はじめての相手です。口座と名義を特によく確かめてください';
+      return `<div style="padding:3px 0;border-top:0.5px solid var(--border-light)"><span style="color:${color};font-weight:700">${icon} ${esc(r.display_name)} ${yen(r.amount)}円</span>
+        ${r.reasons.map(x => `<div style="color:${color}">${esc(x)}</div>`).join('')}<div style="color:var(--text-muted)">${esc(prev)}</div></div>`;
+    }).join('');
+    box.innerHTML = `<div>銀行の記録 ${yen(out.bank_count)}件（いちばん新しい受付 ${esc(out.bank_newest || '—')}・予約中 ${yen(out.reserved_count)}件）と照合しました</div>${lines}`;
+  }
+  async function runBankCheck(list) {
+    needBank();
+    const out = await call('/bank-check', { ...toBody(list), lookback: S.lookback, bank_text: S.bankText });
+    renderBankResult(out);
+    return out;
+  }
+  function bankCheckOnly() {
+    return withBusy(async () => {
+      const list = selectedList();
+      if (!list.length) throw new Error('払う人を選んでください');
+      const out = await runBankCheck(list);
+      if (out.stop_count) toast(`⛔ ${out.stop_count}人は、二重払いのおそれがあります`, 'error');
+      else toast(out.confirm_count ? `⚠ ${out.confirm_count}人は、確かめることがあります` : '✅ 二重払いの心配は見つかりませんでした', 'success');
+    });
+  }
+  /** CSV を保存する前の関所。作ってよければ確かめた理由を、やめるときは null を返す */
+  async function gate(list) {
+    needBank();
+    if (idsOf(list).some(id => S.made.has(id))) throw new Error('この人の振込ファイルは、さっき作りました。もう一度作るときは、銀行の「振込状況照会」を貼り直してください（二重の取り込みを防ぐため）');
+    const out = await runBankCheck(list);
+    const stops = out.results.filter(r => r.level === 'stop');
+    if (stops.length) throw new Error('二重払いのおそれがあるため、振込ファイルは作れません。\n\n' + stops.map(r => `⛔ ${r.display_name}\n${r.reasons.join('\n')}`).join('\n\n'));
+    const confirmations = [];
+    for (const r of out.results.filter(x => x.level === 'confirm')) {
+      const reason = prompt(`⚠ ${r.display_name} ${yen(r.amount)}円\n\n${r.reasons.join('\n')}\n\n払ってよい理由を書いてください（例: 11月分。前回は10月分）。\nキャンセルすると、ファイルは作りません。`, '');
+      if (reason === null) return null;
+      if (reason.trim().length < 4) throw new Error('理由が短すぎます。何の分かを書いてください');
+      confirmations.push({ user_id: r.user_id, reason: reason.trim() });
+    }
+    const total = list.reduce((s, x) => s + x.amount, 0);
+    const names = list.map(x => `・${x.row.display_name} ${yen(x.amount)}円（${x.row.bank ? x.row.bank.account_number_last4 : ''}）${out.results.some(r => String(r.user_id) === String(x.row.user_id) && r.first_time) ? ' ★はじめて' : ''}`).join('\n');
+    if (!confirm(`この内容で振込ファイルを作ります。\n\n${names}\n\n${list.length}件・合計 ${yen(total)}円\n\n銀行の確認画面でも、件数と合計が同じか確かめてください。`)) return null;
+    return confirmations;
+  }
+
   // ---------- CSV ----------
   async function downloadCsv(list, fileName, path = '/csv') {
+    const confirmations = await gate(list);
+    if (!confirmations) return null;
     const res = await window.apiFetch(api() + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...toBody(list), lookback: S.lookback }),
+      body: JSON.stringify({ ...toBody(list), lookback: S.lookback, bank_text: S.bankText, confirmations }),
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -314,6 +391,7 @@
     a.href = url; a.download = fileName;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+    idsOf(list).forEach(id => S.made.add(id));
     return { count: Number(res.headers.get('X-Payout-Count')), total: Number(res.headers.get('X-Payout-Total')) };
   }
   function safeName(s) { return String(s || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40); }
@@ -331,6 +409,7 @@
       const list = selectedList();
       if (!list.length) return;
       const r = await downloadCsv(list, `GMO一括振込_${stamp()}_${list.length}件.csv`);
+      if (!r) return;
       toast(`CSV を保存しました（${yen(r.count)}件・${yen(r.total)}円）`, 'success');
     });
   }
@@ -340,6 +419,7 @@
       if (!list.length) return;
       // 1 人 1 ファイルの CSV を ZIP 1 つにまとめて保存（ブラウザの「複数ファイルのダウンロード」確認を出さない）
       const r = await downloadCsv(list, `GMO一括振込_${stamp()}_1人1ファイル_${list.length}件.zip`, '/csv-zip');
+      if (!r) return;
       toast(`ZIP を保存しました（CSV ${yen(r.count)}ファイル・${yen(r.total)}円）`, 'success');
     });
   }
@@ -352,6 +432,7 @@
         const payments = chosen.length ? chosen : ex.payments;
         const amount = payments.reduce((s, pm) => s + pm.amount, 0);
         const out = await downloadCsv([{ row: ex, months: [], payments, amount, external: true }], `GMO一括振込_${stamp()}_${safeName(ex.display_name)}.csv`);
+        if (!out) return;
         toast(`CSV を保存しました（${yen(out.total)}円）`, 'success');
         return;
       }
@@ -361,6 +442,7 @@
       const months = payMonths(r).filter(m => !set || !set.size || set.has(m.key));
       const amount = months.reduce((s, m) => s + m.amount, 0);
       const out = await downloadCsv([{ row: r, months, amount }], `GMO一括振込_${stamp()}_${safeName(r.full_name || r.display_name)}.csv`);
+      if (!out) return;
       toast(`CSV を保存しました（${yen(out.total)}円）`, 'success');
     });
   }
@@ -373,11 +455,12 @@
       const paidDate = (el('pp-paid-date') || {}).value || '';
       const memo = ((el('pp-memo') || {}).value || '').trim();
       if (!paidDate) throw new Error('着金日（銀行で指定した振込指定日）を入れてください');
+      needBank();
       const total = list.reduce((s, x) => s + x.amount, 0);
-      const msg = `${list.length}人・合計 ${yen(total)}円 を「支払い済み」として記録します。\n着金日: ${paidDate}\n受付番号（メモ）: ${memo || '（なし）'}\n\n本人への連絡は送りません。銀行での振込手続きが済んでいることを確かめてください。`;
+      const msg = `${list.length}人・合計 ${yen(total)}円 を「支払い済み」として記録します。\n着金日: ${paidDate}\nメモ: ${memo || '（なし）'}\n\n貼り付けた銀行の記録と照合し、全員が合ったときだけ記録します。本人への連絡は送りません。`;
       if (!confirm(msg)) return;
       const out = await call('/mark-paid', {
-        ...toBody(list), lookback: S.lookback, paid_date: paidDate, memo,
+        ...toBody(list), lookback: S.lookback, paid_date: paidDate, memo, bank_text: S.bankText,
         expected_count: list.length, expected_total: total,
       });
       const parts = [`${out.marked.length}人を支払い済みにしました`];
@@ -544,6 +627,7 @@
     if (!can()) { toast('この機能を使う権限がありません', 'error'); return; }
     const body = el('pp-body');
     if (body) body.innerHTML = shell();
+    bankInput(); // 開き直したら、銀行の記録も貼り直す
     if (typeof window.openModal === 'function') window.openModal(MODAL_ID);
     load();
   }
@@ -566,6 +650,9 @@
     renderAll();
   };
   window.__ppToggleNotify = (uid, on) => { if (on) S.notifySel.add(String(uid)); else S.notifySel.delete(String(uid)); renderNotify(); };
+  window.__ppBankInput = bankInput;
+  window.__ppBankClear = bankClear;
+  window.__ppBankCheck = bankCheckOnly;
   window.__ppCsvAll = csvAll;
   window.__ppCsvEach = csvEach;
   window.__ppCsvOne = csvOne;

@@ -23,9 +23,10 @@
 <link rel="stylesheet" href="/css/tweets-page.css">
 <link rel="stylesheet" href="/css/contract.css">
 <!-- 🧾 請求書エディタ（ADR 046 Stage 3） -->
-<link rel="stylesheet" href="/css/invoice-editor.css?v=20261130a">
+<link rel="stylesheet" href="/css/invoice-editor.css?v=20261227a">
 <link rel="stylesheet" href="/css/memories.css">
 <link rel="stylesheet" href="/css/sales.css">
+<link rel="stylesheet" href="/css/client-documents.css">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;font-family:'Noto Sans JP',sans-serif}
 :root{
@@ -62,7 +63,7 @@ body::before{content:'';position:fixed;inset:0;background:url('HARUKAFILM背景.
 /* ナビ溢れ対策（Priority+）: 入り切らないタブの受け皿。通常は非表示、溢れた時だけ .on */
 .nav-more-wrap{position:relative;display:none;flex-shrink:0;align-items:center}
 .nav-more-wrap.on{display:inline-flex}
-.nav-more-toggle{font-size:13px;color:rgba(255,255,255,0.92);padding:5px 11px;border-radius:6px;cursor:pointer;border:0.5px solid rgba(255,255,255,0.35);background:rgba(255,255,255,0.08);text-shadow:0 1px 3px rgba(0,0,0,0.35);white-space:nowrap;transition:background .15s,color .15s}
+.nav-more-toggle{position:relative;font-size:13px;color:rgba(255,255,255,0.92);padding:5px 11px;border-radius:6px;cursor:pointer;border:0.5px solid rgba(255,255,255,0.35);background:rgba(255,255,255,0.08);text-shadow:0 1px 3px rgba(0,0,0,0.35);white-space:nowrap;transition:background .15s,color .15s}
 .nav-more-toggle:hover{background:rgba(255,255,255,0.16);color:#fff}
 .nav-more-toggle.active{background:rgba(255,255,255,0.24);color:#fff;font-weight:600;text-shadow:0 1px 4px rgba(0,0,0,0.5)}
 .nav-more-pop{position:absolute;top:calc(100% + 6px);right:0;background:#fff;border-radius:8px;padding:6px;box-shadow:0 12px 36px rgba(0,0,0,0.22);display:none;flex-direction:column;gap:2px;min-width:180px;max-height:calc(100vh - 80px);overflow-y:auto;z-index:200}
@@ -70,6 +71,26 @@ body::before{content:'';position:fixed;inset:0;background:url('HARUKAFILM背景.
 .nav-more-pop .nav-btn{color:var(--text);text-shadow:none;text-align:left;padding:7px 12px;border-radius:6px;width:100%}
 .nav-more-pop .nav-btn:hover{background:var(--em-pale);color:var(--em-dark);transform:none;animation:none}
 .nav-more-pop .nav-btn.active{background:var(--em);color:#fff;font-weight:600;text-shadow:none}
+/* 大項目 ▾ → 中項目（見出し）→ 小項目（ADR 080）。中身は fixed で出す（header-nav の幅の計算に入れないため） */
+.nav-cat{position:relative;display:inline-flex}
+.nav-cat[hidden],.nav-sec[hidden],.nav-drawer-cat[hidden]{display:none}
+.nav-cat-btn[aria-expanded="true"]{background:rgba(255,255,255,0.24);color:#fff}
+.nav-cat:has(.nav-cat-pop .nav-btn.active)>.nav-cat-btn{background:rgba(255,255,255,0.24);color:#fff;font-weight:600;text-shadow:0 1px 4px rgba(0,0,0,0.5)}
+.nav-cat-pop{position:fixed;z-index:210;background:#fff;border-radius:10px;padding:8px;box-shadow:0 12px 36px rgba(0,0,0,0.22);display:none;flex-direction:column;min-width:210px;max-height:calc(100vh - 76px);overflow-y:auto}
+.nav-cat.open>.nav-cat-pop{display:flex}
+.nav-sec{display:flex;flex-direction:column;gap:2px}
+.nav-sec:not([hidden])~.nav-sec{margin-top:6px;padding-top:6px;border-top:1px solid var(--border-light)}
+.nav-sec-t{font-size:11px;font-weight:700;color:var(--text-muted);padding:4px 12px 2px;letter-spacing:.04em}
+.nav-cat-pop .nav-btn{color:var(--text);text-shadow:none;text-align:left;padding:8px 12px;width:100%}
+.nav-cat-pop .nav-btn:hover,.nav-cat-pop .nav-btn:focus-visible{background:var(--em-pale);color:var(--em-dark);transform:none;animation:none}
+.nav-cat-pop .nav-btn.active{background:var(--em);color:#fff;font-weight:600;text-shadow:none}
+/* 中に未読があるときは、閉じていても大項目に赤い点を出す（数字は開いた中に出る） */
+.nav-cat:has(.nav-cat-pop .nav-btn:not([style*="none"]) .nav-unread-badge:not([hidden]))>.nav-cat-btn::after,.nav-more-wrap:has(.nav-more-pop .nav-btn:not([style*="none"]) .nav-unread-badge:not([hidden]))>.nav-more-toggle::after{content:'';position:absolute;top:3px;right:3px;width:8px;height:8px;border-radius:50%;background:#EF4444;box-shadow:0 0 0 1.5px rgba(255,255,255,.85)}
+/* 「その他 ▾」へ移った大項目は、その場で下に開く */
+.nav-more-pop .nav-cat{display:flex;flex-direction:column}
+.nav-more-pop .nav-cat[hidden]{display:none}
+.nav-more-pop .nav-cat>.nav-cat-btn[aria-expanded="true"],.nav-more-pop .nav-cat:has(.nav-cat-pop .nav-btn.active)>.nav-cat-btn{background:var(--em-pale);color:var(--em-dark);text-shadow:none}
+.nav-more-pop .nav-cat-pop{position:static;box-shadow:none;padding:2px 0 6px 12px;max-height:none;min-width:0}
 /* ナビ「つぶやき」の未読バッジ（ADR 041）: 最終閲覧以降の他人の投稿数。0 件は hidden */
 .nav-unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 5px;margin-left:5px;border-radius:9px;background:#EF4444;color:#fff;font-size:10.5px;font-weight:700;line-height:1;text-shadow:none;vertical-align:middle;box-shadow:0 0 0 1.5px rgba(255,255,255,.85)}
 .nav-unread-badge[hidden]{display:none}
@@ -1788,6 +1809,9 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 .wh-tip-wrap:hover .wh-tip-pop{display:block}
 #cd-drop-zone.drag-over{border-color:var(--em-dark);background:var(--em-pale)!important;}
 #cd-drop-zone.drag-over div{color:var(--em-dark)!important;}
+/* アップロードできない人には、欄の中身の代わりに理由の一文だけ出す（.cd-upload-locked は updateCreativeCommentLabel が付ける） */
+#cd-upload-section:not(.cd-upload-locked) > #cd-upload-denied{display:none;}
+#cd-upload-section.cd-upload-locked > :not(#cd-upload-denied){display:none!important;}
 
 /* ハンバーガーボタン */
 .ham-btn{display:none;flex-direction:column;justify-content:center;gap:5px;background:transparent;border:none;cursor:pointer;padding:8px;z-index:1;flex-shrink:0}
@@ -1806,6 +1830,14 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 .nav-drawer-btn{display:flex;align-items:center;width:100%;text-align:left;padding:14px 22px;font-size:15px;color:var(--text);background:transparent;border:none;border-bottom:1px solid var(--border-light);cursor:pointer;font-family:'Noto Sans JP',sans-serif;font-weight:500;gap:10px}
 .nav-drawer-btn.active{color:var(--em-dark);background:var(--em-pale);font-weight:600;border-left:3px solid var(--em-dark)}
 .nav-drawer-btn:hover{background:var(--em-pale)}
+.nav-drawer-caret{margin-left:auto;transition:transform .15s}
+.nav-drawer-btn[aria-expanded="true"] .nav-drawer-caret{transform:rotate(180deg)}
+.nav-drawer-sub[hidden]{display:none}
+.nav-drawer-sub .nav-drawer-btn{padding-left:40px !important}
+.nav-drawer-sub .nav-sec{gap:0;margin-top:0 !important;padding-top:0 !important;border-top:none !important}
+.nav-drawer-sub .nav-sec-t{padding:10px 22px 4px 40px;font-size:12px}
+.nav-drawer-cat-btn{font-weight:700}
+.nav-drawer-cat:has(.nav-drawer-sub .nav-drawer-btn:not([style*="none"]) .nav-unread-badge:not([hidden]))>.nav-drawer-cat-btn .nav-drawer-caret::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#EF4444;margin-right:8px;vertical-align:middle}
 .nav-drawer-footer{margin-top:auto;padding:16px 20px;border-top:1px solid var(--border);font-size:12px;color:var(--text-muted);line-height:1.7}
 .nav-drawer-account{margin-top:10px;border-top:1px solid var(--border)}
 .nav-drawer-account-btn{font-size:14px}
@@ -2034,6 +2066,12 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
   #role-preview-switcher{display:none !important}
   #preview-mode-banner{top:60px;padding:5px 12px;font-size:11px}
   .nav-drawer-panel{width:82vw;max-width:300px;left:-82vw}
+  /* ドロワー内フォント拡大（説明・ユーザー情報がメニュー項目と同程度の大きさに） */
+  .nav-drawer-btn{font-size:16px !important;padding:16px 22px !important}
+  .nav-drawer-account-btn{font-size:16px !important}
+  .nav-drawer-footer{font-size:15px !important;line-height:1.8 !important;padding:18px 20px !important}
+  .nav-drawer-footer strong{font-size:16px}
+  .nav-drawer-title{font-size:17px !important}
 
   /* --- ページ全体 --- */
   .page{padding:10px}
@@ -2736,6 +2774,8 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 <script defer src="/js/vendor/chart.umd.js"></script>
 <!-- カスタム確認モーダル: window.showConfirmDialog を提供（ネイティブ confirm() の代替） -->
 <script src="/js/confirm-dialog.js"></script>
+<script src="/js/passkey.js" defer></script>
+<script src="/js/passkey-settings.js" defer></script>
 <!-- 共通: ユーザー名表示ヘルパー（システム標準）— 全画面でこのヘルパー経由で名前を表示。インラインJSより先に読み込む -->
 <script src="/js/name-display.js"></script>
 <script src="/js/mention-resolve.js"></script>
@@ -2749,6 +2789,8 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 <script src="/js/drive-folder-url.js"></script>
 <!-- 🧾 請求書の「提出後に直すためのロック解除」（utils/invoice-unlock.js を server.js が配信・ADR 046 追補 2026-11-22）。ロック解除／差し戻しの見分けと理由の検証をサーバーと共有。インラインJSが参照するため defer なし -->
 <script src="/js/invoice-unlock.js"></script>
+<!-- アップロードに続けてチェック依頼まで送る: 出してよい場面の判定と文面の下書き（utils/upload-submit.js・jest あり） -->
+<script src="/js/upload-submit.js"></script>
 </head>
 <body>
 <div id="toast-container"></div>
@@ -4333,33 +4375,106 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <div class="logo-sub" id="ws-logo-sub">光を当てる、あなたのストーリーに</div>
   </div>
   <div class="header-nav">
+    <!-- 並びは「毎日使う3つ ＋ 大項目 ▾（中に中項目の見出しと小項目）」。新しい画面は、必ずどれかの大項目の中に足す（ADR 080）。
+         マイゴール・マインドマップ・思い出・オフィス・ドローン・営業・契約手続きは全ロール（requireAuth のみ）。display:none の項目は applyRoleBasedUI() が出し分ける -->
     <button class="nav-btn active" data-page="dashboard" onclick="showPage('dashboard',this)">ホーム</button>
-    <!-- 🎯 マイゴール: 完全個人ページ（全ロール利用可）のため display:none 不要・applyRoleBasedUI での制御も不要（ADR 032）。目標意識を高めるためホームの直後に配置 -->
-    <button class="nav-btn" id="nav-my-goals" data-page="my-goals" onclick="showPage('my-goals',this)">🎯 マイゴール</button>
     <button class="nav-btn" data-page="creatives" onclick="showPage('creatives',this)">クリエイティブ</button>
     <button class="nav-btn" data-page="projects" onclick="showPage('projects',this)">案件</button>
-    <button class="nav-btn" data-page="teams" onclick="showPage('teams',this)">チーム</button>
-    <button class="nav-btn" data-page="members" onclick="showPage('members',this)">メンバー</button>
-    <button class="nav-btn" data-page="invoices" onclick="showPage('invoices',this)">請求書</button>
-    <button class="nav-btn" data-page="work-hours" onclick="showPage('work-hours',this)">⏱ 作業時間</button>
-    <button class="nav-btn" data-page="portfolio" onclick="showPage('portfolio',this)">🏆 作品<span class="nav-unread-badge" data-for="portfolio" hidden aria-label="未見の新着納品"></span></button>
-    <button class="nav-btn" data-page="knowledge" onclick="showPage('knowledge',this)">学び広場</button>
-    <button class="nav-btn" data-page="tweets" onclick="showPage('tweets',this)">つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
-    <!-- 🎞 思い出アルバム: 全ロール（requireAuth のみ）。ADR 052 -->
-    <button class="nav-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出</button>
-    <!-- 🤝 営業・名刺: 全ロール（requireAuth のみ）。ADR 056 -->
-    <button class="nav-btn" data-page="sales" onclick="showPage('sales',this)">🤝 営業</button>
-    <!-- 📝 契約・登録手続き: 本人の依頼・契約のみ（requireAuth・全ロール）。ADR 035 -->
-    <button class="nav-btn" data-page="contract" onclick="showPage('contract',this)">📝 契約・登録手続き</button>
-    <button class="nav-btn" id="nav-bulk-deliver" data-page="bulk-deliver" onclick="showPage('bulk-deliver',this)" style="display:none">一括納品</button>
-    <button class="nav-btn" id="nav-onboarding" data-page="onboarding" onclick="showPage('onboarding',this)" style="display:none">オンボーディング</button>
-    <button class="nav-btn" id="nav-analytics" data-page="analytics" onclick="showPage('analytics',this)" style="display:none">分析</button>
-    <button class="nav-btn" id="nav-team-load" data-page="team-load" onclick="showPage('team-load',this)" style="display:none">📊 チーム状況</button>
-    <button class="nav-btn" id="nav-pricing-approvals" data-page="pricing-approvals" onclick="showPage('pricing-approvals',this)" style="display:none">💴 単価承認<span class="nav-unread-badge" data-for="pricing-approvals" hidden aria-label="承認待ちの単価"></span></button>
-    <button class="nav-btn" id="nav-payout" data-page="payout" onclick="showPage('payout',this)" style="display:none">💸 振込管理</button>
-    <button class="nav-btn" id="nav-contract-admin" data-page="contract-admin" onclick="showPage('contract-admin',this)" style="display:none">📝 契約管理</button>
-    <button class="nav-btn" id="nav-master" data-page="master" onclick="showPage('master',this)" style="display:none">マスター</button>
-    <button class="nav-btn" id="nav-material-square" data-page="material-square" onclick="showPage('material-square',this)" style="display:none">素材広場</button>
+    <!-- 大項目: 作品・素材 -->
+    <div class="nav-cat" data-cat="works">
+      <button class="nav-btn nav-cat-btn" type="button" onclick="toggleNavCat(this)" aria-expanded="false" aria-controls="nav-cat-works">作品・素材 ▾</button>
+      <div class="nav-cat-pop" id="nav-cat-works">
+        <div class="nav-sec">
+          <button class="nav-btn" data-page="portfolio" onclick="showPage('portfolio',this)">🏆 作品<span class="nav-unread-badge" data-for="portfolio" hidden aria-label="未見の新着納品"></span></button>
+          <button class="nav-btn" id="nav-material-square" data-page="material-square" onclick="showPage('material-square',this)" style="display:none">🗂️ 素材広場</button>
+        </div>
+      </div>
+    </div>
+    <!-- 大項目: チーム・交流 -->
+    <div class="nav-cat" data-cat="team">
+      <button class="nav-btn nav-cat-btn" type="button" onclick="toggleNavCat(this)" aria-expanded="false" aria-controls="nav-cat-team">チーム・交流 ▾</button>
+      <div class="nav-cat-pop" id="nav-cat-team">
+        <div class="nav-sec">
+          <div class="nav-sec-t">メンバー</div>
+          <button class="nav-btn" data-page="teams" onclick="showPage('teams',this)">👥 チーム</button>
+          <button class="nav-btn" data-page="members" onclick="showPage('members',this)">👤 メンバー</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">交流</div>
+          <button class="nav-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
+          <button class="nav-btn" type="button" data-nav-link="office" onclick="location.href='/office/'" title="3Dのバーチャルオフィス。自分のキャラを選んで入る">🏢 オフィス<span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></button>
+          <button class="nav-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出</button>
+        </div>
+      </div>
+    </div>
+    <!-- 大項目: お金 -->
+    <div class="nav-cat" data-cat="money">
+      <button class="nav-btn nav-cat-btn" type="button" onclick="toggleNavCat(this)" aria-expanded="false" aria-controls="nav-cat-money">お金 ▾</button>
+      <div class="nav-cat-pop" id="nav-cat-money">
+        <div class="nav-sec">
+          <div class="nav-sec-t">請求・報告</div>
+          <button class="nav-btn" data-page="invoices" onclick="showPage('invoices',this)">🧾 請求書</button>
+          <button class="nav-btn" data-page="work-hours" onclick="showPage('work-hours',this)">⏱ 作業時間</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">月末の処理</div>
+          <button class="nav-btn" id="nav-bulk-deliver" data-page="bulk-deliver" onclick="showPage('bulk-deliver',this)" style="display:none">📦 一括納品</button>
+          <button class="nav-btn" id="nav-pricing-approvals" data-page="pricing-approvals" onclick="showPage('pricing-approvals',this)" style="display:none">💴 単価承認<span class="nav-unread-badge" data-for="pricing-approvals" hidden aria-label="承認待ちの単価"></span></button>
+          <button class="nav-btn" id="nav-payout" data-page="payout" onclick="showPage('payout',this)" style="display:none">💸 振込管理</button>
+        </div>
+      </div>
+    </div>
+    <!-- 大項目: 自分・学び -->
+    <div class="nav-cat" data-cat="self">
+      <button class="nav-btn nav-cat-btn" type="button" onclick="toggleNavCat(this)" aria-expanded="false" aria-controls="nav-cat-self">自分・学び ▾</button>
+      <div class="nav-cat-pop" id="nav-cat-self">
+        <div class="nav-sec">
+          <div class="nav-sec-t">自分</div>
+          <button class="nav-btn" id="nav-my-goals" data-page="my-goals" onclick="showPage('my-goals',this)">🎯 マイゴール</button>
+          <button class="nav-btn" type="button" data-nav-link="mindmap" onclick="location.href='/mindmap/'" title="会議・面談で話すことを、マインドマップで準備する">🧠 マインドマップ</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">学び</div>
+          <button class="nav-btn" data-page="knowledge" onclick="showPage('knowledge',this)">📚 学び広場</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">ドローン</div>
+          <button class="nav-btn" type="button" data-nav-link="drone-gakka" onclick="location.href='/drone-gakka/'">🚁 ドローンの学習</button>
+          <button class="nav-btn" type="button" data-nav-link="drone-log" onclick="location.href='/drone-log/'">📒 飛行日誌・飛行申請</button>
+        </div>
+      </div>
+    </div>
+    <!-- 大項目: 営業・契約 -->
+    <div class="nav-cat" data-cat="biz">
+      <button class="nav-btn nav-cat-btn" type="button" onclick="toggleNavCat(this)" aria-expanded="false" aria-controls="nav-cat-biz">営業・契約 ▾</button>
+      <div class="nav-cat-pop" id="nav-cat-biz">
+        <div class="nav-sec">
+          <div class="nav-sec-t">営業</div>
+          <button class="nav-btn" data-page="sales" onclick="showPage('sales',this)">🤝 営業</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">契約</div>
+          <button class="nav-btn" data-page="contract" onclick="showPage('contract',this)">📝 契約・登録手続き</button>
+          <button class="nav-btn" id="nav-contract-admin" data-page="contract-admin" onclick="showPage('contract-admin',this)" style="display:none">📝 契約管理</button>
+        </div>
+      </div>
+    </div>
+    <!-- 大項目: 管理・分析 -->
+    <div class="nav-cat" data-cat="admin">
+      <button class="nav-btn nav-cat-btn" type="button" onclick="toggleNavCat(this)" aria-expanded="false" aria-controls="nav-cat-admin">管理・分析 ▾</button>
+      <div class="nav-cat-pop" id="nav-cat-admin">
+        <div class="nav-sec">
+          <div class="nav-sec-t">メンバーの管理</div>
+          <button class="nav-btn" id="nav-team-load" data-page="team-load" onclick="showPage('team-load',this)" style="display:none">📊 チーム状況</button>
+          <button class="nav-btn" id="nav-onboarding" data-page="onboarding" onclick="showPage('onboarding',this)" style="display:none">🚀 オンボーディング</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">全体</div>
+          <button class="nav-btn" id="nav-analytics" data-page="analytics" onclick="showPage('analytics',this)" style="display:none">📊 分析</button>
+          <button class="nav-btn" id="nav-master" data-page="master" onclick="showPage('master',this)" style="display:none">⚙️ マスター</button>
+        </div>
+      </div>
+    </div>
     <!-- 入り切らないタブの受け皿（layoutHeaderNav() がボタン要素ごと移動する）。通常は非表示 -->
     <div id="nav-more-wrap" class="nav-more-wrap">
       <button type="button" id="nav-more-toggle" class="nav-more-toggle" onclick="toggleNavMorePop(event)" title="画面幅に入り切らないメニュー" aria-haspopup="true" aria-expanded="false" aria-controls="nav-more-pop">その他 ▾</button>
@@ -4428,6 +4543,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <span class="user-role" id="user-role" onclick="openMyProfile()" title="プロフィール編集" style="cursor:pointer">-</span>
       <a class="hbtn-icon" href="/guide.html" target="_blank" title="新メンバー向けガイド（メンバー登録・データ構造ほか）" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center">📖</a>
       <button class="hbtn-icon" onclick="openChangePasswordModal()" title="パスワード変更">🔑</button>
+      <button class="hbtn-icon" onclick="openPasskeyModal()" title="パスキー（顔認証・指紋でログイン）">🔐</button>
       <button class="hbtn-icon danger" onclick="logout()" title="ログアウト">⏻</button>
     </div>
   </div>
@@ -4475,33 +4591,109 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <span class="nav-drawer-title">HARUKA FILM</span>
       <button class="nav-drawer-x" onclick="closeNavDrawer()">✕</button>
     </div>
+    <!-- PC のヘッダーと同じ分け方（ADR 080） -->
     <button class="nav-drawer-btn active" data-page="dashboard" onclick="showPage('dashboard',this)">🏠 ホーム</button>
-    <!-- 🎯 マイゴール: 完全個人ページ（全ロール利用可）のため display:none 不要・applyRoleBasedUI での制御も不要（ADR 032）。目標意識を高めるためホームの直後に配置 -->
-    <button class="nav-drawer-btn" id="nav-drawer-my-goals" data-page="my-goals" onclick="showPage('my-goals',this)">🎯 マイゴール</button>
     <button class="nav-drawer-btn" data-page="creatives" onclick="showPage('creatives',this)">🎬 クリエイティブ</button>
     <button class="nav-drawer-btn" data-page="projects" onclick="showPage('projects',this)">📁 案件</button>
-    <button class="nav-drawer-btn" data-page="teams" onclick="showPage('teams',this)">👥 チーム</button>
-    <button class="nav-drawer-btn" data-page="members" onclick="showPage('members',this)">👤 メンバー</button>
-    <button class="nav-drawer-btn" data-page="invoices" onclick="showPage('invoices',this)">🧾 請求書</button>
-    <button class="nav-drawer-btn" data-page="work-hours" onclick="showPage('work-hours',this)">⏱ 作業時間</button>
-    <button class="nav-drawer-btn" data-page="portfolio" onclick="showPage('portfolio',this)">🏆 作品<span class="nav-unread-badge" data-for="portfolio" hidden aria-label="未見の新着納品"></span></button>
-    <button class="nav-drawer-btn" data-page="knowledge" onclick="showPage('knowledge',this)">📚 学び広場</button>
-    <button class="nav-drawer-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
-    <button class="nav-drawer-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出アルバム</button>
-    <button class="nav-drawer-btn" data-page="sales" onclick="showPage('sales',this)">🤝 営業・名刺</button>
-    <button class="nav-drawer-btn" data-page="contract" onclick="showPage('contract',this)">📝 契約・登録手続き</button>
-    <button class="nav-drawer-btn" id="nav-drawer-bulk-deliver" data-page="bulk-deliver" onclick="showPage('bulk-deliver',this)" style="display:none">📦 一括納品</button>
-    <button class="nav-drawer-btn" id="nav-drawer-onboarding" data-page="onboarding" onclick="showPage('onboarding',this)" style="display:none">🚀 オンボーディング</button>
-    <button class="nav-drawer-btn" id="nav-drawer-analytics" data-page="analytics" onclick="showPage('analytics',this)" style="display:none">📊 分析</button>
-    <button class="nav-drawer-btn" id="nav-drawer-team-load" data-page="team-load" onclick="showPage('team-load',this)" style="display:none">📊 チーム状況</button>
-    <button class="nav-drawer-btn" id="nav-drawer-pricing-approvals" data-page="pricing-approvals" onclick="showPage('pricing-approvals',this)" style="display:none">💴 単価承認<span class="nav-unread-badge" data-for="pricing-approvals" hidden aria-label="承認待ちの単価"></span></button>
-    <button class="nav-drawer-btn" id="nav-drawer-payout" data-page="payout" onclick="showPage('payout',this)" style="display:none">💸 振込管理</button>
-    <button class="nav-drawer-btn" id="nav-drawer-contract-admin" data-page="contract-admin" onclick="showPage('contract-admin',this)" style="display:none">📝 契約管理</button>
-    <button class="nav-drawer-btn" id="nav-drawer-master" data-page="master" onclick="showPage('master',this)" style="display:none">⚙️ マスター</button>
-    <button class="nav-drawer-btn" id="nav-drawer-material-square" data-page="material-square" onclick="showPage('material-square',this)" style="display:none">🗂️ 素材広場</button>
+    <!-- 大項目: 作品・素材 -->
+    <div class="nav-drawer-cat">
+      <button class="nav-drawer-btn nav-drawer-cat-btn" type="button" onclick="toggleNavDrawerGroup(this,'works')" aria-expanded="false" aria-controls="nav-drawer-group-works">🏆 作品・素材<span class="nav-drawer-caret" aria-hidden="true">▾</span></button>
+      <div class="nav-drawer-sub" id="nav-drawer-group-works" hidden>
+        <div class="nav-sec">
+          <button class="nav-drawer-btn" data-page="portfolio" onclick="showPage('portfolio',this)">🏆 作品<span class="nav-unread-badge" data-for="portfolio" hidden aria-label="未見の新着納品"></span></button>
+          <button class="nav-drawer-btn" id="nav-drawer-material-square" data-page="material-square" onclick="showPage('material-square',this)" style="display:none">🗂️ 素材広場</button>
+        </div>
+      </div>
+    </div>
+    <!-- 大項目: チーム・交流 -->
+    <div class="nav-drawer-cat">
+      <button class="nav-drawer-btn nav-drawer-cat-btn" type="button" onclick="toggleNavDrawerGroup(this,'team')" aria-expanded="false" aria-controls="nav-drawer-group-team">👥 チーム・交流<span class="nav-drawer-caret" aria-hidden="true">▾</span></button>
+      <div class="nav-drawer-sub" id="nav-drawer-group-team" hidden>
+        <div class="nav-sec">
+          <div class="nav-sec-t">メンバー</div>
+          <button class="nav-drawer-btn" data-page="teams" onclick="showPage('teams',this)">👥 チーム</button>
+          <button class="nav-drawer-btn" data-page="members" onclick="showPage('members',this)">👤 メンバー</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">交流</div>
+          <button class="nav-drawer-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
+          <button class="nav-drawer-btn" type="button" onclick="location.href='/office/'">🏢 バーチャルオフィス<span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></button>
+          <button class="nav-drawer-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出アルバム</button>
+        </div>
+      </div>
+    </div>
+    <!-- 大項目: お金 -->
+    <div class="nav-drawer-cat">
+      <button class="nav-drawer-btn nav-drawer-cat-btn" type="button" onclick="toggleNavDrawerGroup(this,'money')" aria-expanded="false" aria-controls="nav-drawer-group-money">💰 お金<span class="nav-drawer-caret" aria-hidden="true">▾</span></button>
+      <div class="nav-drawer-sub" id="nav-drawer-group-money" hidden>
+        <div class="nav-sec">
+          <div class="nav-sec-t">請求・報告</div>
+          <button class="nav-drawer-btn" data-page="invoices" onclick="showPage('invoices',this)">🧾 請求書</button>
+          <button class="nav-drawer-btn" data-page="work-hours" onclick="showPage('work-hours',this)">⏱ 作業時間</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">月末の処理</div>
+          <button class="nav-drawer-btn" id="nav-drawer-bulk-deliver" data-page="bulk-deliver" onclick="showPage('bulk-deliver',this)" style="display:none">📦 一括納品</button>
+          <button class="nav-drawer-btn" id="nav-drawer-pricing-approvals" data-page="pricing-approvals" onclick="showPage('pricing-approvals',this)" style="display:none">💴 単価承認<span class="nav-unread-badge" data-for="pricing-approvals" hidden aria-label="承認待ちの単価"></span></button>
+          <button class="nav-drawer-btn" id="nav-drawer-payout" data-page="payout" onclick="showPage('payout',this)" style="display:none">💸 振込管理</button>
+        </div>
+      </div>
+    </div>
+    <!-- 大項目: 自分・学び -->
+    <div class="nav-drawer-cat">
+      <button class="nav-drawer-btn nav-drawer-cat-btn" type="button" onclick="toggleNavDrawerGroup(this,'self')" aria-expanded="false" aria-controls="nav-drawer-group-self">🎯 自分・学び<span class="nav-drawer-caret" aria-hidden="true">▾</span></button>
+      <div class="nav-drawer-sub" id="nav-drawer-group-self" hidden>
+        <div class="nav-sec">
+          <div class="nav-sec-t">自分</div>
+          <button class="nav-drawer-btn" id="nav-drawer-my-goals" data-page="my-goals" onclick="showPage('my-goals',this)">🎯 マイゴール</button>
+          <button class="nav-drawer-btn" type="button" onclick="location.href='/mindmap/'">🧠 マインドマップ</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">学び</div>
+          <button class="nav-drawer-btn" data-page="knowledge" onclick="showPage('knowledge',this)">📚 学び広場</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">ドローン</div>
+          <button class="nav-drawer-btn" type="button" onclick="location.href='/drone-gakka/'">🚁 ドローンの学習</button>
+          <button class="nav-drawer-btn" type="button" onclick="location.href='/drone-log/'">📒 飛行日誌・飛行申請</button>
+        </div>
+      </div>
+    </div>
+    <!-- 大項目: 営業・契約 -->
+    <div class="nav-drawer-cat">
+      <button class="nav-drawer-btn nav-drawer-cat-btn" type="button" onclick="toggleNavDrawerGroup(this,'biz')" aria-expanded="false" aria-controls="nav-drawer-group-biz">🤝 営業・契約<span class="nav-drawer-caret" aria-hidden="true">▾</span></button>
+      <div class="nav-drawer-sub" id="nav-drawer-group-biz" hidden>
+        <div class="nav-sec">
+          <div class="nav-sec-t">営業</div>
+          <button class="nav-drawer-btn" data-page="sales" onclick="showPage('sales',this)">🤝 営業・名刺</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">契約</div>
+          <button class="nav-drawer-btn" data-page="contract" onclick="showPage('contract',this)">📝 契約・登録手続き</button>
+          <button class="nav-drawer-btn" id="nav-drawer-contract-admin" data-page="contract-admin" onclick="showPage('contract-admin',this)" style="display:none">📝 契約管理</button>
+        </div>
+      </div>
+    </div>
+    <!-- 大項目: 管理・分析 -->
+    <div class="nav-drawer-cat">
+      <button class="nav-drawer-btn nav-drawer-cat-btn" type="button" onclick="toggleNavDrawerGroup(this,'admin')" aria-expanded="false" aria-controls="nav-drawer-group-admin">⚙️ 管理・分析<span class="nav-drawer-caret" aria-hidden="true">▾</span></button>
+      <div class="nav-drawer-sub" id="nav-drawer-group-admin" hidden>
+        <div class="nav-sec">
+          <div class="nav-sec-t">メンバーの管理</div>
+          <button class="nav-drawer-btn" id="nav-drawer-team-load" data-page="team-load" onclick="showPage('team-load',this)" style="display:none">📊 チーム状況</button>
+          <button class="nav-drawer-btn" id="nav-drawer-onboarding" data-page="onboarding" onclick="showPage('onboarding',this)" style="display:none">🚀 オンボーディング</button>
+        </div>
+        <div class="nav-sec">
+          <div class="nav-sec-t">全体</div>
+          <button class="nav-drawer-btn" id="nav-drawer-analytics" data-page="analytics" onclick="showPage('analytics',this)" style="display:none">📊 分析</button>
+          <button class="nav-drawer-btn" id="nav-drawer-master" data-page="master" onclick="showPage('master',this)" style="display:none">⚙️ マスター</button>
+        </div>
+      </div>
+    </div>
     <div class="nav-drawer-account">
       <a class="nav-drawer-btn nav-drawer-account-btn" href="/guide.html" target="_blank" style="text-decoration:none">📖 新メンバー向けガイド</a>
       <button class="nav-drawer-btn nav-drawer-account-btn" onclick="closeNavDrawer();openChangePasswordModal()">🔑 パスワード変更</button>
+      <button class="nav-drawer-btn nav-drawer-account-btn" onclick="closeNavDrawer();openPasskeyModal()">🔐 顔認証・指紋でログイン（パスキー）</button>
       <button class="nav-drawer-btn nav-drawer-account-btn nav-drawer-logout" onclick="logout()">🚪 ログアウト</button>
     </div>
     <div class="nav-drawer-footer" id="nav-drawer-user"></div>
@@ -4546,6 +4738,10 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
   <div id="dash-tweets"></div>
   <!-- 🏅 マイ実績（本人専用・ADR 036。editor/designer/director ダッシュで renderMyStatsCard() が描画。admin ダッシュには出さない） -->
   <div id="dash-my-stats"></div>
+  <!-- 🎁 バーチャルオフィスの席に届いた置き手紙（ADR 066・全ロール）: 0 件なら出さない。refreshOfficeUnread() が描く -->
+  <div id="dash-office-letters"></div>
+  <!-- 🎁 机に毎日ひとつ届く（ADR 079・全ロール）: 開けた日と、× で閉じた日は出さない -->
+  <div id="dash-office-daily"></div>
   <!-- 🎬 新着納品（ADR 042 追補 2026-09-20・全ロール）: ホームは 1 行の導線だけ（「この7日で N本（未見 M本）」＋ 🏆 作品で見る ＋ ▶ スライドショー）。
        フルカードは作品ページ先頭の #pf-showcase に renderShowcaseCard() が描く。renderShowcaseLine() が描画し、
        実効ロールで置き場を移す（作り手＝マイ実績の直下 / ディレクター＝自チームの直下 / 管理層＝全体連絡の前）。
@@ -4982,7 +5178,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
         <div class="sec-label" style="color:var(--em-dark)">全員の請求書（管理者）</div>
         <div style="display:flex;gap:8px;align-items:center">
-          <button class="btn-primary" onclick="openClientInvoiceModal()" style="font-size:13px;padding:7px 16px;white-space:nowrap">＋ クライアントへ請求書を発行</button>
+          <button id="inv-client-docs-btn" class="btn-primary" onclick="showPage('client-docs')" style="display:none;font-size:13px;padding:7px 16px;white-space:nowrap">🧾 クライアントへの請求</button>
+          <button id="inv-client-old-btn" class="btn-primary" onclick="openClientInvoiceModal()" style="font-size:13px;padding:7px 16px;white-space:nowrap">＋ クライアントへ請求書を発行</button>
           <select id="inv-filter-status" class="form-select" style="width:130px" onchange="loadAdminInvoices()">
             <option value="">全ステータス</option>
             <option value="submitted">提出済み</option>
@@ -8052,6 +8249,98 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
   .cd-round-col-footer{ margin-top:0; }
 }
 
+/* ===== クリエイティブ詳細モーダル: スマホ表示 =====
+   - 高さは 100vh だと Safari の上下バーの分だけはみ出し、× と下のボタンが切れる → 100dvh
+   - 固定するのは「ステータス＋ファイル名＋×」と「下のボタン」だけ。基本情報も本文と一緒にスクロールさせる
+     （全部固定だと本文が画面の 1/3 しか残らない。ファイル名とステータスは bug-report b9c7c60c のため残す） */
+.cd-m-title{ display:none; }
+.cd-m-name-edit{ background:none; border:none; color:var(--em-dark); cursor:pointer; }
+@media (max-width:768px){
+  #modal-creative-detail{ overflow:hidden; }
+  #modal-creative-detail #cd-modal-body{
+    width:100% !important; max-width:100% !important; min-width:0;
+    height:100vh !important; height:100dvh !important; min-height:0 !important; max-height:none !important;
+    overflow-x:hidden !important; overflow-y:auto !important;
+    scroll-padding:76px 0 132px;
+  }
+  #modal-creative-detail .cd-loading-overlay{ position:fixed; border-radius:0; }
+
+  /* 見出し: .cd-head の箱を消して、中の 1 行目だけを画面上端に貼り付ける */
+  #modal-creative-detail .cd-head{ display:contents !important; }
+  #modal-creative-detail .cd-titlebar{
+    position:sticky; top:0; z-index:20; flex-shrink:0; gap:8px;
+    margin:0 !important; padding:8px 6px 8px 14px; background:var(--white); border-bottom:1px solid var(--border);
+  }
+  #modal-creative-detail .cd-titlebar-text{ display:none; }
+  #modal-creative-detail .cd-m-title{ display:flex; flex-direction:column; align-items:flex-start; gap:4px; flex:1; min-width:0; }
+  #modal-creative-detail .cd-m-name{ display:flex; align-items:center; width:100%; min-width:0; }
+  #cd-m-name{
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; min-width:0;
+    font-size:13px; font-weight:600; line-height:1.4; color:var(--text); overflow-wrap:anywhere;
+  }
+  .cd-m-name-edit{ flex-shrink:0; width:36px; height:32px; font-size:15px; }
+  #modal-creative-detail .cd-titlebar .modal-close{ flex-shrink:0; width:44px; height:44px; font-size:26px; line-height:1; }
+
+  /* 基本情報: ボタンは折り返す。ファイル名の入力欄は ✎ を押したときだけ出す（見出しと二重になるため） */
+  #modal-creative-detail .cd-banner{ margin:12px 12px 12px !important; padding:10px 12px !important; flex-shrink:0; }
+  #modal-creative-detail .cd-banner-top{ flex-wrap:wrap; justify-content:flex-start !important; gap:6px 5px !important; }
+  #modal-creative-detail .cd-banner-top > button,
+  #modal-creative-detail .cd-banner-top > .cd-field-group{ margin:0 !important; }
+  #modal-creative-detail .cd-banner-top > button,
+  #cd-regulation-icon-btn{ min-height:36px; padding:6px 7px !important; font-size:12px !important; box-sizing:border-box; }
+  #modal-creative-detail .cd-filename-wrap{ display:none; }
+  #cd-modal-body.cd-name-editing .cd-filename-wrap{ display:block; flex:1 0 100% !important; }
+  #cd-modal-body.cd-name-editing #cd-filename{ font-size:16px !important; background:#fff !important; padding:8px 10px !important; }
+  #cd-status-chip{ display:none; }
+  #modal-creative-detail .cd-memo-group{ flex:1 0 100% !important; min-width:0 !important; }
+  #cd-deadline-bar{ flex:1 1 100% !important; min-width:0; gap:10px 12px !important; }
+  #cd-deadline-bar > span{ max-width:100%; padding-left:0 !important; border-left:none !important; }
+  #cd-deadline-bar > span:nth-child(2){ padding-left:12px !important; border-left:1px solid var(--border-light) !important; }
+  #cd-deadline-bar .cd-dl-date{ font-size:22px !important; }
+  #cd-deadline-bar .cd-dl-date + span{ padding:3px 8px !important; }
+
+  /* 進行バー */
+  #cd-step-indicator{ height:34px !important; width:auto !important; margin:0 12px 12px; flex-shrink:0; }
+  #cd-step-indicator .cd-step{ height:34px !important; min-width:0; box-sizing:border-box; }
+  #cd-step-indicator .cd-step:not(:first-child){ padding-left:6px; } /* 左の矢印の分だけ文字を右へ */
+  #cd-step-indicator .cd-step span{ font-size:10px !important; letter-spacing:-0.02em; padding:0 !important; }
+  #cd-step-indicator .cd-step svg{ display:none; }
+  #cd-step-indicator .cd-step.is-active{ flex:1.25 !important; }
+  /* 7 工程（Wチェックあり）は 1 マスが細いので、文字をもう少し小さくして頭が欠けないようにする */
+  #cd-step-indicator.cd-steps-7 .cd-step span{ font-size:9px !important; letter-spacing:-0.05em; }
+  #cd-step-indicator.cd-steps-7 .cd-step:not(:first-child){ padding-left:9px; }
+  #cd-step-indicator.cd-steps-7 .cd-step.is-active{ flex:1.1 !important; }
+  /* 工程が多いとき（LP など）は名前が入りきらないので、いまの工程だけ名前を出す */
+  #cd-step-indicator.cd-steps-many .cd-step:not(.is-active) span{ display:none !important; }
+  #cd-step-indicator.cd-steps-many .cd-step.is-active{ flex:0 0 auto !important; padding:0 20px; }
+  #cd-wcheck-toggle-row{ margin:0 12px 12px !important; flex-shrink:0; }
+
+  /* 本文: モーダル全体でスクロールするので、ここではスクロールさせない */
+  #modal-creative-detail #cd-scroll-area{
+    flex:1 0 auto !important; overflow:visible !important; min-width:0; padding:14px 12px 20px !important;
+    border-top:1px solid var(--border);
+  }
+  #modal-creative-detail .cd-note-image-hint{ display:none; } /* Ctrl+V・ドラッグはスマホでは使えない */
+
+  /* 下のボタン: 1 段目＝修正依頼・承認（次へ）、2 段目＝それ以外 */
+  #modal-creative-detail .cd-footer{
+    position:sticky; bottom:0; z-index:20; flex-wrap:wrap; gap:8px !important;
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px)) !important;
+  }
+  #modal-creative-detail .cd-footer > button{
+    order:2; flex:1 1 auto; margin:0 !important; min-width:0; min-height:40px;
+    padding:6px 8px !important; font-size:12.5px !important; line-height:1.3; white-space:nowrap; text-align:center;
+  }
+  #modal-creative-detail .cd-footer > .cd-foot-save{ order:3; background:#fff; color:var(--em-dark); border:1px solid var(--em); }
+  #modal-creative-detail .cd-footer > .cd-foot-close{ order:4; }
+  #modal-creative-detail .cd-footer > #cd-revision-btn{ order:1; flex:1 1 32%; min-height:48px; font-size:14px !important; }
+  #modal-creative-detail .cd-footer > #cd-next-step-btn{
+    order:1; flex:1 1 60%; min-height:48px; font-size:14px !important; font-weight:700; white-space:normal;
+  }
+  /* 修正依頼が無いときは「次へ」を横いっぱいに（下の段のボタンが上がってこないように） */
+  #modal-creative-detail .cd-footer > #cd-revision-btn[style*="none"] ~ #cd-next-step-btn{ flex-basis:100%; }
+}
+
 /* bug-report b9c7c60c: 左カラムのタブ（📺 前回(クリエイティブ) / 💬 前回(コメント)）。
    active 時は em color の下線でマーク。disabled は preview ファイルが解決できない時だけ。 */
 .cd-round-left-tab.is-active{ color:var(--em-dark); border-bottom-color:var(--em) !important; }
@@ -9987,6 +10276,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
 
 <!-- 🤝 営業・名刺（ADR 056）: 描画は public/js/sales.js の loadSalesPage() -->
 <div id="page-sales" class="page"></div>
+<!-- 🧾 クライアントへの請求（ADR 068）: 描画は public/js/client-documents.js の loadClientDocsPage() -->
+<div id="page-client-docs" class="page"></div>
 
 <!-- 📝 契約・登録手続き（本人用・ADR 035）: 描画は public/js/contract-wizard.js の loadContractPage() -->
 <div id="page-contract" class="page">
@@ -10353,17 +10644,23 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <!-- bug-report b9c7c60c: スクロール時にファイル名・ステータス・案件名が見えなくなる問題への対応として、
          基本情報バナー（cd-filename / cd-status-chip / cd-project-name / cd-assignee / cd-ball-holder /
          cd-revision-count-badge / cd-postedit-btn）をヘッダー固定領域へ移動。 -->
-    <div style="padding:20px 24px 16px;flex-shrink:0;border-bottom:1px solid var(--border)">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-        <div style="font-size:15px;font-weight:700;color:var(--text)">クリエイティブ詳細</div>
-        <button class="modal-close" onclick="closeModal('modal-creative-detail')">×</button>
+    <div class="cd-head" style="padding:20px 24px 16px;flex-shrink:0;border-bottom:1px solid var(--border)">
+      <div class="cd-titlebar" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <div class="cd-titlebar-text" style="font-size:15px;font-weight:700;color:var(--text)">クリエイティブ詳細</div>
+        <!-- スマホ専用の見出し（PC は CSS で非表示）。ステータスとファイル名をスクロールしても残す。
+             中身は cdSyncMobileTitle() が #cd-status-chip / #cd-filename から写す。 -->
+        <div class="cd-m-title" id="cd-m-title">
+          <span id="cd-m-status"></span>
+          <span class="cd-m-name"><span id="cd-m-name"></span><button type="button" class="cd-m-name-edit" onclick="cdMobileEditName()" aria-label="ファイル名を編集">✎</button></span>
+        </div>
+        <button class="modal-close" aria-label="閉じる" onclick="closeModal('modal-creative-detail')">×</button>
       </div>
 
       <!-- 基本情報バナー（ヘッダー固定・スクロールしても常時表示） -->
-      <div style="background:var(--em-pale);border-radius:10px;padding:10px 14px;margin-bottom:14px">
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+      <div class="cd-banner" style="background:var(--em-pale);border-radius:10px;padding:10px 14px;margin-bottom:14px">
+        <div class="cd-banner-top" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
           <!-- ADR 008 Phase 4: file_name は編集可能 input。focusout で PUT。変更時 Slack 通知。 -->
-          <div style="flex:1;min-width:0">
+          <div class="cd-filename-wrap" style="flex:1;min-width:0">
             <input type="text" id="cd-filename"
                    data-original=""
                    onfocus="this.dataset.editing='1';this.style.borderColor='var(--em)'"
@@ -10466,7 +10763,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
                表示モードでは cdRenderMemo() が #cd-memo の値を linkifyText() で <a> 化して #cd-memo-rendered に出す。
                編集は ✎ ボタン（または空メモ時の表示エリア）で cdMemoEnterEdit() を呼んで切り替える。
                #cd-memo textarea 自体は dirty/下書き追跡（CD_DRAFT_FIELDS）の互換のため DOM から外さず display で切替える。 -->
-          <div class="form-group" style="margin-bottom:0;flex:1;min-width:300px">
+          <div class="form-group cd-memo-group" style="margin-bottom:0;flex:1;min-width:300px">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
               <span style="color:var(--text-muted);white-space:nowrap;font-weight:600">📝 メモ</span>
               <span style="font-size:11px;color:var(--text-muted)">（チーム全体で共有）</span>
@@ -10633,6 +10930,13 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <!-- アップロードセクション。タイトルはステータスに応じて updateCreativeCommentLabel() で
            「納品ファイルアップロード」/「修正版アップロード」を出し分ける。 -->
       <div id="cd-upload-section" style="background:var(--surface);border:0.5px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px">
+        <!-- アップロードできない人（このクリエイティブの担当に入っていない人）に、欄の中身の代わりに出す一文。
+             切り替えは updateCreativeCommentLabel() が付ける .cd-upload-locked（サーバーの perm.can_edit）。
+             欄の中に置くのは、2カラム表示で欄ごと右へ移るときに一緒に動くようにするため -->
+        <div id="cd-upload-denied" style="font-size:12px;color:var(--text-muted);line-height:1.7">
+          🔒 このクリエイティブの担当に入っていないため、ファイルのアップロードはできません。<br>
+          アップロードが必要なときは、案件の担当ディレクター・プロデューサーに担当へ追加してもらってください。
+        </div>
         <div id="cd-upload-section-title" style="font-size:12px;font-weight:600;color:var(--em-dark);letter-spacing:0.1em;margin-bottom:12px">納品ファイルアップロード</div>
 
 
@@ -10703,6 +11007,9 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
             </div>
           </div>
         </div>
+        <!-- アップロードに続けてチェック依頼まで送るパネル（public/js/cd-auto-submit.js が描く）。
+             cd-upload-preview はアップロード完了時に隠れるので、その外に置く。 -->
+        <div id="cd-autosubmit-panel" style="display:none;background:var(--em-pale);border:1.5px solid var(--em-dark);border-radius:10px;padding:14px 18px;margin-top:14px"></div>
       </div>
 
       <!-- アップロード済みファイル一覧 -->
@@ -10739,9 +11046,9 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     </div>
 
     <!-- フッター（固定） -->
-    <div style="padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:10px;flex-shrink:0;background:var(--white)">
-      <button class="btn-primary" onclick="saveCreativeDetail()" style="margin-right:auto">下書き保存</button>
-      <button class="btn" onclick="closeModal('modal-creative-detail')">閉じる</button>
+    <div class="cd-footer" style="padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:10px;flex-shrink:0;background:var(--white)">
+      <button class="btn-primary cd-foot-save" onclick="saveCreativeDetail()" style="margin-right:auto">下書き保存</button>
+      <button class="btn cd-foot-close" onclick="closeModal('modal-creative-detail')">閉じる</button>
       <!-- チェック段階用: 修正依頼 -->
       <button id="cd-revision-btn" onclick="requestRevision()" style="display:none;background:#fff;color:#d97706;border:1.5px solid #d97706;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">修正依頼</button>
       <!-- 制作中: CL直行（DもPもスキップ） -->
@@ -11358,6 +11665,31 @@ function __gBusyEnd() {
 //   2段目を足した理由: コンテナ入れ替えの瞬断は1秒を超えることがあり、700ms 1回では拾いきれない。
 //   実例 2026/08/22 08:35:15 の /creatives/:id + /rounds 502 は #1069 マージ(08:34:40)の35秒後で、
 //   初回と 700ms 後のリトライがどちらも 502 になり、詳細モーダルがエラーになった。
+// ログイン切れのお知らせ（1分に1回まで）。入力中の内容を守るため、ログインは別タブで開いてもらう。
+let __sessionExpiredShownAt = 0;
+function _notifySessionExpired() {
+  const now = Date.now();
+  if (now - __sessionExpiredShownAt < 60000) return;
+  __sessionExpiredShownAt = now;
+  try {
+    if (typeof showToast === 'function') {
+      showToast('ログインが切れているため保存できませんでした。別タブでログインし直してから、もう一度保存してください。', 'error', 15000);
+    }
+  } catch (_) {}
+  try {
+    if (!document.getElementById('session-expired-bar')) {
+      const bar = document.createElement('div');
+      bar.id = 'session-expired-bar';
+      bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:100000;background:#A32D2D;color:#fff;font-size:13px;padding:8px 16px;text-align:center';
+      bar.innerHTML = '⚠️ ログインが切れています。入力中の内容はそのままで、'
+        + '<a href="/login.html" target="_blank" rel="noopener" style="color:#fff;font-weight:700;text-decoration:underline">別タブでログイン</a>'
+        + ' してから、もう一度保存してください。 '
+        + '<button type="button" style="margin-left:8px;background:transparent;border:1px solid #fff;color:#fff;border-radius:4px;cursor:pointer;font-size:12px" onclick="this.parentNode.remove()">閉じる</button>';
+      document.body.appendChild(bar);
+    }
+  } catch (_) {}
+}
+
 async function apiFetch(input, init = {}) {
   const headers = new Headers(init.headers || {});
   if (previewRole) headers.set('X-View-As', previewRole);
@@ -11429,6 +11761,35 @@ async function apiFetch(input, init = {}) {
       }
     } catch (_) {}
   }
+
+  // ログイン切れの検知（2026-12-03 クライアント編集で「保存を押しても何も起きない」件）。
+  // 以前はサーバーが API に 302 → login.html を返し、fetch がそれを追って HTML の 200 を受け取るため
+  // 呼び出し側の res.json() が失敗して無言になっていた。302 を追った結果（res.redirected で
+  // login.html に着いた）も 401 も、はっきり「ログインが切れています」と伝える。
+  // 入力中の内容を失わないよう、勝手にログイン画面へは飛ばさない。
+  try {
+    // ログインし直して API が通るようになったら帯を消す
+    if (res.ok && !res.redirected) document.getElementById('session-expired-bar')?.remove();
+    const landedOnLogin = res.redirected && /\/login\.html(\?|$)/.test(res.url || '');
+    if (landedOnLogin || res.status === 401) {
+      let isSessionExpired = landedOnLogin;
+      if (!isSessionExpired) {
+        try {
+          const j = await res.clone().json();
+          isSessionExpired = j?.error === 'ログインが必要です' || j?.redirect === '/login.html';
+        } catch (_) {}
+      }
+      if (isSessionExpired) {
+        _notifySessionExpired();
+        if (landedOnLogin) {
+          // HTML のまま返すと呼び出し側の res.json() が落ちるので、JSON の 401 に置き換える
+          return new Response(JSON.stringify({ error: 'ログインが切れています。ログインし直してください' }), {
+            status: 401, headers: { 'Content-Type': 'application/json' },
+          });
+        }
+      }
+    }
+  } catch (_) {}
   return res;
   } finally {
     if (trackGlobalBusy) __gBusyEnd();
@@ -11446,11 +11807,82 @@ function _checkBuildMismatch(res) {
   if (!sb) return;
   if (sb === window.__clientBuild) return;
   __versionWarnShown = true;
+  try { _showUpdateBar(); } catch (_) {}
+}
+
+// 保存していない入力の一覧（更新の知らせの「再読み込み」で消える前に確認するため）。
+// 個別の「未保存」フラグに加え、開いているモーダルで書き換えた入力・いま入力中の欄も拾う（多めに拾って確認を出す側に倒す）
+function _unsavedInputSummary() {
+  const out = [];
+  try { if (typeof _directorFeeDirty !== 'undefined' && _directorFeeDirty) out.push('案件のディレクター単価'); } catch (_) {}
+  try { if (typeof whHasUnsavedOnPage === 'function' && whHasUnsavedOnPage()) out.push('作業時間報告の未保存の行'); } catch (_) {}
+  try { if (typeof msActiveResumableUploads !== 'undefined' && msActiveResumableUploads.size > 0) out.push('アップロード中のファイル'); } catch (_) {}
+  const changed = (el) => {
+    if (el.disabled || el.readOnly) return false;
+    if (el.tagName === 'SELECT') return [...el.options].some((o) => o.selected !== o.defaultSelected);
+    if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+    if (/^(button|submit|hidden|file|password|search)$/.test(el.type)) return false;
+    return el.value !== el.defaultValue;
+  };
   try {
-    if (typeof showToast === 'function') {
-      showToast('新しいバージョンが利用可能です。Cmd+Shift+R（Win: Ctrl+Shift+R）で再読み込みしてください。', 'warn', 12000);
-    }
+    const modals = [...document.querySelectorAll('.modal-overlay.open')];
+    const titles = modals.filter((m) => [...m.querySelectorAll('input, textarea, select')].some(changed))
+      .map((m) => (m.querySelector('.modal-title')?.textContent || '').replace(/[×✕]/g, '').trim().slice(0, 30) || '開いている画面');
+    for (const t of titles) out.push(t + '（入力途中）');
   } catch (_) {}
+  try {
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && changed(a) && !out.some((t) => /入力途中/.test(t))) out.push('いま入力中の欄');
+  } catch (_) {}
+  return [...new Set(out)];
+}
+
+// 「新しいバージョンがあります」の帯。キー操作（Cmd+Shift+R）はスマホでできないので、押せる「再読み込み」ボタンを付ける。
+// 自動では消さない（× で閉じるまで残す）。入力中の内容が消えないよう、勝手には再読み込みしない
+function _showUpdateBar() {
+  if (document.getElementById('update-available-bar')) return;
+  const bar = document.createElement('div');
+  bar.id = 'update-available-bar';
+  bar.setAttribute('role', 'status');
+  bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:9500;display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 24px);padding:10px 10px 10px 16px;border-radius:12px;background:#fff8e1;border-left:4px solid #fb8c00;box-shadow:0 6px 20px rgba(0,0,0,.2);font-size:13.5px;line-height:1.45;color:#8a4b00';
+  const msg = document.createElement('span');
+  msg.style.cssText = 'flex:1;min-width:0';
+  msg.textContent = '新しいバージョンがあります';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = '↻ 再読み込み';
+  btn.style.cssText = 'flex-shrink:0;border:0;border-radius:999px;padding:8px 14px;background:#fb8c00;color:#fff;font-weight:700;font-size:13px;cursor:pointer';
+  btn.addEventListener('click', async () => {
+    // 保存していない入力（案件のディレクター単価・作業時間の未保存行・入力途中のモーダル等）があれば、先に保存を促す
+    const unsaved = _unsavedInputSummary();
+    if (unsaved.length) {
+      const ok = typeof showConfirmDialog === 'function'
+        ? await showConfirmDialog({
+          title: '保存していない入力があります',
+          message: '再読み込みすると、次の入力が消えます。\n' + unsaved.map((t) => '・' + t).join('\n') + '\n\n先に保存してから、もう一度「再読み込み」を押してください。',
+          okLabel: '保存せずに再読み込み',
+          cancelLabel: '戻って保存する',
+          okVariant: 'danger',
+        })
+        : window.confirm('保存していない入力があります。保存せずに再読み込みしますか？');
+      if (!ok) return;
+      // 確認済みなので、作業時間のブラウザ標準の「離れますか？」は重ねて出さない（この 1 回の再読み込みだけ。
+      // 判定側が見たら消す。アップロード中の確認などで再読み込みが取り消されても、警告は元に戻る）
+      window.__skipUnsavedGuard = true;
+    }
+    btn.disabled = true; btn.textContent = '読み込み中…';
+    location.reload();
+    // 再読み込みが取り消された（このページに留まった）ときの後始末
+    setTimeout(() => { window.__skipUnsavedGuard = false; btn.disabled = false; btn.textContent = '↻ 再読み込み'; }, 0);
+  });
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.setAttribute('aria-label', '閉じる');
+  close.textContent = '×';
+  close.style.cssText = 'flex-shrink:0;border:0;background:none;color:#8a4b00;font-size:18px;line-height:1;padding:6px 8px;cursor:pointer;opacity:.7';
+  close.addEventListener('click', () => bar.remove());
+  bar.append(msg, btn, close);
+  document.body.appendChild(bar);
 }
 
 async function initBuildVersion() {
@@ -11990,6 +12422,12 @@ async function applyDeepLinkOnLoad() {
       try { showPage('memories', document.querySelector('.nav-btn[data-page="memories"]')); } catch (e) { console.warn('[deepLink memories]', e); }
       return;
     }
+    // ?page=creatives : バーチャルオフィスの納品ポストから開く（全ロール。ADR 071）
+    if (pageParam === 'creatives') {
+      stripQueryParam('page');
+      try { showPage('creatives', document.querySelector('.nav-btn[data-page="creatives"]')); } catch (e) { console.warn('[deepLink creatives]', e); }
+      return;
+    }
     // ?page=invoices（&invoice=<id> / &invoice_unlock=<id>）: 請求書のロック解除・差し戻しの通知、
     // 「提出後に直したい」申請（管理者のマイチャット）のリンク先（全ロール。ADR 046 追補 2026-11-22）
     if (pageParam === 'invoices') {
@@ -12012,6 +12450,15 @@ async function applyDeepLinkOnLoad() {
         const navBtn = document.querySelector('.nav-btn[data-page="pricing-approvals"]');
         if (navBtn && navBtn.style.display !== 'none') showPage('pricing-approvals', navBtn);
       } catch (e) { console.warn('[deepLink pricing-approvals]', e); }
+      return;
+    }
+    // ?page=passkey（&reauth=ok / &reauth_error=…）: パスキー登録の前の Google 本人確認から戻る（ADR 062）。
+    // reauth 系のパラメータは振込管理（下）も使うので、こちらを先に判定する
+    if (pageParam === 'passkey') {
+      const ret = { reauth: params.get('reauth'), reauth_error: params.get('reauth_error') };
+      ['page', 'reauth', 'reauth_error'].forEach(stripQueryParam);
+      const open = () => { if (typeof window.openPasskeyModal === 'function') window.openPasskeyModal(ret); };
+      if (typeof window.openPasskeyModal === 'function') open(); else window.addEventListener('load', open, { once: true });
       return;
     }
     // ?page=payout（&bank=connected / &bank_error=<code>&bank_error_detail=… / &reauth=ok / &reauth_error=…）:
@@ -13124,9 +13571,9 @@ function renderProjectsView() {
             ${p.regulation_url ? `<a href="${p.regulation_url}" target="_blank" class="btn-sm" style="text-decoration:none;white-space:nowrap">レギュレーション ↗</a>` : ''}
             ${joinRequestRowButtonsHtml(p)}
             <span class="status-chip ${statusClass(p.status)}">${p.status}</span>
-            ${canEditProject() ? `<button class="btn-sm" onclick="event.stopPropagation();openEditProjectById('${p.id}')">編集</button>` : ''}
+            ${canEditProjectBasic() ? `<button class="btn-sm" onclick="event.stopPropagation();openEditProjectById('${p.id}')"${canEditProject() ? '' : ` title="案件名・期間・P/D・ステータスなどを直せます（請求タイミング・単価以外）"`}>編集</button>` : ''}
             ${!canEditProject() && canEditProjectPricing() ? `<button class="btn-sm" onclick="event.stopPropagation();openProjectPricing('${p.id}')" title="成果物グループ・単価の設定（承認権限が無ければ管理者の承認待ちになります）">💴 単価</button>` : ''}
-            ${!canEditProject() && canEditNotification() ? `<button class="btn-sm" onclick="event.stopPropagation();openNotificationModal('project','${p.id}')" title="通知連携先（Slack/Chatwork）の設定">🔔 通知</button>` : ''}
+            ${!canEditProjectBasic() && canEditNotification() ? `<button class="btn-sm" onclick="event.stopPropagation();openNotificationModal('project','${p.id}')" title="通知連携先（Slack/Chatwork）の設定">🔔 通知</button>` : ''}
             ${canEditProject() ? `<button class="btn-sm" style="color:${p.is_hidden?'var(--em-dark)':'#999'}" onclick="event.stopPropagation();toggleHideProject('${p.id}',${!!p.is_hidden})" title="${p.is_hidden?'表示に戻す':'非表示にする'}">${p.is_hidden?'再表示':'非表示'}</button>` : ''}
           </div>`;
         }).join('')
@@ -20834,6 +21281,8 @@ const _ROLE_PERMS_FALLBACK = {
   'secretary|project.create_edit': true, 'producer|project.create_edit': true, 'producer_director|project.create_edit': true,
   // 案件・クライアントの新規作成のみ（単価・既存編集は含まない）。director に開放（migration 2026-08-26_project_create_permission.sql）
   'secretary|project.create': true, 'producer|project.create': true, 'producer_director|project.create': true, 'director|project.create': true,
+  // 既存案件の基本情報の修正＋クリエイティブ 0 件の案件の削除（お金の項目は含まない）。director に開放（migration 2026-12-13_project_edit_basic_permission.sql）
+  'secretary|project.edit_basic': true, 'producer|project.edit_basic': true, 'producer_director|project.edit_basic': true, 'director|project.edit_basic': true,
   // ADR 037: 成果物グループ・単価の編集。director にも開放（承認権限 project.pricing_approve は admin のみ = 'admin|*'）
   'secretary|project.pricing_edit': true, 'producer|project.pricing_edit': true, 'producer_director|project.pricing_edit': true, 'director|project.pricing_edit': true,
   // 通知連携先（Slack/Chatwork）の設定。director 以上に開放（migration 2026-08-19_project_notification_edit_permission.sql）
@@ -20964,7 +21413,9 @@ function layoutHeaderNav() {
   // 開いている最中に再配置が走っても（バッジ更新・フォント読込など）勝手に閉じない
   const wasOpen = pop.classList.contains('open');
   // 1) 全タブを元の並び順でナビへ戻す（初回に並び順を data-nav-order として記録）
-  const all = Array.from(nav.querySelectorAll('.nav-btn[data-page]'));
+  //    動かすのは大項目の単位（.nav-cat ごと、または単独のボタン）
+  syncNavCats();
+  const all = Array.from(nav.querySelectorAll('.header-nav > .nav-btn, .header-nav > .nav-cat, .nav-more-pop > .nav-btn, .nav-more-pop > .nav-cat'));
   if (all.length && all[0].dataset.navOrder === undefined) all.forEach((b, i) => { b.dataset.navOrder = String(i); });
   all.sort((a, b) => Number(a.dataset.navOrder) - Number(b.dataset.navOrder)).forEach(b => nav.insertBefore(b, wrap));
   wrap.classList.remove('on');
@@ -20977,7 +21428,7 @@ function layoutHeaderNav() {
   wrap.classList.add('on');
   let guard = all.length + 1;
   while (!fits() && guard-- > 0) {
-    const visible = Array.from(nav.children).filter(el => el !== wrap && el.classList.contains('nav-btn') && el.style.display !== 'none');
+    const visible = Array.from(nav.children).filter(el => el !== wrap && !el.hidden && el.style.display !== 'none');
     if (!visible.length) break;
     pop.insertBefore(visible[visible.length - 1], pop.firstChild);
   }
@@ -20997,6 +21448,7 @@ function toggleNavMorePop(ev) {
   const toggle = document.getElementById('nav-more-toggle');
   if (!pop || !toggle) return;
   const open = !pop.classList.contains('open');
+  closeNavCats();
   pop.classList.toggle('open', open);
   toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
@@ -21012,6 +21464,52 @@ document.addEventListener('click', (e) => {
   const wrap = document.getElementById('nav-more-wrap');
   if (wrap && !wrap.contains(e.target)) closeNavMorePop();
 });
+// ===== 大項目 ▾ → 中項目（見出し）→ 小項目。ADR 080 =====
+// 権限で中身が全部隠れている中項目・大項目は、見出しごと隠す（PC・ドロワー共通）。
+// style ではなく hidden を使う（style を書くと initHeaderNavOverflow の監視が自分で自分を呼び続ける）
+function syncNavCats() {
+  document.querySelectorAll('.nav-sec').forEach(sec => {
+    sec.hidden = !Array.from(sec.querySelectorAll('button')).some(b => b.style.display !== 'none');
+  });
+  document.querySelectorAll('.nav-cat,.nav-drawer-cat').forEach(cat => {
+    cat.hidden = !cat.querySelector('.nav-sec:not([hidden])');
+  });
+}
+function closeNavCats() {
+  document.querySelectorAll('.nav-cat.open').forEach(cat => {
+    cat.classList.remove('open');
+    cat.querySelector('.nav-cat-btn').setAttribute('aria-expanded', 'false');
+  });
+}
+function toggleNavCat(btn) {
+  const cat = btn.closest('.nav-cat');
+  const open = !cat.classList.contains('open');
+  closeNavCats();
+  if (!open) return;
+  cat.classList.add('open');
+  btn.setAttribute('aria-expanded', 'true');
+  const pop = cat.querySelector('.nav-cat-pop');
+  const r = btn.getBoundingClientRect();
+  pop.style.top = (r.bottom + 6) + 'px';
+  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px';
+}
+function toggleNavDrawerGroup(btn, key) {
+  const sub = document.getElementById('nav-drawer-group-' + key);
+  if (!sub) return;
+  sub.hidden = !sub.hidden;
+  btn.setAttribute('aria-expanded', String(!sub.hidden));
+}
+// 外側を押したとき・小項目を選んだときに閉じる
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.nav-cat') || e.target.closest('.nav-cat-pop .nav-btn')) closeNavCats();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const btn = document.querySelector('.nav-cat.open > .nav-cat-btn');
+  closeNavCats();
+  if (btn) btn.focus();
+});
+window.addEventListener('resize', closeNavCats);
 // 連続発火を 1 フレームにまとめる
 let _navLayoutRaf = 0;
 function scheduleHeaderNavLayout() {
@@ -21107,7 +21605,13 @@ function setPreviewRole(role) {
       loadMasterPage();
     }
   }
+  // クリエイティブ: 一覧（allCreatives）と詳細（_cdFetchPayload のキャッシュ・3分）は、取ったときの役割の中身
+  // （perm＝編集・担当変更・削除・アップロードの可否、単価の項目）を持っている。切り替え前の役割の中身が
+  // 残ると「サーバーは断るのに、画面にはアップロード欄や削除ボタンが出たまま」になるので、
+  // 詳細のキャッシュを捨てて一覧を取り直す（ADR 015）。取り直しが終わるまでは、いまの一覧を新しい役割の出し分けで描き直しておく
+  try { if (typeof _cdInvalidateCache === 'function') _cdInvalidateCache(); } catch (_) {}
   renderCreatives();
+  if (typeof loadCreatives === 'function') loadCreatives();
 }
 
 // ロールに応じたUI全体の適用
@@ -21263,6 +21767,22 @@ function canEditProject() {
 // （director に開放）。create_edit 保持者は従来どおり作成も編集も可（ADR 015・hasPermission 判定）。
 function canCreateProject() {
   return hasPermission('project.create') || canEditProject();
+}
+
+// 既存案件の「基本情報（案件名・期間・P/D・ステータス・URL 等）」の修正可否。
+// project.edit_basic は director に開放（お金の項目＝請求タイミング・単価・D費や非表示は含まない）。
+// create_edit 保持者は従来どおり全部直せる（ADR 015・hasPermission 判定）。
+function canEditProjectBasic() {
+  return hasPermission('project.edit_basic') || canEditProject();
+}
+
+// 案件の削除ボタンを出すか。project.delete 保持者は従来どおり。
+// project.edit_basic 保持者は、クリエイティブが 0 件の案件（登録ミス・二重登録）だけ。最終判定はサーバー。
+function canDeleteProjectRow(p) {
+  if (hasPermission('project.delete')) return true;
+  if (!hasPermission('project.edit_basic') || !p) return false;
+  const n = Array.isArray(allCreatives) ? allCreatives.filter(c => c?.project_id === p.id).length : 0;
+  return n === 0;
 }
 
 // ADR 037: 成果物グループ・単価の編集可否。create_edit 保持者は従来どおり、pricing_edit（director 既定）にも開放。
@@ -21963,6 +22483,9 @@ function openProjectModal(preClientId) {
   document.getElementById('p-modal-title').textContent = '新規案件';
   document.getElementById('p-id').value = '';
   document.getElementById('p-submit-btn').textContent = '追加する';
+  // 直前に「基本情報だけモード」で編集を開いていても、新規追加では請求タイミングを選べる状態に戻す
+  applyProjectModalPricingOnlyMode(false);
+  applyProjectModalBasicOnlyMode(false);
 
   const cSel = document.getElementById('p-client-id');
   // 取引終了（非表示）のクライアントは新規案件の選択肢に出さない。
@@ -22128,6 +22651,31 @@ function applyProjectModalPricingOnlyMode(on) {
     const pDelBtn = document.getElementById('p-delete-btn');
     if (pDelBtn) pDelBtn.style.display = 'none';
   }
+}
+
+// 案件編集モーダルの「基本情報だけモード」切替（project.edit_basic のみ・create_edit 無し）。
+// PUT /projects/:id は通るが、請求タイミング・非表示はサーバーが無視する。商材・訴求軸・チェックリスト・工程表は
+// create_edit ガードの API を使うのでタブごと隠す。💰 見積・費用は単価編集権限（pricing_edit）があるときだけ残す。
+function applyProjectModalBasicOnlyMode(on) {
+  const modal = document.getElementById('modal-project');
+  if (!modal) return;
+  modal.dataset.basicOnly = on ? '1' : '';
+  if (on) {
+    ['products', 'appeal-axes', 'checklist', 'process'].forEach(t => {
+      const btn = document.getElementById(`p-tab-btn-${t}`);
+      if (btn) btn.style.display = 'none';
+    });
+    const estBtn = document.getElementById('p-tab-btn-estimate');
+    if (estBtn) estBtn.style.display = canEditProjectPricing() ? '' : 'none';
+  }
+  const bt = document.getElementById('p-billing-timing');
+  if (bt) {
+    bt.disabled = !!on;
+    bt.title = on ? '請求タイミングの変更は管理者・プロデューサーに依頼してください' : '';
+  }
+  const hiddenChk = document.getElementById('p-is-hidden');
+  const hiddenLabel = hiddenChk ? hiddenChk.closest('label') : null;
+  if (hiddenLabel && on) hiddenLabel.style.visibility = 'hidden';
 }
 
 async function openProjectPricing(projectId, closeModalId) {
@@ -22315,9 +22863,12 @@ function openEditProject(p) {
   // switchProjectTab('main') 済みなので両親パネルは非表示・基本情報タブが選択された状態。
   // 「💰 収支」タブは廃止。案件カードの「報酬」ボタンから直接 modal-project-finance を開く
 
-  // 削除ボタン: 編集モードかつ project.delete 権限保有時のみ表示
+  // 削除ボタン: 編集モードかつ project.delete 権限保有時に表示。
+  // project.edit_basic（director 既定）は「クリエイティブ 0 件の案件」だけ削除できる（サーバーでも同じ条件で再判定）
   const pDelBtn = document.getElementById('p-delete-btn');
-  if (pDelBtn) pDelBtn.style.display = hasPermission('project.delete') ? '' : 'none';
+  if (pDelBtn) pDelBtn.style.display = canDeleteProjectRow(p) ? '' : 'none';
+  // 基本情報の修正だけの権限（create_edit 無し）: 単価以外の P層向けタブ・請求タイミング・非表示を触らせない
+  applyProjectModalBasicOnlyMode(!canEditProject());
 
   // 成果物グループ（lines）セクション表示 + ロード（Stage 4a）
   const linesSec = document.getElementById('p-lines-section');
@@ -22844,6 +23395,8 @@ function renderProjectLines() {
     const catColor = cat?.color || '#9CA3AF';
     const clientUnit = Number(line.client_unit_price) || 0;
     const producerUnit = getProducerUnitPrice(line.id);
+    // サーバーは、単価を編集できない人には自分あての行しか返さない。0円と誤解されないよう、無いときは金額を出さない
+    const canSeeCosts = canEdit || !!(_projectLineCostsCache[line.id] || []).length;
     // ADR 028: ロール固定 director の hourly コストを持つ line は時間制グループ（単価は円/h と解釈）
     const lineCostsForRow = _projectLineCostsCache[line.id];
     const hourlyDirectorCost = Array.isArray(lineCostsForRow)
@@ -22889,7 +23442,7 @@ function renderProjectLines() {
             <div style="font-size:13px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${nameLabel}</div>
             <div style="font-size:11px;color:var(--text-muted)">${hourlyDirectorCost
               ? `${hasPermission('project.client_price') ? `クライアント <strong style="color:var(--text)">¥${clientUnit.toLocaleString()}</strong>/h ／ ` : ''}ディレクター <strong style="color:var(--text)">¥${(Number(hourlyDirectorCost.unit_price) || 0).toLocaleString()}</strong>/h（作業時間報告に自動適用）`
-              : `${hasPermission('project.client_price') ? `クライアント <strong style="color:var(--text)">¥${clientUnit.toLocaleString()}</strong>/本 ／ ` : ''}制作者 <strong style="color:var(--text)">¥${producerUnit.toLocaleString()}</strong>/本`}</div>
+              : `${hasPermission('project.client_price') ? `クライアント <strong style="color:var(--text)">¥${clientUnit.toLocaleString()}</strong>/本 ／ ` : ''}${canSeeCosts ? `制作者 <strong style="color:var(--text)">¥${producerUnit.toLocaleString()}</strong>/本` : '支払単価は、単価を編集できる人だけに表示されます'}`}</div>
             ${prevSnapLabel}
             ${appliesLabel}
           </div>
@@ -23216,6 +23769,7 @@ function renderLineCostsBody(line) {
   }
 
   if (lineCosts.length === 0) {
+    if (!canEdit) return `<div style="font-size:11px;color:var(--text-muted);padding:6px 0">支払単価は、単価を編集できる人だけに表示されます。</div>${installmentsBlock}`;
     return `
       <div style="font-size:11px;color:var(--text-muted);padding:6px 0">コストが未登録です。ディレクター費（時間単価）などロール別の支払単価をここから登録できます。</div>
       ${canEdit ? `<button type="button" class="btn" onclick="addProjectLineCost('${esc(lineId)}')" style="padding:4px 10px;font-size:11px;margin-top:4px">+ コスト追加</button>` : ''}
@@ -27014,6 +27568,7 @@ function showPage(name, btn) {
   if(name==='contract-admin' && typeof loadContractAdminPage === 'function') loadContractAdminPage();
   if(name==='memories' && typeof loadMemoriesPage === 'function') loadMemoriesPage();
   if(name==='sales' && typeof loadSalesPage === 'function') loadSalesPage();
+  if(name==='client-docs' && typeof loadClientDocsPage === 'function') loadClientDocsPage();
   if(name==='material-square') loadMaterialSquarePage();
   else { try { if (typeof msStopListPolling === 'function') msStopListPolling(); } catch (_) {} }
 
@@ -27023,6 +27578,12 @@ function showPage(name, btn) {
 }
 
 function openNavDrawer() {
+  // いま開いている画面が入っている大項目は、開いた状態で見せる
+  document.querySelectorAll('.nav-drawer-sub').forEach(sub => {
+    if (!sub.querySelector('.nav-drawer-btn.active')) return;
+    sub.hidden = false;
+    sub.previousElementSibling.setAttribute('aria-expanded', 'true');
+  });
   document.getElementById('nav-drawer').classList.add('open');
   document.body.style.overflow = 'hidden';
 }
@@ -29654,6 +30215,44 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') refreshShowcaseUnread();
 });
 setInterval(() => { if (document.visibilityState === 'visible') refreshShowcaseUnread(); }, 10 * 60 * 1000);
+
+// 🎁 机に毎日ひとつ届く（ADR 079）。× は、その日だけ・この端末だけ
+const officeDailyToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+function renderOfficeDaily(waiting) {
+  const box = document.getElementById('dash-office-daily');
+  if (!box) return;
+  let off = false; try { off = localStorage.getItem('hfs_office_daily_off') === officeDailyToday(); } catch (_) { /* 覚えられない端末では出す */ }
+  const show = !!waiting && !off;
+  box.style.marginBottom = show ? '14px' : '';
+  box.innerHTML = show ? `<div class="dash-section dash-showcase-line"><span class="sc-line-title">🎁 あなたの机</span><span class="sc-line-sub" style="white-space:normal">今日のひとつが届いています</span><span class="dash-tweets-actions"><button class="btn-sm" onclick="location.href='/office/?daily=1'">オフィスで開ける</button> <button class="btn-sm" aria-label="今日は閉じる" title="今日は閉じる" onclick="closeOfficeDaily()">×</button></span></div>` : '';
+}
+function closeOfficeDaily() {
+  try { localStorage.setItem('hfs_office_daily_off', officeDailyToday()); } catch (_) { /* 覚えられなくても、いまは閉じる */ }
+  renderOfficeDaily(false);
+}
+
+// 🏢 バーチャルオフィスの未読チャット（ADR 065）
+async function refreshOfficeUnread() {
+  try {
+    const res = await fetch('/api/haruka/office/unread');
+    if (!res.ok) return;
+    const { total, letters, letters_from: from, daily } = await res.json();
+    renderOfficeDaily(daily);
+    const box = document.getElementById('dash-office-letters');
+    if (box) {
+      box.innerHTML = letters ? `<div class="dash-section dash-showcase-line"><span class="sc-line-title">🎁 あなたの席</span><span class="sc-line-sub" style="white-space:normal"></span><span class="dash-tweets-actions"><button class="btn-sm" onclick="location.href='/office/'">オフィスで開ける</button></span></div>` : '';
+      box.style.marginBottom = letters ? '14px' : '';
+      if (letters) box.querySelector('.sc-line-sub').textContent = `${(from || []).join('、')}${from?.length >= 3 ? 'ほか' : ''}から、おみやげが ${letters}つ 届いています`;
+    }
+    document.querySelectorAll('.nav-unread-badge[data-for="office"]').forEach(b => {
+      b.hidden = !total;
+      b.textContent = total > 99 ? '99+' : String(total || '');
+    });
+  } catch (_) { /* 次の回に取り直す */ }
+}
+document.addEventListener('notification:authReady', () => { refreshOfficeUnread(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshOfficeUnread(); });
+setInterval(() => { if (document.visibilityState === 'visible') refreshOfficeUnread(); }, 5 * 60 * 1000);
 
 // ホームの 1 行導線の置き場を実効ロールで移す（DOM 上の 1 要素を動かすだけ。中身は全ロール同じ）
 function scPlaceCard(el) {
@@ -34527,6 +35126,7 @@ function whRenderTable(d) {
 
 // ブラウザを閉じる・リロード時: 未保存行があれば標準の確認ダイアログを出す
 window.addEventListener('beforeunload', (e) => {
+  if (window.__skipUnsavedGuard) { window.__skipUnsavedGuard = false; return; }   // 1 回だけ省略（使ったら消す）
   if (typeof whHasUnsavedOnPage === 'function' && whHasUnsavedOnPage()) {
     e.preventDefault();
     e.returnValue = '';
@@ -37673,6 +38273,11 @@ function _twLinkifyPlain(text) {
   let html = linkifyText(text);
   const base = `${location.origin}${location.pathname}?portfolio=`;
   return html.replace(/<a href="([^"]+)"[^>]*>[^<]*<\/a>/g, (m, href) => {
+    // オフィスの「みんなの木」が育った場面（private/office/js/tree.js の「つぶやく」から付くリンク）
+    const tree = href.match(/^https?:\/\/[^/?#]+\/office\/\?tree=(\d{1,3})$/); // 本番のアドレスは2つあるので、いま開いている側の /office/ へ付け替える
+    if (tree) return `<a href="/office/?tree=${tree[1]}" target="_blank" rel="noopener" class="tw-pf-link" title="バーチャルオフィスで見る" onclick="event.stopPropagation()">🌱 アニメーションを見る</a>`;
+    // オフィスで出たレアな小物のシェア（private/office/js/daily.js）。読んだ人も、自分の今日の箱を開けに行ける
+    if (/^https?:\/\/[^/?#]+\/office\/\?daily=1$/.test(href)) return `<a href="/office/?daily=1" target="_blank" rel="noopener" class="tw-pf-link" title="バーチャルオフィスで開ける" onclick="event.stopPropagation()">🎁 今日の箱を開けにいく</a>`;
     if (!href.startsWith(base)) return m;
     const id = (href.slice(base.length).match(/^[0-9a-zA-Z-]+/) || [])[0];
     if (!id) return m;
@@ -39184,6 +39789,10 @@ function renderEditorDash(today) {
 async function loadInvoices() {
   await Promise.all([loadMyInvoices(), hasPermission('invoice.all_view') ? loadAdminInvoices() : Promise.resolve()]);
   document.getElementById('inv-admin-section').style.display = hasPermission('invoice.all_view') ? '' : 'none';
+  // ADR 068: 新しい「クライアントへの請求」を使える人には、旧ボタンの代わりに新しい入口を出す
+  const canClientDocs = hasPermission('client_document.manage') && isSuperAdmin(); // 本人だけ（ほかの admin にも出さない）
+  document.getElementById('inv-client-docs-btn').style.display = canClientDocs ? '' : 'none';
+  document.getElementById('inv-client-old-btn').style.display = canClientDocs ? 'none' : '';
 }
 
 // 新方式の請求書の「ご請求金額」＝報酬の税込（total_amount）＋立替経費（実費）。立替経費は専用の列を持たない
@@ -42564,6 +43173,7 @@ const ROLE_PERM_LIST = [
   { section:'ダッシュボード', key:'dashboard.sales_summary',     label:'売上サマリー閲覧' },
   { section:'ダッシュボード', key:'dashboard.monthly_forecast',  label:'月次予測閲覧' },
   { section:'案件管理',       key:'project.create',              label:'案件・クライアントの新規追加（既存の編集・単価は含まない）' },
+  { section:'案件管理',       key:'project.edit_basic',          label:'案件の基本情報の修正＋クリエイティブ0件の案件の削除（請求タイミング・単価・非表示は含まない）' },
   { section:'案件管理',       key:'project.create_edit',         label:'案件作成・編集' },
   // ADR 037: ディレクターにも単価設定を開放。承認権限が無い人の単価変更は「有効なまま admin 承認待ち」
   { section:'案件管理',       key:'project.pricing_edit',        label:'成果物グループ・単価の編集（承認権限が無ければ承認待ち）' },
@@ -42591,6 +43201,7 @@ const ROLE_PERM_LIST = [
   { section:'チーム管理',     key:'team.delete',                 label:'チーム削除（完全）' },
   { section:'請求管理',       key:'invoice.own',                 label:'自分の請求作成・確認' },
   { section:'請求管理',       key:'invoice.all_view',            label:'全員の請求一覧閲覧' },
+  { section:'請求管理',       key:'client_document.manage',      label:'クライアントへの請求書（最高管理者だけ。ほかの人に付けても見えません）' },
   { section:'オンボーディング', key:'onboarding.page',           label:'オンボーディング管理ページ（新メンバー受け入れ）' },
   { section:'オンボーディング', key:'onboarding.view',           label:'オンボーディング参照のみ（全レコード閲覧・操作不可）' },
   { section:'マスター管理',   key:'master.page',                 label:'マスター管理ページ' },
@@ -48319,7 +48930,30 @@ function cdRoundJump(idx) {
 
 // ADR 008 Phase 4: ファイル名 input の focusout 時に PUT /api/creatives/:id 送信。
 //   変更前後の値が異なる場合のみ送信。サーバ側で Slack 通知（fire-and-forget）が走る。
+// スマホ用の見出し（#cd-m-title）へ、ステータスとファイル名を写す。PC では CSS で非表示なので影響なし。
+function cdSyncMobileTitle() {
+  const st = document.getElementById('cd-m-status');
+  const nm = document.getElementById('cd-m-name');
+  if (st) st.innerHTML = document.getElementById('cd-status-chip')?.innerHTML || '';
+  if (nm) nm.textContent = document.getElementById('cd-filename')?.value || '';
+}
+
+// スマホ: 見出しの ✎ → ファイル名の入力欄を出してそのまま入力できるようにする（保存は従来どおり blur）
+function cdMobileEditName() {
+  const body  = document.getElementById('cd-modal-body');
+  const input = document.getElementById('cd-filename');
+  if (!body || !input) return;
+  body.classList.add('cd-name-editing');
+  body.scrollTop = 0;
+  input.focus();
+}
+
 async function onCreativeFileNameBlur(el) {
+  document.getElementById('cd-modal-body')?.classList.remove('cd-name-editing');
+  try { await _cdSaveFileNameOnBlur(el); } finally { cdSyncMobileTitle(); }
+}
+
+async function _cdSaveFileNameOnBlur(el) {
   if (!el) return;
   el.dataset.editing = '';
   el.style.borderColor = 'transparent';
@@ -48900,6 +49534,9 @@ async function openCreativeDetail(id) {
     const db = document.getElementById('cd-delete-btn');   if (db) db.style.display = 'none';
     // ↩️ 納品を取り消す も同様（再表示は refreshCreativeDeliveryRevertButton）
     const drb = document.getElementById('cd-delivery-revert-btn'); if (drb) drb.style.display = 'none';
+    cdSyncMobileTitle();
+    // スマホはモーダル全体がスクロールする。別のクリエイティブを開いたときだけ先頭へ戻す（同じものの再描画では動かさない）
+    if (currentCreativeDetail?.id !== id) document.getElementById('cd-modal-body').scrollTop = 0;
   } catch (_) {}
 
   // 1.5) extras（files / rounds / custom-fields値）の fetch を payload と同時に発射する。
@@ -48949,6 +49586,7 @@ async function openCreativeDetail(id) {
   }
   const editor = c.creative_assignments?.find(a => ['editor','designer','director_as_editor'].includes(a.role));
   document.getElementById('cd-status-chip').innerHTML = `<span class="status-chip ${statusClass(c.status)}">${c.status}</span>`;
+  cdSyncMobileTitle();
   document.getElementById('cd-project-name').textContent = c.projects?.name || '-';
   const cdAssigneeEl = document.getElementById('cd-assignee');
   if (editor?.users?.full_name) {
@@ -49067,7 +49705,7 @@ async function openCreativeDetail(id) {
       else                { badge = `あと ${diff}日`;            color = '#059669'; }
       return `<span style="${blockStyle}">${labelHtml}` +
         `<span style="display:inline-flex;align-items:center;gap:8px">` +
-          `<span style="font-size:26px;font-weight:800;line-height:1;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;color:var(--text)">${fmt}</span>` +
+          `<span class="cd-dl-date" style="font-size:26px;font-weight:800;line-height:1;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;color:var(--text)">${fmt}</span>` +
           `<span style="font-size:12px;background:${color}14;color:${color};border:0.5px solid ${color}40;border-radius:999px;padding:3px 10px;font-weight:700;white-space:nowrap">${badge}</span>` +
         `</span></span>`;
     }
@@ -49177,6 +49815,8 @@ async function openCreativeDetail(id) {
   document.getElementById('cd-upload-confirm').style.display = 'none';
   document.getElementById('cd-manual-upload-btn').style.display = '';
   uploadFileData = null;
+  // 前に出していた「終わったら送りますか？」パネルを残さない（アップロード中の同じクリエイティブなら出し直す）
+  try { if (typeof cdAutoSubmitOnOpen === 'function') cdAutoSubmitOnOpen(); } catch (_) {}
   // ドロップゾーンのラベルを初期表示に戻す。これを怠ると前回選択したファイル名が
   // 残骸として残り、ユーザーが「ファイルが入っている＝アップロード済み」と誤認したまま
   // 未送信で「Wチェックへ回す」等を押してしまう（バグ報告: 修正版を上げたのに未アップ判定）。
@@ -49333,6 +49973,8 @@ function renderTemplateChevron(c) {
   const currentIdx = items.findIndex(i => i.code === currentCode);
 
   el.style.cssText = 'display:flex;align-items:stretch;width:100%;height:40px';
+  el.classList.toggle('cd-steps-7', items.length === 7);
+  el.classList.toggle('cd-steps-many', items.length > 7);
   el.innerHTML = items.map((it, i) => {
     const done   = currentIdx >= 0 && i < currentIdx;
     const active = i === currentIdx;
@@ -49366,7 +50008,7 @@ function renderTemplateChevron(c) {
       ? `<span style="display:inline-flex;align-items:center;gap:2px;white-space:nowrap;padding:0 4px"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0"><path d="M3 8.5l3.5 3.5 6.5-7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span style="font-size:11px;font-weight:400;color:${tc}">${milestoneMark}${esc(it.label || it.code)}</span></span>`
       : `<span style="font-size:11px;font-weight:${active ? '700' : '400'};white-space:nowrap;padding:0 4px;color:${tc}">${milestoneMark}${esc(it.label || it.code)}</span>`;
 
-    return `<div title="${esc(it.label || it.code)}${it.is_milestone ? '（マイルストーン）' : ''}" style="flex:1;height:40px;background:${bg};clip-path:${clip};display:flex;align-items:center;justify-content:center;margin-left:${ml};position:relative;z-index:${zIdx}">${inner}</div>`;
+    return `<div title="${esc(it.label || it.code)}${it.is_milestone ? '（マイルストーン）' : ''}" class="cd-step${active ? ' is-active' : ''}" style="flex:1;height:40px;background:${bg};clip-path:${clip};display:flex;align-items:center;justify-content:center;margin-left:${ml};position:relative;z-index:${zIdx}">${inner}</div>`;
   }).join('');
 
   // status chip も template ラベルに揃える
@@ -49376,6 +50018,7 @@ function renderTemplateChevron(c) {
     const label = cur?.label || c.status || '-';
     const tone = cur?.is_milestone ? 'background:#0F7C78;color:#fff' : 'background:#E5F4F3;color:#0F7C78';
     chip.innerHTML = `<span class="status-chip" style="${tone};padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600">${esc(label)}</span>`;
+    cdSyncMobileTitle();
   }
 
   _renderTemplateChevronButtons(c, items, currentIdx);
@@ -49540,6 +50183,8 @@ function updateCreativeStepIndicator(status) {
   const A = 14; // arrow depth px
 
   el.style.cssText = 'display:flex;align-items:stretch;width:100%;height:40px';
+  el.classList.toggle('cd-steps-7', STEPS.length === 7);
+  el.classList.remove('cd-steps-many');
   // 管理者だけステッパーのセグメントをクリック可能にする（戻し・前倒し）
   const adminClickable = isTopAdmin();
   el.innerHTML = STEPS.map((s, i) => {
@@ -49564,7 +50209,7 @@ function updateCreativeStepIndicator(status) {
     // 完了済みは「✓ + ステップ名」を併記（どの工程か分かるように）。現在/未到達はラベルのみ。
     const inner = done
       ? `<span style="display:inline-flex;align-items:center;gap:2px;white-space:nowrap;padding:0 2px"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0"><path d="M3 8.5l3.5 3.5 6.5-7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span style="font-size:11px;font-weight:400;color:${tc}">${s.label}</span></span>`
-      : `<span style="font-size:11px;font-weight:${active ? '700' : '400'};white-space:nowrap;padding:0 2px">${s.label}</span>`;
+      : `<span style="font-size:11px;font-weight:${active ? '700' : '400'};white-space:nowrap;padding:0 2px;color:${tc}">${s.label}</span>`;
 
     // admin かつ「現在以外」のセグメントだけクリック可能（強制ジャンプ用）
     const canClick = adminClickable && !active;
@@ -49572,7 +50217,7 @@ function updateCreativeStepIndicator(status) {
       ? ` onclick="adminJumpStatus('${s.statuses[0]}','${s.label}')" title="管理者: ここまで強制的に戻す/進める（理由必須・統計整合性チェック）" style="flex:1;height:40px;background:${bg};clip-path:${clip};display:flex;align-items:center;justify-content:center;margin-left:${ml};position:relative;z-index:${zIdx};cursor:pointer"`
       : ` style="flex:1;height:40px;background:${bg};clip-path:${clip};display:flex;align-items:center;justify-content:center;margin-left:${ml};position:relative;z-index:${zIdx}"`;
 
-    return `<div${clickAttr}>${inner}</div>`;
+    return `<div class="cd-step${active ? ' is-active' : ''}"${clickAttr}>${inner}</div>`;
   }).join('');
 
   // 次のステップボタン更新（プロデューサーなし案件はPチェックをスキップ）
@@ -49857,6 +50502,11 @@ function updateCreativeCommentLabel(status) {
     const _cdUploadTitle = document.getElementById('cd-upload-section-title');
     if (_cdUploadTitle) _cdUploadTitle.textContent = '納品ファイルアップロード';
   }
+
+  // アップロード欄の中身は、このクリエイティブを触れる人（サーバーの perm.can_edit）にだけ出す。
+  // 担当に入っていない人がファイルを選んでも、サーバーが 403 で断る（POST /creatives/:id/upload ほか）。
+  // 欄ごと消すと「なぜ無いのか」が分からないので、欄は残して中身を理由の一文（#cd-upload-denied）に差し替える（CSS）
+  if (uploadSection) uploadSection.classList.toggle('cd-upload-locked', !crCanEdit(currentCreativeDetail));
 }
 
 // 管理者によるステータス強制ジャンプ（戻し含む）
@@ -50120,6 +50770,11 @@ async function advanceCreativeStatus() {
   if (!currentCreativeDetail) return;
   const target = document.getElementById('cd-next-step-btn')?.dataset?.target;
   if (!target) return;
+  // アップロードに続けてチェック依頼を送っている最中は、二重に送らない（cd-auto-submit.js）
+  if (typeof cdAutoSubmitIsSending === 'function' && cdAutoSubmitIsSending()) {
+    showToast('チェック依頼を送っています。少しお待ちください', 'warn');
+    return;
+  }
 
   // 未着手→制作中 は担当者必須
   if (currentCreativeDetail.status === '未着手') {
@@ -56472,6 +57127,7 @@ async function doDCheckTransition() {
         updateCreativeStepIndicator('Dチェック');
         updateCreativeCommentLabel('Dチェック');
         document.getElementById('cd-status-chip').innerHTML = `<span class="status-chip ${statusClass('Dチェック')}">Dチェック</span>`;
+        cdSyncMobileTitle();
         if (statusEl) { statusEl.textContent = '→ Dチェックに移行しました'; statusEl.style.color = 'var(--em-dark)'; }
         // 詳細を再読み込みしてassignmentsを最新化（次回のラベル等に反映）
         // PUT で status / assignments / rounds が変わっているため、payload + extras の
@@ -57923,6 +58579,9 @@ async function cdHandleUploadSuccess(data, version, statusEl) {
   // 次工程への送信は下部フッターのボタン（Wチェックへ回す / Dチェックへ / CL直行 等）に
   // 一本化する。Wチェック対象なのに「Dチェック」と固定表示される誤りも併せて解消。
   // 次工程の判定・コメント必須チェックは各送信ボタンのハンドラ側で行う。
+  // （2026-12-20）代わりに、アップロードの途中から出す「終わったら送りますか？」パネルを追加した。
+  // 行き先は下部フッターのボタンと同じ判定を使うので、上の誤りは起きない（cd-auto-submit.js）。
+  try { if (typeof cdAutoSubmitMarkUploaded === 'function') cdAutoSubmitMarkUploaded(); } catch (_) {}
 }
 
 // ===== 大容量クリエイティブ: Railway を経由しない Resumable 直送（HTTP 502 回避） =====
@@ -58340,12 +58999,18 @@ async function executeUpload() {
     showToast('アップロード中です。完了までお待ちください', 'warn');
     return _cdUploadInFlight;
   }
-  _cdUploadInFlight = _executeUploadInner().finally(() => { _cdUploadInFlight = null; });
-  return _cdUploadInFlight;
+  const run = _executeUploadInner().finally(() => { _cdUploadInFlight = null; });
+  _cdUploadInFlight = run;
+  // アップロードに続けてチェック依頼まで送る予約（cd-auto-submit.js）。成否が決まってから動かす。失敗・キャンセルなら送らない
+  const settled = () => { try { if (typeof cdAutoSubmitOnUploadSettled === 'function') cdAutoSubmitOnUploadSettled(); } catch (_) {} };
+  run.then(settled, settled);
+  return run;
 }
 
 async function _executeUploadInner() {
   if (!uploadFileData || !currentCreativeDetail) return;
+  // 「終わったら ◯◯さんへ送りますか？」のパネル（出してよい場面のときだけ・cd-auto-submit.js）
+  try { if (typeof cdAutoSubmitOnUploadStart === 'function') cdAutoSubmitOnUploadStart(); } catch (_) {}
   const { file, width, height } = uploadFileData;
   const version   = parseInt(document.getElementById('cd-version-num').value) || 1;
   const ext       = file.name.split('.').pop().toLowerCase();
@@ -58611,6 +59276,8 @@ async function cancelLatestUpload(creativeId, fileId, version) {
     // (d) 「Dチェックを行いますか？」バーを必ず閉じる（提出前に取り消したので意味を失う）
     const dcheckBar = document.getElementById('cd-dcheck-confirm');
     if (dcheckBar) dcheckBar.style.display = 'none';
+    // 取り消したファイルについての「チェック依頼を送りますか？」パネルも閉じる（ファイル無しで送らせない）
+    try { if (typeof cdAutoSubmitReset === 'function') cdAutoSubmitReset(); } catch (_) {}
 
     // (e) ファイル一覧を強制再取得（cache-busting で 304/メモリキャッシュを回避）
     //     loadCreativeFiles() 内で _cdFilesCache 再代入 + cdRenderRoundCompare() が走る
@@ -59614,16 +60281,18 @@ async function saveCreativeDetail(overrideStatus, extraBody) {
       try { __cdInitialSnapshot = __cdSnapshotCurrent(); } catch (_) {}
       try { await refreshCreativeInList(_refreshId); } catch (_) {} // 一覧の表示も最新化（モーダルDOMには触れない）
       showToast('下書きを保存しました（このまま作業を続けられます）', 'success');
-      return;
+      return true;
     }
 
     // ステータス遷移を伴う保存 → 従来どおり dirty チェックをバイパスしてモーダルを閉じ、一覧を1件差し替え
     __cdSkipDirtyCheck = true;
     closeModal('modal-creative-detail');
     await refreshCreativeInList(_refreshId); // 全件再フェッチせず1件だけ差し替え
+    return true; // 保存できたかどうかを呼び出し側（cd-auto-submit.js）が知るための戻り値。ほかの呼び出しは見ていない
   } else {
     const e = await res.json();
     showToast('保存エラー: ' + translateError(e?.error), 'error');
+    return false;
   }
 }
 
@@ -61018,6 +61687,7 @@ async function markVerupRead(id) {
     if (row) row.is_read = true;
     renderVerupList();
     loadVerupUnreadCount();
+    window.notificationBell?.announceRead();   // 開いている別タブの件数も合わせる
   } catch (_) {}
 }
 
@@ -61028,6 +61698,7 @@ async function markAllVerupRead() {
     _verupCache.forEach(r => { r.is_read = true; });
     renderVerupList();
     loadVerupUnreadCount();
+    window.notificationBell?.announceRead();
   } catch (_) {}
 }
 
@@ -63336,10 +64007,19 @@ async function msReloadList() {
         const b = quota.budget || {};
         const spent = Math.round(Number(b.spent_jpy) || 0).toLocaleString();
         const budget = Math.round(Number(b.budget_jpy) || 0).toLocaleString();
+        if (b.unknown) {
+          // 使用額を数えられなかった（DB の一時的なエラーなど）。止める側に倒している
+          counter.textContent = '今月のAI解析: ⚠️ 使用額を確かめられないため自動解析を止めています';
+          counter.title = '集計が復旧したら「未解析をまとめて解析」で再開できます。行を選んで「🤖 AI解析する」なら個別に実行できます';
+        } else {
         counter.textContent = `今月のAI解析: ¥${spent} / ¥${budget}（${b.count || 0}件）${b.exceeded ? ' ⚠️ 予算を使い切りました（来月1日に回復）' : ''}`;
         counter.title = b.exceeded
           ? '自動解析と「未解析をまとめて解析」は来月 1 日（日本時間）まで待機します。行を選んで「🤖 AI解析する」なら個別に実行できます。予算は環境変数 MONTHLY_ANALYSIS_BUDGET_JPY で変更できます'
           : '1 解析ごとの概算費用（Gemini のトークン数 × 単価）を月初から合計しています';
+        }
+      } else if (daily.unknown) {
+        counter.textContent = '本日のAI解析: ⚠️ 件数を確かめられないため自動解析を止めています';
+        counter.title = '集計が復旧したら「未解析をまとめて解析」で再開できます。行を選んで「🤖 AI解析する」なら個別に実行できます';
       } else {
         counter.textContent = `本日のAI解析: ${daily.count || 0} / ${daily.limit || 5}${daily.exceeded ? ' ⚠️ 枠を使い切りました（翌0:00 JSTに回復）' : ''}`;
         counter.title = daily.exceeded
@@ -64331,6 +65011,8 @@ async function msAnalyzeAllPending() {
       const leftover = Math.max(0, totalWaiting - started);
       if (started === 0 && totalWaiting === 0) {
         showToast('AI解析待ちの素材はありません', 'info');
+      } else if (started === 0 && r?.quotaUnknown) {
+        showToast(`AI解析の使用額（件数）を確かめられないため、費用が膨らまないよう開始を止めました（待機 ${totalWaiting} 件）。少し時間をおいてもう一度お試しください。急ぐ場合は行を選んで「🤖 AI解析する」で個別に実行できます`, 'info', 9000);
       } else if (started === 0 && r?.quotaMode === 'budget') {
         const b = r.budget || {};
         showToast(`今月のAI解析予算（¥${Math.round(b.spent_jpy || 0).toLocaleString()} / ¥${Math.round(b.budget_jpy || 0).toLocaleString()}）を使い切っているため開始できませんでした（待機 ${totalWaiting} 件）。来月1日（日本時間）に枠が戻ります。急ぐ場合は行を選んで「🤖 AI解析する」で個別に実行できます`, 'info', 9000);
@@ -65225,16 +65907,21 @@ function votStatusBadge(status) {
 <!-- 📝 契約管理（ADR 035）— 順序重要: wizard（共有ヘルパー HFSContract を定義）→ admin -->
 <script src="/js/contract-wizard.js"></script>
 <script src="/js/contract-admin.js"></script>
+<!-- クリエイティブ詳細: アップロードに続けてチェック依頼まで送るパネル -->
+<script src="/js/cd-auto-submit.js"></script>
 <script src="/js/memories.js"></script>
 <!-- 🤝 営業・名刺（ADR 056） -->
 <script src="/js/sales.js"></script>
+<script src="/js/client-documents-calc.js"></script>
+<script src="/js/client-document-stats.js"></script>
+<script src="/js/client-documents.js"></script>
 <!-- 🧾 源泉徴収（ADR 054 §5）: 振込管理の「🧾 源泉徴収」モーダル（集計・スプレッドシート出力） -->
 <script src="/js/withholding.js"></script>
 <script src="/js/payout-prep.js"></script>
 <!-- 🧾 請求書エディタ（ADR 046）: 計算・判定はサーバーと同じ utils/invoice-editor.js を server.js が配信 → 画面 -->
-<script src="/js/invoice-editor-calc.js?v=20261130a"></script>
+<script src="/js/invoice-editor-calc.js?v=20261227a"></script>
 <!-- ?v= は「ご請求金額」に立替経費を含める変更（2026-11-05）を、1 時間のキャッシュを待たずに届けるため -->
-<script src="/js/invoice-editor.js?v=20261130a"></script>
+<script src="/js/invoice-editor.js?v=20261227a"></script>
 
 <!-- 通知UI（Phase 1 段階2）— 順序重要: card → bell → panel → realtime -->
 <!-- card: 描画ヘルパー / bell: バッジ管理 / panel: 開閉 + read-all / realtime: Supabase購読 -->
