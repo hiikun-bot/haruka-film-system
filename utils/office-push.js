@@ -2,6 +2,7 @@
 // ブラウザ各社の無料の仕組みを使う（課金なし）。鍵は初回に自動で作り office_push_keys に置く。
 const supabase = require('../supabase');
 const webpush = require('web-push');
+const N = require('./office-notify');
 
 // お知らせの仕組みが求める連絡先。既定は一般名。変えるときは環境変数で
 const SUBJECT = process.env.OFFICE_PUSH_SUBJECT || 'mailto:webpush@example.com';
@@ -25,10 +26,10 @@ async function getKeys() {
   return keys;
 }
 
-/** userIds の全端末へ送る。使えなくなった端末は消す。失敗しても呼び出し元は止めない。送れた数を返す */
+/** userIds のうち、その種類（tag で見分ける）を受け取る人の全端末へ送る。使えなくなった端末は消す。失敗しても呼び出し元は止めない。送れた数を返す */
 async function pushTo(userIds, payload) {
   try {
-    const ids = [...new Set(userIds)];
+    const ids = await N.wanting([...new Set(userIds)], N.kindOf(payload.tag));
     if (!ids.length) return 0;
     const k = await getKeys();
     const { data, error } = await supabase.from('office_push_subscriptions').select('endpoint, p256dh, auth').in('user_id', ids);

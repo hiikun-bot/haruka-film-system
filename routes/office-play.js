@@ -13,6 +13,7 @@ const { requireSuperAdmin } = require('../auth');
 const U = require('../utils/office');
 const P = require('../utils/office-play');
 const push = require('../utils/office-push');
+const N = require('../utils/office-notify');
 const L = require('../utils/office-lock');
 const { notifyMember } = require('../utils/member-notify');
 const F = require('../utils/office-features');
@@ -114,7 +115,8 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     const far = to.filter((id) => !isHere(id) && !(now - pinged.get(`${kind}:${id}`) < gap)); if (!far.length) return;
     far.forEach((id) => pinged.set(`${kind}:${id}`, now));
     try {
-      const rows = ok(await supabase.from('users').select('id, full_name, nickname, chatwork_dm_id, chatwork_direct_room_id, slack_dm_id').in('id', far).eq('is_active', true));
+      const rows = ok(await supabase.from('users').select('id, full_name, nickname, chatwork_dm_id, chatwork_direct_room_id, slack_dm_id').in('id', await N.wanting(far, kind)).eq('is_active', true));
+      if (!rows.length) return;
       if (all) return await all(rows, `${base}/office/`);
       for (const u of rows) {
         const body = text(U.withSan(U.callName(u)), `${base}/office/`);
