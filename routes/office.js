@@ -6,10 +6,11 @@
 //   POST /sync             … 3 秒ごと。自分の位置を伝え、在室の人と after より新しいチャットを受け取る
 //   POST /leave            … 退室
 //   GET  /messages?peer=   … all（全体）か相手の id。before で古い方へ 50 件ずつ
-//   POST /messages         … {to: null|id, body, near?} near は、近くの相手に吹き出しで話すとき（ADR 067）
+//   POST /messages         … {to: null|id, body, image?, near?} near は、近くの相手に吹き出しで話すとき（ADR 067）
 //   POST /read             … {peer, id} ここまで読んだ
 //   GET  /unread           … 未読の合計（HFS のメニューの赤い数字）
 //   POST /push, /push/off  … この端末でお知らせを受け取る／やめる
+//   GET・POST /notify      … お知らせの種類ごとの設定（本人の分だけ・ADR 081）
 //
 // 個別チャットは、送った人と受け取った人だけが読める。管理者も読めない（req.user.id で絞る。VIEW AS の影響なし）。
 // ただし near で話した言葉は、その瞬間に近くにいた人の画面にも吹き出しで出る（routes/office-talk.js）。
@@ -19,6 +20,7 @@ const supabase = require('../supabase');
 const { requireAuth, isSuperAdminUser } = require('../auth');
 const U = require('../utils/office');
 const push = require('../utils/office-push');
+const N = require('../utils/office-notify');
 const { isAnswer, ZONES } = require('../utils/office-play');
 const { ROOMS, NEAR, REACH, MAX_TALK } = require('../utils/office-talk');
 const F = require('../utils/office-features');
@@ -26,7 +28,7 @@ const F = require('../utils/office-features');
 const router = express.Router();
 router.use(requireAuth);
 
-const COLS = 'id, sender_id, recipient_id, body, kind, created_at';
+const COLS = 'id, sender_id, recipient_id, body, kind, img, created_at';
 const online = new Map();     // user_id → {at, char, code, x, z, face, emote}。サーバーが再起動したら数秒で戻る
 const sent = new Map();       // user_id → 直近 1 分の送信時刻（連投の歯止め）
 let lastAllPush = 0;
@@ -55,6 +57,7 @@ const play = require('./office-play')(router, { wrap, ok, gate, isOnline: watchi
 const talk = require('./office-talk')(router, { wrap, gate, online, isOnline, called: play.called, roomUrls: play.roomUrls });   // 近くで話す・部屋のロック（ADR 067）
 require('./office-quest')(router, { wrap, ok, gate, isOnline: watching, members, bond: play.bond, reach: play.reach, unlockAll: talk.unlockAll });   // クエストボード・機能のスイッチ（ADR 074）
 const tap = require('./office-tap')(router, { wrap, gate, online, isOnline, watching, isHere, inCall: play.inCall, barred: talk.barred });   // 肩をたたく（ADR 077）
+const msg = require('./office-message')(router, { wrap, ok });   // チャットのリアクションと画像（ADR 082）
 const daily = require('./office-daily')(router, { wrap, ok, gate });   // 机に毎日ひとつ届く（ADR 079）
 require('./office-chatwork')(router, { wrap });   // 会議の呼び出しを本人の名前で送る（ADR 075）
 
@@ -80,7 +83,7 @@ router.get('/state', wrap(async (req, res, me) => {
   // 「こんなキャラがほしい」の届け先（最高管理者）。判定に使うメールと役割は、画面へ返さない
   const maker = ok(await supabase.from('users').select('id, full_name, nickname, email, role').eq('is_active', true).eq('role', 'admin')).find((u) => isSuperAdminUser(u));
   res.json({
-    helper: maker && maker.id !== me ? { id: maker.id, name: U.callName(maker) } : null, me, last, closed, boss: isSuperAdminUser(req.user), unread: counts, push_key: keys.public_key, bonds, letters, zones: ZONES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
+    helper: maker && maker.id !== me ? { id: maker.id, name: U.callName(maker) } : null, me, last, closed, boss: isSuperAdminUser(req.user), unread: counts, push_key: keys.public_key, reactions: msg.TYPES, bonds, letters, zones: ZONES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
     members: users.map((u) => ({ id: u.id, name: U.callName(u), char: by.get(u.id)?.char_id || null, code: by.get(u.id)?.char_code || '' })),
   });
 }));
@@ -117,7 +120,7 @@ router.post('/sync', wrap(async (req, res, me) => {
   for (const id of online.keys()) if (!isHere(id)) online.delete(id);
   res.json({
     online: [...online].filter(([id]) => id !== me).map(([id, { at, bg, ...s }]) => ({ id, ...s, st: play.inCall(id) ? 'call' : bg && !['work', 'quiet', 'rest'].includes(s.st) ? 'away' : s.st })),
-    messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me), closed: await F.closed(), ...talk.sync(me), ...tap.sync(me),
+    messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me), closed: await F.closed(), ...talk.sync(me), ...tap.sync(me), reacts: msg.sync(me),
   });
 }));
 
@@ -130,11 +133,14 @@ router.get('/messages', wrap(async (req, res, me) => {
   q = peer === 'all' ? q.is('recipient_id', null) : q.or(`and(sender_id.eq.${me},recipient_id.eq.${peer}),and(sender_id.eq.${peer},recipient_id.eq.${me})`);
   if (Number.isSafeInteger(before) && before > 0) q = q.lt('id', before);
   const rows = ok(await q.order('id', { ascending: false }).limit(50));
-  res.json({ messages: rows.reverse(), more: rows.length === 50 });
+  let reacts = {}; try { reacts = await msg.of(rows.map((r) => r.id)); } catch (e) { console.error('[office] リアクション', e.message); }   // 読めなくても、会話は出す
+  res.json({ messages: rows.reverse().map((r) => ({ ...r, reacts: reacts[r.id] || [] })), more: rows.length === 50 });
 }));
 
 router.post('/messages', wrap(async (req, res, me) => {
-  const body = U.cleanBody(req.body.body); const to = req.body.to ?? null;
+  const image = req.body.image ? msg.clean(req.body.image) : null; const to = req.body.to ?? null;
+  if (req.body.image && !image) return res.status(400).json({ error: 'この画像は送れませんでした。PNG・JPEGなどの画像を選んでください' });
+  const body = U.cleanBody(req.body.body) || (image && !String(req.body.body || '').trim() ? msg.ONLY_IMAGE : null);
   if (!body) return res.status(400).json({ error: `メッセージは1〜${U.MAX_BODY}文字で入れてください` });
   if (to !== null && (!U.isUuid(to) || to === me)) return res.status(400).json({ error: '相手が正しくありません' });
   const now = Date.now(); const recent = (sent.get(me) || []).filter((t) => now - t < 60000);
@@ -143,7 +149,8 @@ router.post('/messages', wrap(async (req, res, me) => {
   if (to && !ok(await supabase.from('users').select('id').eq('id', to).eq('is_active', true).maybeSingle())) return res.status(404).json({ error: '相手が見つかりませんでした' });
   const kind = to && ['ask', 'thanks'].includes(req.body.kind) ? req.body.kind : null;
   const before = to ? ok(await supabase.from('office_messages').select('sender_id, kind').or(`and(sender_id.eq.${me},recipient_id.eq.${to}),and(sender_id.eq.${to},recipient_id.eq.${me})`).order('id', { ascending: false }).limit(20)) : [];
-  const m = ok(await supabase.from('office_messages').insert({ sender_id: me, recipient_id: to, body, kind }).select(COLS).single());
+  const m = ok(await supabase.from('office_messages').insert({ sender_id: me, recipient_id: to, body, kind, ...(image && { img: image.size }) }).select(COLS).single());
+  if (image) await msg.save(m.id, image);
   const near = !!to && req.body.near === true && body.length <= MAX_TALK && talk.close(me, to);
   if (near) talk.say(m);
   res.json({ message: m, near });
@@ -197,6 +204,13 @@ router.post('/push', wrap(async (req, res, me) => {
 router.post('/push/off', wrap(async (req, res, me) => {
   ok(await supabase.from('office_push_subscriptions').delete().eq('user_id', me).eq('endpoint', String(req.body.endpoint || '')));
   res.json({ ok: true });
+}));
+
+router.get('/notify', wrap(async (req, res, me) => res.json({ kinds: N.toList(await N.offOf(me), await F.closed()) })));
+router.post('/notify', wrap(async (req, res, me) => {
+  const { kind, on } = req.body;
+  if (!N.has(kind) || typeof on !== 'boolean') return res.status(400).json({ error: '形が正しくありません' });
+  res.json({ kinds: N.toList(await N.set(me, kind, on), await F.closed()) });
 }));
 
 module.exports = router;

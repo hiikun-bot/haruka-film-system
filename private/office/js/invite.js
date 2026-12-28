@@ -3,8 +3,18 @@
 (() => {
   const O = window.__office, Q = window.officeChat, $ = s => document.querySelector(s); if (!O || !Q) return;
   const draw = () => { const on = Q.has('invite') && !!Q.me(), t = `📍 いまの場所（${O.placeName()}）に招待する`; for (const b of document.querySelectorAll('.inv')) { b.hidden = !on; if (on && b.textContent !== t) b.textContent = t; } }; setInterval(draw, 700);
+  /* 誘い文句：押すたびに変わる（直前と同じものは出さない） */
+  const WORDS = [
+    p => `🎉 みんな、集まれ〜！\nいまバーチャルオフィスの「${p}」にいます！`,
+    p => `いまバーチャルオフィスの「${p}」にいます☕\nよかったら来ませんかー？`,
+    p => `「${p}」あいてますよ〜！\nバーチャルオフィスで、ちょっとおしゃべりしませんか😊`,
+    p => `📣 バーチャルオフィスの「${p}」に集合〜！\nのぞくだけでも大歓迎です！`,
+    p => `いま「${p}」で、だれか来ないかな〜と待ってます👀\nバーチャルオフィス、よかったら遊びに来てください！`,
+    p => `ひと休みしませんか？🍩\nバーチャルオフィスの「${p}」にいるので、気軽にどうぞ〜！`,
+  ];
+  let last = -1; const words = p => { let n; do n = Math.floor(Math.random() * WORDS.length); while (n === last); last = n; return WORDS[n](p); };
   for (const b of document.querySelectorAll('.inv')) b.onclick = async () => {
-    const s = O.state(), n = v => Math.round(v * 10) / 10, text = `いま、バーチャルオフィスの「${O.placeName()}」にいます！\nURLを開くと、となりに来られます👇`, url = `${location.origin}/office/?at=${n(s.x)}_${n(s.z)}`;
+    const s = O.state(), n = v => Math.round(v * 10) / 10, text = `${words(O.placeName())}\n\nここから、となりに来られます👇`, url = `${location.origin}/office/?at=${n(s.x)}_${n(s.z)}`;
     if (matchMedia('(pointer:coarse)').matches && navigator.share) { try { await navigator.share({ text: `${text}\n${url}` }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(`${text}\n${url}`); O.toast('📍 招待の文をコピーしました。Chatworkなどに貼って送ってください'); } catch { prompt('このURLを送ってください', url); }
   };

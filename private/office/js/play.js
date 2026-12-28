@@ -28,11 +28,14 @@
 
   /* ---- 置き手紙 ---- */
   let to = null;
-  function write(id = null) { // 相手が決まっていないとき（ポストから）は、ここで選ぶ
-    to = id; const s = $('#lw-to'); s.hidden = !!id; s.required = !id; s.replaceChildren(new Option('だれに出しますか？', ''), ...Q.people().filter(p => p.id !== Q.me()).sort((a, b) => a.name.localeCompare(b.name, 'ja')).map(p => new Option(Q.san(p.name), p.id))); s.onchange = () => { to = s.value || null; };
-    $('#lw-title').textContent = id ? `${name(id)}の席に置く` : '📮 手紙を出す'; $('#lw-in').value = ''; chips($('#lw-items'), Object.entries(ITEM).map(([k, [i, n]]) => [k, `${i} ${n}`]), 'coffee'); $('#dl-write').showModal(); }
+  const gift = () => { $('#lw-gift').textContent = ITEM[picked($('#lw-items'))][0]; };
+  const face = id => { to = id; const src = O.faceOf(Q.people().find(p => p.id === id)), i = $('#lw-face'); i.hidden = !src; if (src) i.src = src; $('#lw-none').hidden = !!src; $('#lw-title').textContent = `${name(id)}に渡す`; };
+  $('#lw-items').addEventListener('click', gift); $('#lw-other').onclick = () => window.officePick(face); // 書きかけの文は残る
+  function write(id = null) { // 相手が決まっていないとき（ポストから）は、キャラの一覧から選ぶ
+    if (!id) return window.officePick(write);
+    face(id); $('#lw-in').value = ''; $('#lw-hand').className = ''; chips($('#lw-items'), Object.entries(ITEM).map(([k, [i, n]]) => [k, `${i} ${n}`]), 'coffee'); gift(); $('#dl-write').showModal(); }
   $('#ct-letter').onclick = () => write(peer);
-  $('#dl-write form').onsubmit = guard($('#lw-go'), async () => { await Q.api('/letters', { to, item: picked($('#lw-items')), body: $('#lw-in').value }); $('#dl-write').close(); O.toast(`${name(to)}の席に置きました`); });
+  $('#dl-write form').onsubmit = guard($('#lw-go'), async () => { await Q.api('/letters', { to, item: picked($('#lw-items')), body: $('#lw-in').value }); if (!matchMedia('(prefers-reduced-motion:reduce)').matches) { $('#lw-hand').className = 'go'; await new Promise(r => setTimeout(r, 900)); } $('#dl-write').close(); O.toast(`${name(to)}の席に置きました`); });
   function mail() { const n = letters.length; $('#mail').hidden = !n; $('#mail').textContent = `🎁 あなたの席に おみやげが${n}つ　開ける`; O.gifts(n); }
   async function openNext() {
     const l = letters[0]; if (!l) return; const { letter } = await Q.api(`/letters/${l.id}/open`, {}); letters.shift(); mail(); opened = letter.sender_id; const [i, n] = ITEM[letter.item] ?? ITEM.letter;
