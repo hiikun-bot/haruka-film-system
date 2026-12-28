@@ -64,6 +64,16 @@
     if (f) { say(f, 'どうぞ、すわって！', 3); f.emote = null; f.mode = 'break'; f.wait = 6; for (let i = 0; i < 20; i++) { const a = Math.random() * 6.28, x = s.x + Math.sin(a) * 2.6, z = s.z + Math.cos(a) * 2.6; if (!Nav.hit(x, z, .5) && !chairAt(x, z) && go(f, x, z)) break; } } // いつもいる仲間は、席をゆずる
     closeTalk(); goal = null; mark.visible = false; if (!go(me, s.x, s.z)) { if (!closed(s.x, s.z)) toast('そこまで行けませんでした'); return false; } return true;
   }
+  // はじめての練習：近くの空いた椅子と、その画面の上での場所（見えていないときは null）
+  const nearChair = () => { // 円卓の席も入れて、画面に見えている中でいちばん近いもの。見えていなければ、ただ近いもの
+    const far = s => Math.hypot(s.x - P(me).x, s.z - P(me).z), all = [...openChair(P(me).x, P(me).z, 60), ...MEET.seats.map(([x, z], i) => ({ x, z, no: i })).filter(s => !holder(s.no) && !closed(s.x, s.z))].sort((a, b) => far(a) - far(b)); return all.slice(0, 12).find(chairBox) ?? all[0] ?? null;
+  }, sitNear = s => s.no == null ? sitOn(s) : sitAt(s.no), seated = () => !me.path.length && !!(chairOf(me) || sat(me) || perch(me));
+  function chairBox(s) {
+    if (!s || whoAt(s)) return null; const v = new THREE.Vector3(s.x, .45, s.z), far = v.distanceTo(cam.position); v.project(cam); if (v.z > 1 || Math.abs(v.x) > .92 || Math.abs(v.y) > .8) return null;
+    const r = Math.max(26, innerHeight / (2 * Math.tan(cam.fov * Math.PI / 360)) / far * .75), x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
+    const m = new THREE.Vector3(P(me).x, me.height * .5, P(me).z), px = innerHeight / (2 * Math.tan(cam.fov * Math.PI / 360)) / m.distanceTo(cam.position); m.project(cam); if (Math.abs((m.x + 1) / 2 * innerWidth - x) < r * .6 + px * .8 && Math.abs((1 - m.y) / 2 * innerHeight - y) < r * .6 + px * me.height * .55) return null; // 自分のキャラの陰になる椅子は、光らせない
+    return { left: x - r, top: y - r, right: x + r, bottom: y + r, width: r * 2, height: r * 2 };
+  }
   const seatFace = f => sat(f) && inMeet(P(f).x, P(f).z) ? Math.atan2(MEET.at[0] - P(f).x, MEET.at[1] - P(f).z) : perch(f)?.[2] ?? chairOf(f)?.ry;
   function sitAt(i) {
     const f = holder(i); if (f) { toast(`${i + 1}番は、${san(f.d.name)}の席です。ほかの番号を選んでください`); return false; }
@@ -690,7 +700,7 @@
   }
   window.__office = { faceOf, running: () => !!me.run, arrive, placeName, occ: id => occ(id).map(g => g.guest), suiteEnd: () => suiteAt(...end(me))?.id ?? null, still: () => !me.path.length && !keys.size, step: (x, z) => { goal = null; return go(me, x, z); }, beside: () => { if (napping || talk || goal || view.all || acting || me.path.length) return null; const f = guests.filter(g => !g.path.length && dist(g, me) < 2.3 && !closed(P(g).x, P(g).z)).sort((a, b) => dist(a, me) - dist(b, me))[0]; return f?.guest ?? null; },
     pat: id => { const f = guests.find(g => g.guest === id); if (!f) return; turn(me, P(f).x, P(f).z); emote(me, 'pat', 1.5); say(me, 'とんとん', 2.4); setTimeout(() => { emote(f, 'jolt', 1.3); f.bt = 0; }, 450); }, patted: id => { const f = guests.find(g => g.guest === id); if (f) { turn(f, P(me).x, P(me).z); emote(f, 'pat', 1.7); say(f, '👋 とんとん', 5); } emote(me, 'jolt', 1.4); me.bt = 0; if (f && !me.path.length) setTimeout(() => { if (!me.path.length) turn(me, P(f).x, P(f).z); }, 900); },
-    sitOn, chair: () => SEATS.indexOf(chairOf(me)), sitAt, seatAt: () => MEET.seats.indexOf(sat(me)), holder: i => holder(i)?.d.name ?? '', keep, setUsers, onPick: null, restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+    sitOn, sitNear, nearChair, chairBox, seated, chair: () => SEATS.indexOf(chairOf(me)), sitAt, seatAt: () => MEET.seats.indexOf(sat(me)), holder: i => holder(i)?.d.name ?? '', keep, setUsers, onPick: null, restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
     napping: () => napping, setNap: v => { napping = !!v; me.el.classList.toggle('nap', napping); if (napping) { closeTalk(); goal = null; keys.clear(); napPath = me.path; me.emoteT = 0; } },
     working: () => working, hush: () => working || hush, setHush: v => { hush = !!v; }, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); if (P(me).x < 28) go(me, ...me.d.home); } }, draw, deck: DECK, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
     speak: (id, s, hush) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) speak(f, s, hush); }, far: id => { const f = guests.find(g => g.guest === id); return f ? dist(f, me) : Infinity; }, nearby: r => guests.filter(g => dist(g, me) <= r).map(g => g.guest), face: id => { const f = guests.find(g => g.guest === id); if (f && !me.path.length) turn(me, P(f).x, P(f).z); }, shut: setShut, buddy: (id, step) => { buddy = guests.find(g => g.guest === id) ?? null; if (buddy && step) beside(buddy); },
