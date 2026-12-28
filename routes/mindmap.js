@@ -4,7 +4,7 @@
 //
 // mount: server.js で app.use('/api/haruka/mindmaps', …) を harukaRouter より前に置く。
 //
-//   GET    /              … { mine, shared }（木は入れない。shared = ほかの人が公開したもの）
+//   GET    /              … { mine, shared }（木は入れず、大項目の先頭5つの文字だけを preview で返す。shared = ほかの人が公開したもの）
 //   POST   /              … 新規 { title, data, is_template, meeting_at, meeting_url, slides_url }
 //   GET    /:id           … 1件（自分のもの、または公開中のもの）
 //   PUT    /:id           … 保存 { rev, …変えた項目 }。rev が違えば 409（ほかの画面で更新された）
@@ -26,6 +26,12 @@ router.use(requireAuth);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BYTES = 1024 * 1024;
 const LIST_COLS = 'id, owner_id, title, is_template, shared, meeting_at, updated_at';
+const PREVIEW_COLS = LIST_COLS + ', ' + Array.from({ length: 5 }, (_, i) => `b${i}:data->c->${i}->>t`).join(', ');
+const listOut = (r, uid) => {
+  const row = { ...r };
+  const preview = Array.from({ length: 5 }, (_, i) => { const v = row[`b${i}`]; delete row[`b${i}`]; return v; }).filter(v => typeof v === 'string' && v.trim());
+  return { ...out(row, uid), preview };
+};
 const FULL_COLS = LIST_COLS + ', data, meeting_url, slides_url, rev';
 const NOT_FOUND = { error: 'マインドマップが見つかりません（削除されたか、公開が終わっています）' };
 
@@ -83,8 +89,8 @@ router.param('id', (req, res, next, id) => (UUID_RE.test(id) ? next() : res.stat
 router.get('/', wrap(async (req, res) => {
   const uid = req.user.id;
   const [mine, shared] = await Promise.all([
-    supabase.from('mindmaps').select(LIST_COLS).eq('owner_id', uid).is('deleted_at', null).order('updated_at', { ascending: false }).limit(500),
-    supabase.from('mindmaps').select(LIST_COLS).eq('shared', true).neq('owner_id', uid).is('deleted_at', null).order('updated_at', { ascending: false }).limit(200),
+    supabase.from('mindmaps').select(PREVIEW_COLS).eq('owner_id', uid).is('deleted_at', null).order('updated_at', { ascending: false }).limit(500),
+    supabase.from('mindmaps').select(PREVIEW_COLS).eq('shared', true).neq('owner_id', uid).is('deleted_at', null).order('updated_at', { ascending: false }).limit(200),
   ]);
   if (mine.error || shared.error) throw mine.error || shared.error;
   const ids = [...new Set(shared.data.map(r => r.owner_id))];
@@ -95,8 +101,8 @@ router.get('/', wrap(async (req, res) => {
     data.forEach(u => names.set(u.id, { full_name: u.full_name, nickname: u.nickname }));
   }
   res.json({
-    mine: mine.data.map(r => out(r, uid)),
-    shared: shared.data.map(r => ({ ...out(r, uid), owner: names.get(r.owner_id) || null })),
+    mine: mine.data.map(r => listOut(r, uid)),
+    shared: shared.data.map(r => ({ ...listOut(r, uid), owner: names.get(r.owner_id) || null })),
   });
 }));
 

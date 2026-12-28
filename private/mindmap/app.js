@@ -59,6 +59,44 @@
   }
   document.addEventListener('pointerdown', e => { if (!$('menu').contains(e.target)) $('menu').hidden = true; }, true);
 
+  // 濃い文字色と淡い地色の組。枝の移動後も、現在の大項目から色を引き継ぐ。
+  const palette = [ ['#246760','#CBE9E2'], ['#345F7B','#D5E5F0'], ['#725824','#EDE0BD'], ['#824B3B','#EED8CB'], ['#486538','#DCE8CC'], ['#74465F','#EAD5E0'] ];
+  const branchColors = new Map();
+  const colorStyle = id => { const c = branchColors.get(id) || palette[0]; return `--branch:${c[0]};--branch-pale:${c[1]}`; };
+  function setBranchColors() {
+    branchColors.clear();
+    doc.data.c.forEach((n, i) => M.each(n, x => branchColors.set(x.id, palette[i % palette.length])));
+  }
+  // 固定分割のベジェ曲線。接線の法線へ幅を取り、急な枝でも厚みを保つ。
+  function branchPath(x1, y1, x2, y2, rootWidth, tipWidth) {
+    const m = (x1 + x2) / 2, upper = [], lower = [], steps = 20;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps, u = 1 - t;
+      const x = u*u*u*x1 + 3*u*u*t*m + 3*u*t*t*m + t*t*t*x2;
+      const y = u*u*u*y1 + (3*u*u*t)*y1 + (3*u*t*t)*y2 + t*t*t*y2;
+      const dx = 3*u*u*(m-x1) + 3*t*t*(x2-m), dy = 6*u*t*(y2-y1);
+      const length = Math.hypot(dx, dy) || 1, half = (rootWidth + (tipWidth-rootWidth)*t) / 2;
+      const nx = -dy / length * half, ny = dx / length * half;
+      upper.push(`${(x+nx).toFixed(2)},${(y+ny).toFixed(2)}`);
+      lower.push(`${(x-nx).toFixed(2)},${(y-ny).toFixed(2)}`);
+    }
+    return `M${upper.join('L')}L${lower.reverse().join('L')}Z`;
+  }
+  function previewMap(names) {
+    const a = (names || []).slice(0, 6);
+    const lines = a.map((_, i) => {
+      const y = a.length === 1 ? 75 : 20 + i * (110 / (a.length - 1));
+      return `<path d="${branchPath(55,75,116,y,4,1.6)}" fill="${palette[i][0]}"/>`;
+    }).join('');
+    return `<span class="preview" aria-label="大項目の見本"><svg viewBox="0 0 300 150" preserveAspectRatio="none" aria-hidden="true">${lines}</svg><i class="preview-core"></i><span class="preview-branches">${a.length ? a.map((t,i) => `<span style="color:${palette[i][0]}">${esc(t)}</span>`).join('') : '<span class="preview-blank">まだ枝がありません</span>'}</span></span>`;
+  }
+
+  function meetingWhen(iso) {
+    const day = d => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', year:'numeric', month:'2-digit', day:'2-digit' }).format(d);
+    const today = day(new Date()), date = day(new Date(iso));
+    const delta = Math.round((Date.parse(date) - Date.parse(today)) / 86400000);
+    return `${delta === 0 ? '今日' : delta === 1 ? '明日' : delta === 2 ? '明後日' : fmt(iso, { hour:undefined, minute:undefined, weekday:'short' })} ${fmt(iso, { month:undefined, day:undefined })}`;
+  }
   // ---------- 一覧 ----------
   let lists = null, tab = 'maps';
   const ownerName = o => (o && (o.nickname || o.full_name)) || 'メンバー';
@@ -75,9 +113,11 @@
     if (!lists) return;
     const q = $('q').value.trim().toLowerCase();
     const hit = r => !q || r.title.toLowerCase().includes(q);
-    const card = (r, sub, btns) => `<div class="card" data-id="${r.id}"><button class="open"><h3>${esc(r.title)}</h3><p>${sub}</p></button><div class="foot">${r.shared && r.mine ? '<span class="tag">公開中</span>' : ''}<span class="grow"></span>${btns}</div></div>`;
+    const card = (r, sub, btns) => `<div class="card" data-id="${esc(r.id)}"><button class="open">${previewMap(r.preview)}<span class="card-body"><h3>${esc(r.title)}</h3><span class="card-meta">${sub}</span></span></button><div class="foot">${r.shared && r.mine ? '<span class="tag">公開中</span>' : ''}<span class="grow"></span>${btns}</div></div>`;
     const own = '<button data-do="copy">複製</button><button data-do="del">削除</button>';
-    const when = r => (r.meeting_at ? `会議 ${fmt(r.meeting_at)}` : `更新 ${fmt(r.updated_at)}`);
+    // 終わりの時刻は持っていないので、始まって2時間たったら終わったものとして薄くする
+    const past = r => Date.parse(r.meeting_at) + 2 * 3600e3 < Date.now();
+    const when = r => (r.meeting_at ? `<span class="meeting-time ${past(r) ? 'past' : 'upcoming'}">${esc(meetingWhen(r.meeting_at))}</span>` : `更新 ${esc(fmt(r.updated_at))}`);
     let h = '';
     if (tab === 'maps') {
       h = lists.mine.filter(r => !r.is_template && hit(r)).map(r => card(r, when(r), own)).join('')
@@ -86,7 +126,7 @@
       const mine = lists.mine.filter(r => r.is_template && hit(r));
       const base = M.builtinList().filter(b => !q || b.name.toLowerCase().includes(q));
       h = `<div class="group">自分のテンプレート</div>` + (mine.map(r => card(r, when(r), '<button data-do="use">使う</button>' + own)).join('') || '<div class="empty">マップを開いて、メニューの「テンプレートとして保存」を押すと、ここに並びます</div>')
-        + `<div class="group">はじめから入っているもの</div>` + base.map(b => `<div class="card" data-key="${b.key}"><button class="open"><h3>${esc(b.name)}</h3><p>${esc(b.desc)}</p></button><div class="foot"><span class="grow"></span><button data-do="use">使う</button></div></div>`).join('');
+        + `<div class="group">はじめから入っているもの</div>` + base.map(b => `<div class="card" data-key="${esc(b.key)}"><button class="open">${previewMap(M.builtinTree(b.key).c.map(n => n.t))}<span class="card-body"><h3>${esc(b.name)}</h3><span class="card-meta">${esc(b.desc)}</span></span></button><div class="foot"><span class="grow"></span><button data-do="use">使う</button></div></div>`).join('');
     } else {
       h = lists.shared.filter(hit).map(r => card(r, `${esc(ownerName(r.owner))}さん・${when(r)}${r.is_template ? '・テンプレート' : ''}`, '<button data-do="copy">自分用に保存</button>')).join('')
         || '<div class="empty">公開されているマップはありません</div>';
@@ -149,6 +189,8 @@
   const cam = { x: 0, y: 0, k: 1 };
   const stage = $('stage'), world = $('world'), ed = $('ed');
   const ro = () => !doc.mine;
+  // 上部の折り返しや会議リンクの有無に、メモ欄の開始位置も追従する。
+  new ResizeObserver(() => { $('editor').style.setProperty('--bar-height', document.querySelector('.bar').offsetHeight + 'px'); }).observe(document.querySelector('.bar'));
 
   function find(id, n = doc.data, p = null, d = 0) {
     if (n.id === id) return { n, p, d, i: p ? p.c.indexOf(n) : 0 };
@@ -261,8 +303,11 @@
   // ---------- 描く ----------
   function draw() {
     if (!doc) return;
+    setBranchColors();
     const p = M.progress(doc.data);
-    $('e-progress').textContent = p.done ? `${p.done} / ${p.total}` : '';
+    $('e-progress').textContent = `${p.done} / ${p.total}`;
+    $('e-progress').style.setProperty('--progress', `${p.total ? p.done / p.total * 100 : 0}%`);
+    $('e-progress').setAttribute('aria-label', `${p.total}項目中${p.done}項目をチェック`);
     document.querySelector('[data-act=undo]').disabled = !undo.length;
     document.querySelector('[data-act=redo]').disabled = !redo.length;
     const cnt = picking ? chosen().length : 0;
@@ -276,6 +321,10 @@
       live.add(n.id);
       let el = els.get(n.id);
       if (!el) { el = document.createElement('div'); el.dataset.id = n.id; els.set(n.id, el); world.append(el); }
+      const colors = branchColors.get(n.id) || palette[0];
+      if (el._colors !== colors) {
+        el.style.setProperty('--branch', colors[0]); el.style.setProperty('--branch-pale', colors[1]); el._colors = colors;
+      }
       const isEd = editing && editing.id === n.id;
       const cls = ['n', 'd' + Math.min(d, 2), (n.id === sel || picked().has(n.id)) && 'sel', n.done && 'done', !n.t && 'empty', n.fold && 'folded', isEd && 'editing'].filter(Boolean).join(' ');
       if (el.className !== cls) el.className = cls;
@@ -291,22 +340,28 @@
     els.forEach((el, id) => { sizes[id] = { w: el.offsetWidth, h: el.offsetHeight }; });
     ({ pos, box } = M.layout(doc.data, sizes, { gapX: 50, gapY: 16 }));
     let d = '';
-    for (const [n, parent] of vis) {
+    for (const [n, parent, depth] of vis) {
       const q = pos[n.id];
       els.get(n.id).style.transform = `translate(${q.x}px,${q.y}px)`;
       if (!parent) continue;
-      const a = pos[parent.id], x1 = a.x + a.w, y1 = a.y + a.h / 2, y2 = q.y + q.h / 2, m = (x1 + q.x) / 2;
-      d += `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${q.x} ${y2}`;
+      const a = pos[parent.id];
+      const x1 = a.x + a.w, y1 = a.y + (depth > 2 ? a.h - .8 : a.h / 2);
+      const y2 = q.y + (depth > 1 ? q.h - .8 : q.h / 2);
+      const c = branchColors.get(n.id) || palette[0];
+      d += `<path style="fill:${c[0]};stroke:none" d="${branchPath(x1,y1,q.x,y2,depth === 1 ? 5 : depth === 2 ? 2.5 : 1.6,depth === 1 ? 2 : 1.6)}"/>`;
     }
-    $('lines').innerHTML = `<path d="${d}"/>`;
+    $('lines').innerHTML = d;
     placeEd();
   }
   function placeEd() {
     const q = pos[sel], f = q && find(sel);
     if (!f) return;
-    ed.className = 'd' + Math.min(f.d, 2) + (editing ? ' on' : '');
+    ed.className = 'd' + Math.min(f.d, 2) + (editing ? ' on' : '') + (f.n.done ? ' done' : '');
     ed.style.transform = `translate(${q.x}px,${q.y}px)`;
-    ed.style.width = q.w + 1 + 'px'; ed.style.height = q.h + 'px';
+    ed.style.width = q.w + 'px';
+    ed.style.setProperty('--branch', (branchColors.get(sel) || palette[0])[0]);
+    ed.style.setProperty('--branch-pale', (branchColors.get(sel) || palette[0])[1]);
+    ed.style.height = q.h + 'px';
   }
   // リスト: 文字を押すと直せる。＋で足す。左の印をつかんで並べ替える
   let listEdit = null;   // { id, orig, isNew, back }
@@ -317,7 +372,7 @@
       const text = listEdit && listEdit.id === n.id
         ? `<textarea class="rt" rows="1" maxlength="${M.MAX_TEXT}" aria-label="項目の文字">${esc(n.t)}</textarea>`
         : `<span class="rt">${esc(n.t || '（文字なし）')}</span>`;
-      rows.push(`<div class="row l${d}${n.done ? ' done' : ''}${on.has(n.id) ? ' on' : ''}" data-id="${n.id}" data-d="${d}" style="margin-left:${Math.min(d - 1, 8) * 26}px">${ro() ? '' : '<span class="grip" title="つかんで動かす" aria-hidden="true"></span>'}${picking ? `<button class="pk" aria-pressed="${on.has(n.id)}" aria-label="${esc(n.t || '（文字なし）')}を選ぶ"></button>` : ''}<input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}">${text}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}${ro() ? '' : `<button data-plus title="${d === 1 ? 'この中に足す' : 'この下に足す'}" aria-label="${d === 1 ? 'この中に足す' : 'この下に足す'}">＋</button>`}</div>`);
+      rows.push(`<div class="row l${d}${n.done ? ' done' : ''}${on.has(n.id) ? ' on' : ''}" data-id="${esc(n.id)}" data-d="${d}" style="${colorStyle(n.id)};--indent:${Math.min(d - 1, 8)}">${ro() ? '' : '<span class="grip" title="つかんで動かす" aria-hidden="true"></span>'}${picking ? `<button class="pk" aria-pressed="${on.has(n.id)}" aria-label="${esc(n.t || '（文字なし）')}を選ぶ"></button>` : ''}<input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}">${text}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}${ro() ? '' : `<button data-plus title="${d === 1 ? 'この中に足す' : 'この下に足す'}" aria-label="${d === 1 ? 'この中に足す' : 'この下に足す'}">＋</button>`}</div>`);
     });
     $('list').innerHTML = `<div class="li-in"><div class="li-head"><h2>${esc(doc.data.t)}</h2>${ro() || picking || !doc.data.c.length ? '' : '<button class="btn small line" data-pick>選ぶ</button>'}</div>${rows.join('')}${ro() ? '' : '<button class="btn small line" data-top>＋ 見出しを足す</button>'}</div>`;
     const ta = $('list').querySelector('textarea');
@@ -425,16 +480,40 @@
 
   // ---------- 見る位置 ----------
   const applyCam = () => { world.style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.k})`; };
+  // 道具・メモ欄と交差しない、ステージ内の安全な表示領域。
+  function mapViewport() {
+    const r = stage.getBoundingClientRect(), pad = innerWidth < 769 ? 16 : 36;
+    let right = r.width - pad, bottom = r.height - pad, top = pad;
+    for (const id of ['tools', 'zoom', 'side']) {
+      const el = $(id); if (el.hidden || !el.getClientRects().length) continue;
+      const q = el.getBoundingClientRect();
+      if (q.bottom <= r.top || q.top >= r.bottom) continue;
+      if (id === 'zoom' && innerWidth < 769) top = Math.max(top, q.bottom-r.top+pad);
+      else if (id === 'side' && innerWidth >= 769) right = Math.min(right, q.left-r.left-pad);
+      else bottom = Math.min(bottom, q.top-r.top-pad);
+    }
+    return { x: pad, y: top, w: Math.max(80,right-pad), h: Math.max(80,bottom-top) };
+  }
   function fit(first) {
     if (!box || view !== 'map') return;
-    const W = stage.clientWidth, H = stage.clientHeight, pad = 40, foot = ro() ? 0 : 50;
-    const w = box.x1 - box.x0, h = box.y1 - box.y0;
-    let k = Math.min(1.1, (W - pad * 2) / w, (H - pad * 2 - foot) / h);
-    // 開いた直後は、読めない大きさまでは縮めず、中心を左に置いて見せる
-    if (first && k < 0.62) { cam.k = 0.8; cam.x = pad; cam.y = (H - foot) / 2; } else {
-      cam.k = k = Math.max(0.15, k);
-      cam.x = (W - w * k) / 2 - box.x0 * k; cam.y = (H - foot - h * k) / 2 - box.y0 * k;
+    const v = mapViewport(), w = box.x1-box.x0, h = box.y1-box.y0;
+    let bounds = box;
+    let k = Math.min(1.1, v.w/w, v.h/h);
+    if (first && k < .62) {
+      // 初回は中心と大項目を優先し、スマホでも枝の題名まで見せる。
+      const ids = [doc.data.id, ...doc.data.c.map(n => n.id)].filter(id => pos[id]);
+      bounds = { x0: Math.min(...ids.map(id => pos[id].x)), y0: Math.min(...ids.map(id => pos[id].y)), x1: Math.max(...ids.map(id => pos[id].x+pos[id].w)), y1: Math.max(...ids.map(id => pos[id].y+pos[id].h)) };
+      k = Math.min(1, v.w/(bounds.x1-bounds.x0), v.h/(bounds.y1-bounds.y0));
+      // 大きいマップは、読めない大きさまでは縮めず、中心を左に置いて見せる
+      if (k < .6) {
+        const q = pos[doc.data.id];
+        cam.k = .8; cam.x = v.x - q.x*cam.k; cam.y = v.y + v.h/2 - (q.y+q.h/2)*cam.k;
+        return applyCam();
+      }
     }
+    cam.k = Math.max(.15,k);
+    cam.x = v.x + (v.w-(bounds.x1-bounds.x0)*cam.k)/2-bounds.x0*cam.k;
+    cam.y = v.y + (v.h-(bounds.y1-bounds.y0)*cam.k)/2-bounds.y0*cam.k;
     applyCam();
   }
   function zoomAt(k, cx, cy) {
@@ -443,10 +522,10 @@
   }
   function reveal() {
     const q = pos[sel]; if (!q || view !== 'map') return;
-    const W = stage.clientWidth - ($('side').hidden || innerWidth < 769 ? 0 : 320), H = stage.clientHeight, m = 24, foot = innerWidth < 769 ? 120 : 76;
-    const x0 = cam.x + q.x * cam.k, y0 = cam.y + q.y * cam.k, x1 = x0 + q.w * cam.k, y1 = y0 + q.h * cam.k;
-    if (x1 > W - m) cam.x -= x1 - (W - m); if (x0 < m) cam.x += m - x0;
-    if (y1 > H - foot) cam.y -= y1 - (H - foot); if (y0 < m) cam.y += m - y0;
+    const v = mapViewport();
+    const x0 = cam.x+q.x*cam.k, y0 = cam.y+q.y*cam.k, x1 = x0+q.w*cam.k, y1 = y0+q.h*cam.k;
+    if (x1 > v.x+v.w) cam.x -= x1-v.x-v.w; if (x0 < v.x) cam.x += v.x-x0;
+    if (y1 > v.y+v.h) cam.y -= y1-v.y-v.h; if (y0 < v.y) cam.y += v.y-y0;
     applyCam();
   }
   // 入力欄に文字を打つとブラウザが勝手にずらすことがあるので、戻す
@@ -479,7 +558,7 @@
   let picking = false, pickAt = null;
   function setPicking(v) {
     picking = v; $('editor').classList.toggle('picking', v);
-    $('t-pick').hidden = (!touch && !v) || ro(); $('t-pick').textContent = v ? '完了' : '選ぶ'; $('t-n').hidden = !v;
+    $('t-pick').hidden = (!touch && !v) || ro(); $('t-pick').querySelector('.tool-label').textContent = v ? '完了' : '選ぶ'; $('t-n').hidden = !v;
     pickAt = null; if (view === 'list') $('tools').hidden = !v;
     if (v) $('side').hidden = true;
   }
