@@ -96,7 +96,7 @@
 
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   X.ticks.push(dt => {
-    if (!root) return; if (want && X.arrived()) { const k = want, [x, z] = O.pos(); want = false; if (Math.hypot(x - SPOT[k][0], z - SPOT[k][1]) < 3 && !O.picking() && !document.querySelector('dialog[open]')) k === 'post' ? window.officePlay?.write() : open(); }
+    if (!root) return; if (want && X.arrived() && !document.querySelector('dialog[open]')) { const k = want, [x, z] = O.pos(); want = false; if (Math.hypot(x - SPOT[k][0], z - SPOT[k][1]) < 3 && !O.picking()) k === 'post' ? window.officePlay?.write() : open(); }
     age += dt; if (age > 9) { age = 0; if (works.length > 1 && Math.hypot(O.pos()[0] - AT[0], O.pos()[1] - AT[1]) < 18) { at = (at + 1) % works.length; paint(works[at]); } }
     if (screen) { // 前の絵を消す・枠の光をゆっくり明るくする・うしろに自分がいるときは、すけて見えるようにする
       if (fade > 0) { fade = Math.max(0, fade - dt / .9); back.visible = fade > 0; } const [px, pz] = O.pos(), hid = Math.abs(px - AT[0]) < 5 && pz < AT[1] && pz > AT[1] - 7 && Math.cos(O.view.yaw) > .3 && !O.view.all; ghost += ((hid ? .22 : 1) - ghost) * Math.min(1, dt * 6); if (ghost > .995) ghost = 1;

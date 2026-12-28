@@ -107,13 +107,13 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     push.pushTo(to.filter((id) => !isOnline(id)), { title: `${who}が会議に呼んでいます`, body: `${room}${c.note ? `「${c.note}」` : ''}`, tag: 'office-call', url: '/office/' });
     await reach('call', P.PING_MS, to, null, (rows, url) => sendCall(user, rows, room, url));   // 本人の名前 → 全体チャット → 今までどおり（ADR 075）
   }
-  /** オフィスにいない人へ、Chatwork（なければ Slack）の個別で知らせる。all を渡すと、送り方をまるごと任せる */
-  async function reach(kind, gap, to, text, all) {
+  /** オフィスにいない人へ、Chatwork（なければ Slack）の個別で知らせる。all を渡すと、送り方をまるごと任せる。key は「同じ知らせ」を見分ける名前 */
+  async function reach(kind, gap, to, text, all, key = kind) {
     const now = Date.now(); const base = U.appBase();
     if (!base.startsWith('https://') || !U.canAnnounce(now) || !(await F.isOpen('ping'))) return;
     for (const [k, at] of pinged) if (now - at > P.LETTER_PING_MS) pinged.delete(k);
-    const far = to.filter((id) => !isHere(id) && !(now - pinged.get(`${kind}:${id}`) < gap)); if (!far.length) return;
-    far.forEach((id) => pinged.set(`${kind}:${id}`, now));
+    const far = to.filter((id) => !isHere(id) && !(now - pinged.get(`${key}:${id}`) < gap)); if (!far.length) return;
+    far.forEach((id) => pinged.set(`${key}:${id}`, now));
     try {
       const rows = ok(await supabase.from('users').select('id, full_name, nickname, chatwork_dm_id, chatwork_direct_room_id, slack_dm_id').in('id', await N.wanting(far, kind)).eq('is_active', true));
       if (!rows.length) return;

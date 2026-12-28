@@ -6,6 +6,7 @@ const supabase = require('../supabase');
 const KEY = 'office_closed_features';
 const FEATURES = {
   quest: ['🗺 クエストボード', '困っていること・募集していることを貼る板'],
+  ask: ['🙋 ちょっと聞く', 'HFSのホームから、クエストボードに1行で聞く'],
   letter: ['📮 置き手紙とおてがみポスト', '届いている手紙は、閉じたあとも開けられます'],
   screen: ['🎬 作品スクリーン', '納品された作品と「ナイス！」'],
   tree: ['🌱 みんなの木', '話すほど育つ木'],
