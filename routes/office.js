@@ -52,6 +52,7 @@ const members = async () => ok(await supabase.from('users').select('id, full_nam
 const play = require('./office-play')(router, { wrap, ok, gate, isOnline, isHere, noCall, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone) });   // 置き手紙・なかよし度・会議（ADR 066）
 const talk = require('./office-talk')(router, { wrap, gate, online, isOnline, called: play.called, roomUrls: play.roomUrls });   // 近くで話す・部屋のロック（ADR 067）
 require('./office-quest')(router, { wrap, ok, gate, isOnline, members, bond: play.bond, reach: play.reach, unlockAll: talk.unlockAll });   // クエストボード・機能のスイッチ（ADR 074）
+const tap = require('./office-tap')(router, { wrap, gate, online, isOnline, isHere, inCall: play.inCall, barred: talk.barred });   // 肩をたたく（ADR 077）
 require('./office-chatwork')(router, { wrap });   // 会議の呼び出しを本人の名前で送る（ADR 075）
 
 async function unread(me) {
@@ -106,14 +107,14 @@ router.post('/sync', wrap(async (req, res, me) => {
   if (!Number.isSafeInteger(after) || after < 0) return res.status(400).json({ error: '形が正しくありません' });
   if (req.body.bg === true) {   // 別のタブを見ている。席に残すだけで、中身は返さない（同じ人が別の画面で見ていれば、そちらを優先）
     if (!isOnline(me) || Date.now() - online.get(me).at > 5000) online.set(me, { ...U.cleanState(req.body), at: Date.now(), bg: true });
-    return res.json({ online: [], messages: [], last: after, calls: [] });
+    return res.json({ online: [], messages: [], last: after, calls: [], ...tap.peek(me) });
   }
   online.set(me, { ...U.cleanState(req.body), at: Date.now() });
   const rows = ok(await supabase.from('office_messages').select(COLS).or(`recipient_id.is.null,recipient_id.eq.${me},sender_id.eq.${me}`).gt('id', after).order('id').limit(100));
   for (const id of online.keys()) if (!isHere(id)) online.delete(id);
   res.json({
     online: [...online].filter(([id]) => id !== me).map(([id, { at, bg, ...s }]) => ({ id, ...s, st: play.inCall(id) ? 'call' : bg && !['work', 'quiet'].includes(s.st) ? 'away' : s.st })),
-    messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me), closed: await F.closed(), ...talk.sync(me),
+    messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me), closed: await F.closed(), ...talk.sync(me), ...tap.sync(me),
   });
 }));
 
