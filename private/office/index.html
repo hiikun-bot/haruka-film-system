@@ -31,7 +31,7 @@ h1{margin:0;background:var(--teal);color:var(--cream);border-radius:16px;padding
 #mine{display:flex;align-items:center;gap:8px;background:var(--cream);border-radius:18px;padding:5px 16px 5px 8px;box-shadow:0 3px 0 var(--line);font-weight:800;line-height:1.2}#mine img{width:52px;height:52px;object-fit:contain}#mine small{display:block;font-size:13px;font-weight:500}
 #acts{display:flex;gap:8px}
 #keys{position:fixed;left:14px;bottom:88px;margin:0;font-size:13px;line-height:1.5;background:#fffaf0d9;border-radius:12px;padding:7px 13px;z-index:4;pointer-events:none}
-#hint{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--navy);color:var(--cream);box-shadow:0 3px 0 #121c38;z-index:19}#hint:hover{background:#2c3f73}#tap-btn{position:fixed;left:50%;bottom:148px;transform:translateX(-50%);background:#ffcb1f;color:var(--navy);box-shadow:0 3px 0 #d9a400;z-index:19;white-space:nowrap}#tap-btn:disabled{opacity:.6}
+#hint{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--navy);color:var(--cream);box-shadow:0 3px 0 #121c38;z-index:19}#hint:hover{background:#2c3f73}#tap-btn{position:fixed;left:50%;bottom:148px;transform:translateX(-50%);background:#ffcb1f;color:var(--navy);box-shadow:0 3px 0 #d9a400;z-index:19;white-space:nowrap}#tap-btn:disabled{opacity:.6}.inv{width:100%;margin-top:12px;min-height:44px;background:#d9efec;box-shadow:0 3px 0 #a9d3cd;font-size:14px;flex:none}.inv:hover{background:#c9e7e3}
 #talk{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);width:min(760px,calc(100vw - 28px));background:var(--cream);border-radius:26px;padding:18px 22px 18px 200px;min-height:190px;z-index:25;box-shadow:0 5px 0 var(--line),0 14px 34px #22315a40}
 #face{position:absolute;left:10px;bottom:10px;width:184px;height:214px;object-fit:contain;object-position:bottom}
 #talk .offer{background:#d9efec;box-shadow:none}#talk .offer:not(.offer~.offer){background:var(--sun);box-shadow:0 3px 0 #d79f00}#talk h2{margin:0;font-size:23px;line-height:1.2;font-weight:800}#role{margin:1px 0 6px;font-size:14px;font-weight:700;color:var(--deep)}#words{margin:0;font-size:18px;font-weight:700;line-height:1.55;min-height:3.1em}#facts{margin:6px 0 12px;font-size:13px}
@@ -162,6 +162,7 @@ h1 a{color:inherit;text-decoration:none}
 </section>
 <aside id="list" hidden>
   <header><h2>仲間と部屋</h2><button id="list-x">閉じる</button></header>
+  <button type="button" class="inv" hidden></button>
   <input id="find" type="search" placeholder="名前・役割でさがす" aria-label="名前・役割でさがす">
   <h3 id="mates-t" hidden>いま入っているメンバー</h3>
   <ul id="mates" hidden></ul>
@@ -280,5 +281,6 @@ h1 a{color:inherit;text-decoration:none}
 <script src="js/quest.js"></script>
 <script src="js/cw.js"></script>
 <script src="js/tap.js"></script>
+<script src="js/invite.js"></script>
 </body>
 </html>

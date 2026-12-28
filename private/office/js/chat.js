@@ -82,12 +82,13 @@
     ed.close(); O.toast(quiet ? '🌙 そっと入りました。だれにも知らせていません' : 'オフィスに入りました！'); sync().catch(() => { /* 次の回に入る */ });
   }
   $('#en-tell').onclick = () => choose(false); $('#en-quiet').onclick = () => choose(true); ed.addEventListener('cancel', e => { e.preventDefault(); choose(true); });
+  let synced = false;
   async function sync() {
     if (document.hidden && entered) { if (Date.now() - bg > 25000) { bg = Date.now(); await api('/sync', { ...O.state(), st: flag, after: last, bg: true }).then(d => window.officeTap?.sync(d)); } return; } // 別のタブを見ているあいだも、席に残る
     if (document.hidden || O.picking()) return; if (!entered && !asked && !how()) { if (!ed.open) ed.showModal(); return; } bg = 0;
     const s = { ...O.state(), st: flag }, sentAt = Date.now(); const look = s.char + s.code; if (entered !== look) { await api('/enter', s); entered = look; } // キャラを変えたときも、その場で覚えておく（お知らせは1日1回のまま）
     const d = await api('/sync', { ...s, after: last }); last = Math.max(last, d.last); const was = [...on].sort().join(); on = new Set(d.online.map(x => x.id));
-    O.setGuests(d.online.filter(x => people.has(x.id)).map(x => ({ ...x, name: nameOf(x.id), lv: window.officePlay?.level(x.id) }))); if (d.closed && d.closed.join() !== off.join()) stale = true; window.officeTalk?.sync(d, sentAt); take(d.messages); window.officePlay?.calls(d.calls ?? []); window.officeTap?.sync(d); if (!box.hidden && peer === null && was !== [...on].sort().join()) drawPeople();
+    O.setGuests(d.online.filter(x => people.has(x.id)).map(x => ({ ...x, name: nameOf(x.id), lv: window.officePlay?.level(x.id) }))); if (d.closed && d.closed.join() !== off.join()) stale = true; window.officeTalk?.sync(d, sentAt); synced = true; take(d.messages); window.officePlay?.calls(d.calls ?? []); window.officeTap?.sync(d); if (!box.hidden && peer === null && was !== [...on].sort().join()) drawPeople();
   }
   /* 声のかけられ方：会議もOK／チャットだけOK／作業中。作業中は席にすわり、話しかけられても画面は開かず、お知らせも出さない（未読の数だけ増える） */
   const FLAGS = { open: ['📞', '会議もOK', 'チャットも、会議のおさそいも受け取ります'], chat: ['💬', 'チャットだけOK', '会議には呼ばれません。気軽なチャットは受け取ります'], quiet: ['🌙', 'そっといる', '来たことをスマホへ知らせません。会議には呼ばれず、話しかけられても画面は開きません'], work: ['🎧', '作業中', '会議には呼ばれません。話しかけられても画面は開かず、あとで読めます'] };
@@ -126,7 +127,8 @@
   };
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'office-chat' && e.data.peer) open(e.data.peer); });
 
-  window.officeChat = { has: k => !off.includes(k), boss: () => boss, open, close, api, san, nameOf, sync, mark: id => seen.add(id), read: (p, id) => { if (!unread[p]) return; delete unread[p]; badges(); api('/read', { peer: p, id }).catch(() => { /* 次に開いたときに付け直す */ }); }, write: s => { input.value = s; grow(); input.focus(); }, me: () => me, people: () => [...people.values()], isOn: id => on.has(id) };
+  window.officeChat = { entered: () => synced, // みんなの居場所と、鍵のかかった部屋が分かってから true
+     has: k => !off.includes(k), boss: () => boss, open, close, api, san, nameOf, sync, mark: id => seen.add(id), read: (p, id) => { if (!unread[p]) return; delete unread[p]; badges(); api('/read', { peer: p, id }).catch(() => { /* 次に開いたときに付け直す */ }); }, write: s => { input.value = s; grow(); input.focus(); }, me: () => me, people: () => [...people.values()], isOn: id => on.has(id) };
   /* 選ぶ画面：だれがどのキャラか（開くたびに新しくする）と、「ひーくんにお願い」 */
   let helper = null; const roster = d => O.setUsers(d.members.filter(m => m.char).map(m => ({ name: m.name, char: m.char, code: m.code, me: m.id === d.me })));
   O.onPick = () => { $('#p-ask').hidden = !helper; if (helper) $('#p-ask').textContent = `💬 ${san(helper.name)}にお願いする`; if (me) api('/state').then(roster).catch(() => { /* 前の一覧のまま使える */ }); };

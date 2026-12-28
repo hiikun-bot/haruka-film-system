@@ -14,6 +14,7 @@ const FEATURES = {
   bond: ['💛 なかよし度', '閉じても、これまでの分は残ります'],
   care: ['🐰 村人の声かけ', 'ひとりごとと、ねぎらい'],
   tap: ['👋 肩をたたく', 'となりにいる人へ、とんとんと知らせる'],
+  invite: ['📍 場所つきの招待', '「ここにいるよ」のURLで、となりに来てもらう'],
   ping: ['💬 いない人へのお知らせ', 'Chatwork（なければSlack）で、会議・手紙・クエストを知らせる'],
 };
 const clean = (v) => { try { const a = JSON.parse(v); return Array.isArray(a) ? Object.keys(FEATURES).filter((k) => a.includes(k)) : []; } catch { return []; } };
