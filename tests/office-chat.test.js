@@ -41,6 +41,10 @@ test('入室のお知らせは1人1日1回。本人と、もう中にいる人�
   await call(B, '/enter', pos); expect(mockPush.mock.calls[1][0]).toEqual([C.id]);
   expect(mockPush.mock.calls[1][1].title).toBe('見本さんがオフィスに来ました');
 });
+test('「そっと入る」人が来たことは知らせない。同じ日に普通に入り直すと知らせる', async () => {
+  clock.mockReturnValue(Date.parse('2026-01-11T12:00:00+09:00')); await call(A, '/enter', { ...pos, st: 'quiet' }); expect(mockPush).not.toHaveBeenCalled();
+  await call(A, '/enter', { ...pos, st: 'open' }); expect(mockPush).toHaveBeenCalledTimes(1);
+});
 test('夜は入室のお知らせを出さない', async () => {
   clock.mockReturnValue(Date.parse('2026-01-11T23:00:00+09:00')); await call(A, '/enter', pos); expect(mockPush).not.toHaveBeenCalled();
   clock.mockReturnValue(Date.parse('2026-01-12T07:59:00+09:00')); await call(A, '/enter', pos); expect(mockPush).not.toHaveBeenCalled();

@@ -36,7 +36,7 @@ test('知らない印は「会議もOK」に直す', () => {
 });
 test('チャットだけOK・作業中の人は、会議に呼べない。会議もOKの人は呼べる', async () => {
   await at(A);
-  for (const st of ['chat', 'work']) {
+  for (const st of ['chat', 'quiet', 'work']) {
     await at(B, { st }); expect((await seen(A, B.id)).st).toBe(st);
     const r = await call(A, '/calls', { to: [B.id], zone: 'meet' }); expect(r.status).toBe(409); expect(r.error).toContain('まずはチャット');
   }

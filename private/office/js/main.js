@@ -103,20 +103,39 @@
     const b = board(); if (!b) return ''; const q = b.fresh[0] ?? (b.open.length && pickOf(b.open)); if (b.hand) return `「${short(b.hand.title)}」に、${b.hand.who}が手をあげてくれてるよ！`; if (!q) return '';
     return `${b.fresh.length ? '新しい貼り紙だよ！' : ''}${q.who}が「${short(q.title)}」って${q.kind === 'help' ? '困ってるみたい' : '仲間を探してるよ'}`;
   }
-  const CHEER = ['ここまで進めただけでも、すごいことだよ', '完璧じゃなくて大丈夫。まず出してみよう', 'うまくいかない日もあるよ。また明日があるからね', 'だれかに聞くのは、かっこいいことだよ', 'いつも見えないところで、がんばってくれてるよね'];
+  /* 応援係の言葉。山札のように引き、ひとまわりするまで同じ言葉は出ない（引いた分は端末に覚える） */
+  const CHEER = [
+    'ここまで進めただけでも、すごいことだよ', '完璧じゃなくて大丈夫。まず出してみよう', 'うまくいかない日もあるよ。また明日があるからね', 'だれかに聞くのは、かっこいいことだよ', 'いつも見えないところで、がんばってくれてるよね',
+    '今日ここに来ただけで、もう一歩進んでるよ', 'ゆっくりでも、進んでいれば大丈夫', 'あなたのペースが、いちばんいいペースだよ', '小さな「できた」も、ちゃんと数えようね', 'むかしの自分より、ずっとできることが増えてるよ',
+    '迷うのは、よくしたいと思っているからだね', 'ていねいな仕事は、見てくれる人に伝わるよ', '失敗は、次のヒントを見つけた印だよ', 'やり直しは、前より良くなる途中だよ', 'その一本を待っている人が、きっといるよ',
+    'あなたらしさは、作品のいちばんの魅力だよ', '比べるなら、だれかじゃなくて昨日の自分とね', '静かにがんばる人も、とってもかっこいいよ', 'しゃべらなくても、ここにいていいんだよ', '得意なことは、自分では気づきにくいものだよ',
+    '最初の1分だけ、やってみない？動きだすと楽になるよ', 'できない理由より、できたところを見てみよう', '「まあいいか」も、大事な技だよ', '深呼吸をひとつ。はい、上手！', '今日の自分に、まるをひとつあげよう',
+    'がんばりすぎてない？休むのも前に進む力だよ', '大きな木も、はじめは小さな種だったよ', '光を当てるお仕事って、すてきだよね', '続けていること、それがもう才能だよ', 'あなたがいると、チームがあたたかくなるよ',
+    '想像していなかった未来に、いっしょに行こうね', '1つ終わったら、好きな飲みものでお祝いしよう', '今日はうまくいく気がするな。わたしの勘だけどね！', 'ぎゅーっと応援のパワーを送ったよ。届いた？', 'フレー、フレー！ここから応援してるよ', '困ったら、いつでもここに来てね。待ってるよ',
+  ];
+  const TIRED = [
+    'おつかれさま。まずは、肩の力をふーっと抜こう', 'よくここまで来たね。5分だけ休もう', '疲れるのは、それだけ力を出した印だよ', '今日やらなくていいこと、1つ決めちゃおう', '目を閉じて10秒。それだけでも少し楽になるよ', 'あたたかいもの、飲んでおいで', '何もしない時間も、ちゃんと役に立ってるよ', '窓の外を見てみて。遠くを見ると目が休まるよ',
+    '立ち上がって、うーんとのびをしよう', 'しんどいときは、しんどいって言っていいんだよ', '甘いもの、ひとくちどう？', '今日はもう十分がんばったよ。わたしが保証する', '早く寝た日の朝は、いいアイデアが出るよ', '元気がない日があるのは、ふつうのことだよ',
+  ];
+  const STUCK = [
+    '止まったところに、ヒントがあることも多いよ', '一度はなれてみよう。戻ると見え方が変わるよ', 'いちばん小さい作業を、1つだけやってみよう', '「だれに見てほしい？」に戻ってみるのはどう？', 'だれかに話すだけで、答えが出ることもあるよ', 'まず下手に作ってみよう。直すほうが簡単だよ', '15分なやんだら、聞いていい合図だよ',
+    'ほかの人の作品を見てみるのも、いい気分転換だよ', '順番を入れかえると、動きだすかもしれないよ', '全部じゃなくて、最初の3秒だけ考えてみよう', '紙に書き出すと、頭の中がすっきりするよ', '「何に困ってるか」をひとことにしてみよう', '行きづまるのは、むずかしいことに挑んでる印だよ', '答えは1つじゃないよ。どれを選んでも大丈夫',
+  ];
+  const DECK = { cheer: CHEER, tired: TIRED, stuck: STUCK };
+  function draw(k) { const all = DECK[k]; let m; try { m = JSON.parse(store.get('cheer')); } catch { /* 読めなければ、はじめから */ } m = m && typeof m === 'object' ? m : {}; let used = Array.isArray(m[k]) ? m[k] : [], left = all.map((_, i) => i).filter(i => !used.includes(i)); if (!left.length) { const last = used.at(-1); used = []; left = all.map((_, i) => i).filter(i => i !== last); } const i = pickOf(left); m[k] = [...used, i]; store.set('cheer', JSON.stringify(m)); return all[i]; }
   function mutter(job) { // 日本時間の日付と時刻、役割で変わる、ひとりごと
     const { h } = today(); if (h >= 23 || h < 4) return pickOf(['遅くまでありがとう。今日はここまでにしない？', '続きは明日でも大丈夫だよ', 'あたたかくして、ゆっくり休んでね']);
     if (job === 'news') { const s = poster(), b = board(); return s && (b.hand || b.fresh.length || Math.random() < .7) ? s : seasonal(); }
     if (job === 'guide') return pickOf(['使い方でわからないことは、わたしに聞いてね', '床を押すと、好きなところへ歩けるよ', '集中したいときは「作業中」にしておくと安心だよ', ...(isOpen('letter') ? ['いない人には、置き手紙ができるよ'] : []), ...(isOpen('quest') ? ['困りごとは、クエストボードに貼ってみてね'] : [])]);
-    const a = ['ひとりで悩むより、だれかに聞いてみようね', '5分だけ相談、って言いやすいよね', 'ちょっと肩を回してみない？', ...CHEER];
+    const a = ['ひとりで悩むより、だれかに聞いてみようね', '5分だけ相談、って言いやすいよね', 'ちょっと肩を回してみない？'];
     if (h < 10) a.push('おはよう！今日もゆっくりいこう', '朝の一杯がおいしいね'); else if (h === 12) a.push('お昼、なに食べよう？', 'お昼休みにしよう'); else if (h >= 21) a.push('今日もおつかれさま', '早めに休むのも仕事のうちだよ'); else if (h >= 18) a.push('今日はなにが進んだ？', 'ひと息いれようか');
-    return pickOf(a);
+    return Math.random() < .6 ? draw('cheer') : pickOf(a);
   }
   /* 話しかけたときの、役割ごとのひとことと、選べるボタン */
   const OFFER = {
     guide: () => ({ say: 'オフィスの使い方、いっしょにやってみる？知りたいものを選んでね！', acts: [['🔰 はじめから', () => officeGuide.start()], ...Object.entries(window.officeGuide?.TOPICS ?? {}).filter(([, t]) => !t.on || isOpen(t.on)).map(([k, t]) => [t.name, () => officeGuide.start(k)])] }),
     news: () => { const s = poster(); return { say: s || `いまは新しい貼り紙はないよ。${seasonal()}`, acts: board() ? [['📜 クエストボードへ行く', () => officeQuest.walk()]] : [] }; },
-    care: f => ({ say: mutter('care'), acts: [['🌷 はげまして', () => { emote(f, 'cheer', 2); words(pickOf(CHEER)); }, true], ['💬 だれかに相談する', () => officeChat.open(null)]] }),
+    care: f => ({ say: mutter('care'), acts: [...[['🌷 はげまして', 'cheer', ['cheer', 'wave']], ['🍵 ちょっと疲れた', 'tired', ['bow', 'wave']], ['🧩 行きづまった', 'stuck', ['think', 'cheer']]].map(([t, k, e]) => [t, () => { emote(f, pickOf(e), 2); words(draw(k)); }, true]), ['💬 だれかに相談する', () => officeChat.open(null)]] }),
   };
   /* なかよし度のごほうび：レベル2＝ふたりで飛びはねてあいさつ／3＝おそろいの星かざり／5＝記念写真を飾る（どれも自分の画面だけ） */
   const pinMat = new THREE.MeshStandardMaterial({ color: 0xff7f96, roughness: .7 });
@@ -140,7 +159,7 @@
   const boxes = Array.from({ length: 3 }, (_, i) => { const b = new Bag(), c = [0xf7938f, C.yellow, 0x55b98a][i]; b.add(G.box, c, [0, .2, 0], [0, 0, 0], [.4, .4, .4]).add(G.box, C.cream, [0, .2, 0], [0, 0, 0], [.42, .42, .09]).add(G.box, C.cream, [0, .2, 0], [0, 0, 0], [.09, .42, .42]); for (const s of [-1, 1]) b.add(G.ball, C.cream, [s * .09, .46, 0], [0, 0, s * .5], [.1, .06, .06]); const m = b.mesh(plain); m.visible = false; scene.add(m); return m; });
   const gifts = n => boxes.forEach((m, i) => { m.visible = i < n; m.position.set(me.d.home[0] + .95, i === 2 ? .4 : 0, me.d.home[1] + .75 + (i === 1 ? .5 : i === 2 ? .2 : 0)); });
 
-  const ST = { open: '　📞 会議もOK', chat: '　💬 チャットだけOK', work: '　🎧 作業中', away: '　☕ 席をはずし中', call: '　🔴 通話中' }; let working = false;
+  const ST = { open: '　📞 会議もOK', chat: '　💬 チャットだけOK', work: '　🎧 作業中', quiet: '　🌙 そっとしています', away: '　☕ 席をはずし中', call: '　🔴 通話中' }; let working = false, hush = false;
   function setGuests(rows) {
     for (const f of [...guests]) if (!rows.some(r => r.id === f.guest && r.char + r.code === f.look)) { scene.remove(f.root); f.root.traverse(o => o.geometry?.dispose()); f.el.remove(); guests.splice(guests.indexOf(f), 1); if (goal === f) goal = null; }
     for (const r of rows) {
@@ -153,7 +172,7 @@
       }
       const e = f.path.length ? f.path[f.path.length - 1] : [P(f).x, P(f).z];
       if (Math.hypot(e[0] - r.x, e[1] - r.z) > .3 && !go(f, r.x, r.z)) f.root.position.set(r.x, 0, r.z);
-      f.st = r.st ?? ''; const nm = r.name + (ST[f.st] ?? ''); f.nm = nm; if (!sat(me) && f.el.children[1].textContent !== nm) f.el.children[1].textContent = nm; f.el.classList.toggle('quiet', ['work', 'away', 'call'].includes(f.st)); f.el.classList.toggle('chat', f.st === 'chat'); if (!f.path.length) f.face = r.face; if (r.emote && r.emote !== f.sent) react(f, r.emote); f.sent = r.emote; f.lv = r.lv ?? 1; charm(f, f.lv >= 3);
+      f.st = r.st ?? ''; const nm = r.name + (ST[f.st] ?? ''); f.nm = nm; if (!sat(me) && f.el.children[1].textContent !== nm) f.el.children[1].textContent = nm; f.el.classList.toggle('quiet', ['work', 'quiet', 'away', 'call'].includes(f.st)); f.el.classList.toggle('chat', f.st === 'chat'); if (!f.path.length) f.face = r.face; if (r.emote && r.emote !== f.sent) react(f, r.emote); f.sent = r.emote; f.lv = r.lv ?? 1; charm(f, f.lv >= 3);
     }
     residents(); folk.forEach(f => { f.away = f !== me && guests.some(g => g.look === f.d.id); charm(f, f === me && guests.some(g => g.lv >= 3)); });
     const nb = $('#here-n'); nb.hidden = !rows.length; nb.textContent = `${rows.length}人`; if (!$('#list').hidden) drawMates();
@@ -190,13 +209,13 @@
     const nb = board(), top = nb?.fresh[0]?.id ?? 0, told = +store.get('told') || 0; if (top > told && now - came > 25e3 && now - (m.news ?? 0) > 6e5) return { job: 'news', text: poster(), done: () => { m.news = +now; store.set('told', String(top)); store.set('care', JSON.stringify(m)); } };
     if (now - m.at < 36e5) return null; const stay = (now - came) / 6e4, call = user?.call ? (/(さん|ちゃん|くん)$/.test(user.call) ? user.call : user.call + 'さん') + '、' : '', done = k => m.n[k] ?? 0;
     const k = (h >= 22 || h < 5) && stay > 5 && !done('late') ? 'late' : stay > 75 * (done('rest') + 1) && done('rest') < 2 ? 'rest' : stay > 2 && h >= 5 && h < 22 && !done('thanks') ? 'thanks' : stay > 35 && h >= 5 && h < 22 && !done('cheer') ? 'cheer' : null; if (!k) return null;
-    const words = pickOf({ late: ['遅くまで、いつも本当にありがとう。むりしないでね', 'こんな時間までありがとう。あなたのおかげで助かっているよ'], rest: ['長い時間おつかれさま。そろそろ、ひと休みしない？', 'たくさんがんばったね。お茶でも飲んで、少し休もう'], thanks: ['来てくれてありがとう。今日も会えてうれしいな', 'いつもありがとう。困ったら、いつでも声をかけてね'], cheer: ['いい調子だね。応援してるよ！', 'コツコツ進めてて、すごいな。むりせずいこうね'] }[k]);
+    const words = pickOf({ late: ['夜おそくまで、おつかれさま。続きは明日でも大丈夫だよ', 'もうこんな時間。あたたかくして休んでね', '遅くまで、いつも本当にありがとう。むりしないでね', 'こんな時間までありがとう。あなたのおかげで助かっているよ'], rest: ['ずっと集中してたね。立ち上がって、のびをしよう', '目と肩、疲れてない？5分だけお休みしよう', '長い時間おつかれさま。そろそろ、ひと休みしない？', 'たくさんがんばったね。お茶でも飲んで、少し休もう'], thanks: ['顔が見られて、ほっとしたよ。来てくれてありがとう', '今日もよろしくね。ゆっくりしていってね', '来てくれてありがとう。今日も会えてうれしいな', 'いつもありがとう。困ったら、いつでも声をかけてね'], cheer: ['その調子！ここから応援してるよ', '一歩ずつ進んでるね。えらい！', 'いい調子だね。応援してるよ！', 'コツコツ進めてて、すごいな。むりせずいこうね'] }[k]);
     return { job: 'care', text: call + words, done: () => { m.at = +now; m.n[k] = done(k) + 1; store.set('care', JSON.stringify(m)); } };
   }
   // 画面で見て、自分の横に立つ（うしろに隠れない）
   const near = () => { const x = Math.cos(view.yaw), z = -Math.sin(view.yaw), s = [2.1, -2.1, 2.7, -2.7].find(k => { const a = P(me).x + x * k, b = P(me).z + z * k; return !Nav.hit(a, b, .4) && !everyone().some(o => o !== me && o !== carer?.f && Math.hypot(P(o).x - a, P(o).z - b) < APART); }) ?? 2.1; return [P(me).x + x * s, P(me).z + z * s]; };
   function care(dt) {
-    if (!HFS || !isOpen('care') || (careT += dt) < 1) return; careT = 0; const busy = talk || meeting || acting || buddy || goal || !box.hidden || document.querySelector('dialog[open]') || !$('#guide').hidden || !$('#ring').hidden || !$('#chat').hidden;
+    if (!HFS || hush || !isOpen('care') || (careT += dt) < 1) return; careT = 0; const busy = talk || meeting || acting || buddy || goal || !box.hidden || document.querySelector('dialog[open]') || !$('#guide').hidden || !$('#ring').hidden || !$('#chat').hidden;
     if (carer) { // 歩いている途中
       const { f, c, until } = carer; if (f === me || gone(f) || Date.now() > until || busy) { if (f !== me) f.mode = 'back'; carer = null; return; }
       if (!f.path.length && dist(f, me) < 3.4) { f.path = []; turn(f, P(me).x, P(me).z); emote(f, 'bow', 1.8); say(f, c.text, 10); f.bub.className = 'pop'; c.done(); f.mode = 'back'; f.wait = 11; carer = null; } else if (!f.path.length) go(f, ...near()) || (f.mode = 'back', carer = null); return;
@@ -207,7 +226,7 @@
 
   function think(f, dt) { // 自分で動く子の一日
     if (f === me || gone(f) || talk === f || f.mode === 'meet' || f.mode === 'care') return;
-    if (HFS && isOpen('care') && (f.mut = (f.mut ?? 15 + Math.random() * 120) - dt) < 0) { f.mut = 200 + Math.random() * 200; if (dist(f, me) < 14 && !working && !guests.some(g => g.bubT > 0)) say(f, mutter(f.job), 6); }
+    if (HFS && isOpen('care') && (f.mut = (f.mut ?? 15 + Math.random() * 120) - dt) < 0) { f.mut = 200 + Math.random() * 200; if (dist(f, me) < 14 && !working && !hush && !guests.some(g => g.bubT > 0)) say(f, mutter(f.job), 6); }
     if (f.path.length) return; f.wait -= dt; if (f.wait > 0) return;
     if (f.mode === 'home') { // ひとやすみ：近くを散歩するか、カフェへ
       const cafe = Math.random() < .35, desk = f.job === 'news' && board() && window.officeQuest.at, [cx, cz] = desk ? [desk[0], desk[1] + 2.4] : cafe ? [0, 3] : f.d.home, R = desk ? 2.2 : cafe ? 5 : 4; // お知らせ係は、掲示板のまわりにいる
@@ -283,7 +302,7 @@
   const words = s => { let i = 0; clearInterval(typing); $('#words').textContent = ''; typing = setInterval(() => { $('#words').textContent = s.slice(0, ++i); if (i >= s.length) clearInterval(typing); }, 32); };
   function openTalk(f) {
     hideCall();
-    if (f.guest && ['work', 'away', 'call'].includes(f.st) && window.officeChat) { goal = null; me.path = []; turn(me, P(f).x, P(f).z); officeChat.open(f.guest); toast(f.st === 'work' ? `${f.d.name}さんは作業中です。急ぎでなければ、ここに書いておくと、あとで読めます` : f.st === 'call' ? `${f.d.name}さんは通話中です。ここに書いておくと、あとで読めます` : `${f.d.name}さんは席をはずしています。ここに書いておくと、あとで読めます`); return; }
+    if (f.guest && ['work', 'quiet', 'away', 'call'].includes(f.st) && window.officeChat) { goal = null; me.path = []; turn(me, P(f).x, P(f).z); officeChat.open(f.guest); toast(f.st === 'work' ? `${f.d.name}さんは作業中です。急ぎでなければ、ここに書いておくと、あとで読めます` : f.st === 'quiet' ? `${f.d.name}さんは、いま静かにすごしています。ここに書いておくと、あとで読めます` : f.st === 'call' ? `${f.d.name}さんは通話中です。ここに書いておくと、あとで読めます` : `${f.d.name}さんは席をはずしています。ここに書いておくと、あとで読めます`); return; }
     if (f.guest) { const close = f.lv >= 2; goal = null; me.path = []; turn(me, P(f).x, P(f).z); emote(me, close ? 'cheer' : 'wave', 1.8); if (close) { emote(f, 'cheer', 1.8); say(f, 'やっほー！'); } if (window.officeTalk) officeTalk.open(f.guest); else if (window.officeChat) officeChat.open(f.guest); else toast('チャットを準備しています'); return; }
     talk = f; goal = null; me.path = []; f.path = []; f.emote = null; turn(f, P(me).x, P(me).z); turn(me, P(f).x, P(f).z); emote(f, 'wave', 1.8);
     const d = f.d; $('#face').src = pic(d); $('#face').alt = `${d.animal}の${d.name}`; $('#who').textContent = d.name; const o = HFS && f.job ? OFFER[f.job](f) : null; $('#role').textContent = o ? `${d.animal}・オフィスの${JOBS[f.job][0]}` : `${d.animal}・${d.role}${who(d.id) ? `　担当メンバー ${san(who(d.id))}` : ''}`;
@@ -588,7 +607,7 @@
   }
   const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); if (window.HFS_OFFICE) byHash(); else { const skip = store.get('skip'); store.set('skip', ''); if (!skip && !store.get('me')) openPick(); else byHash(); }
   window.__office = { keep, setUsers, onPick: null, restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
-    working: () => working, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...me.d.home); } }, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
+    working: () => working, hush: () => working || hush, setHush: v => { hush = !!v; }, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...me.d.home); } }, draw, deck: DECK, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
     speak: (id, s, hush) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) speak(f, s, hush); }, far: id => { const f = guests.find(g => g.guest === id); return f ? dist(f, me) : Infinity; }, nearby: r => guests.filter(g => dist(g, me) <= r).map(g => g.guest), face: id => { const f = guests.find(g => g.guest === id); if (f && !me.path.length) turn(me, P(f).x, P(f).z); }, shut: setShut, buddy: (id, step) => { buddy = guests.find(g => g.guest === id) ?? null; if (buddy && step) beside(buddy); },
     say: (id, s) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) say(f, s.length > 24 ? s.slice(0, 24) + '…' : s, 5); },
     state: () => { const m = me.d.made && Made.all().find(x => x.id === me.d.id); const e = me.path.length ? me.path[me.path.length - 1] : [P(me).x, P(me).z]; return { char: me.d.id, code: m ? toCode(m.sel) : '', x: me.cast?.x ?? e[0], z: me.cast?.z ?? e[1], face: me.face, emote: me.emoteT > 0 ? me.emote : null }; },

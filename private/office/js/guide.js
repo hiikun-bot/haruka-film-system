@@ -27,14 +27,14 @@
     { t: 'ひとことで大丈夫', p: '「困ってます」か「募集中」を選んで、ひとこと書けば貼れます。いまは「やめる」で閉じましょう。', at: '#dl-quest-new [data-close]', done: () => !$('#dl-quest-new').open },
     { id: 'quest-end', t: 'ボードを閉じよう', p: '気になる依頼書には、ボタンひとつで手をあげられます。「閉じる」を押してください。', at: '#dl-quest [data-close]', done: () => !$('#dl-quest').open },
     { id: 'flag', t: '声のかけられ方を選べます', p: '自分のキャラの横のボタンを押してみましょう。', at: '#flag-btn', done: () => shown('#flags') },
-    { id: 'flag-end', t: '気分に合わせて選ぼう', p: '集中したいときは「作業中」。会議には呼ばれず、話しかけられても画面は開きません。どれかを押してください。あとから何度でも変えられます。', at: '#flags', done: () => !shown('#flags') },
+    { id: 'flag-end', t: '気分に合わせて選ぼう', p: '静かにすごしたいときは「そっといる」、集中したいときは「作業中」。会議には呼ばれず、話しかけられても画面は開きません。どれかを押してください。あとから何度でも変えられます。', at: '#flags', done: () => !shown('#flags') },
     { id: 'fin', t: 'できました！', p: 'ほかにも知りたいことがあったら、いつでも案内係に声をかけてくださいね。', next: 'もどる' },
   ];
   // 案内係から選べる、短いガイド [はじめの段, おわりの段]
   const TOPICS = { chat: { name: '💬 チャット・置き手紙', span: ['chat', 11] }, call: { name: '📞 会議に呼ぶ', span: ['call', 13] }, quest: { name: '📜 クエストボード', on: 'quest', span: ['quest', 'quest-end'] }, flag: { name: '🎧 声のかけられ方', span: ['flag', 'flag-end'] } }; let span = null;
 
   const key = () => 'hvo-guide-' + Q.me(), seen = () => { try { return localStorage.getItem(key()); } catch { return '1'; } }, remember = () => { try { localStorage.setItem(key(), '1'); } catch { /* 覚えられなければ、次も出る */ } };
-  const modal = () => [...document.querySelectorAll('dialog')].find(d => d.open) ?? null, busy = () => O.picking() || !$('#ring').hidden;
+  const modal = () => [...document.querySelectorAll('dialog')].find(d => d.open) ?? null, busy = () => O.picking() || $('#dl-enter').open || !$('#ring').hidden;
   const raise = () => { if (!box.showPopover) return; if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); }; // 開いた小窓より手前に出し直す
 
   function place() {
