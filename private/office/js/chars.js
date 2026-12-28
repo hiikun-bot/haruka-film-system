@@ -300,6 +300,8 @@ function animate(r, pose, t, dt) {
   if (pose === 'cheer') { az = 2.6 + s(t * 14) * .15; bz = -2.6 - s(t * 14) * .15; hop = Math.abs(s(t * 7)) * .32; sway = s(t * 14) * .5; hx = -.12; }
   if (pose === 'think') { bx = -2.05; bz = .42; hz = .2 + s(t * 1.5) * .04; hx = -.1; }
   if (pose === 'idle') { ax = s(t * 1.8) * .05; bx = -.35; }
+  if (pose === 'pat') { bx = -1.75 + s(t * 15) * .4; bz = .15; ax = -.1; lean = .13; hz = .12; sway = s(t * 12) * .5; } // となりの人の肩を、とんとん
+  if (pose === 'jolt') { const j = Math.exp(-(r.bt ?? 0) * 2.6); hop = Math.abs(s((r.bt ?? 0) * 9)) * .4 * j; az = .42 + 1.3 * j; bz = -az; hx = -.2 * j; } // たたかれて、ぴくっ
   // ボタンを押したときの、大げさなリアクション。r.bt＝始めてからの秒数
   let lz = 0, spin = 0, sq = 0; const b = r.bt ?? 0;
   if (pose === 'wave!') { const w = s(b * 10); az = 2.5 + w * .75; bz = -.9; hop = Math.abs(s(b * 5)) * .42; lz = w * .2; hz = -w * .22; sway = w * .9; sq = -.1 * Math.abs(s(b * 5)); }
