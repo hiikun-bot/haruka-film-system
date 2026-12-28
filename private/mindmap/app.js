@@ -265,6 +265,9 @@
     $('e-progress').textContent = p.done ? `${p.done} / ${p.total}` : '';
     document.querySelector('[data-act=undo]').disabled = !undo.length;
     document.querySelector('[data-act=redo]').disabled = !redo.length;
+    const cnt = picking ? chosen().length : 0;
+    for (const a of ['done', 'up', 'down', 'del']) document.querySelector(`[data-act=${a}]`).disabled = picking && !cnt;
+    $('t-n').textContent = `${cnt}個`;
     if (view === 'list') return drawList();
     const live = new Set();
     const vis = [];
@@ -400,7 +403,7 @@
   addEventListener('pointermove', grabMove); addEventListener('pointerup', grabEnd); addEventListener('pointercancel', grabEnd);
 
   function setView(v) {
-    commit(); more.clear(); view = v;
+    commit(); more.clear(); setPicking(false); view = v;
     document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === v));
     const map = v === 'map';
     stage.hidden = $('zoom').hidden = !map; $('list').hidden = map; $('tools').hidden = !map || ro();
@@ -458,6 +461,26 @@
   function chosen(top) {
     const s = picked(); if (!s.size) return find(sel).p ? [sel] : [];
     const out = []; (function w(n) { for (const c of n.c) { const hit = s.has(c.id); if (hit) out.push(c.id); if (!hit || !top) w(c); } })(doc.data); return out;
+  }
+
+  // スマホの「選ぶ」：押すと足す・外す、なぞると囲む、2本指で画面を動かす、選んだ項目の長押しでまとめて移す
+  let picking = false;
+  function setPicking(v) {
+    picking = v; $('editor').classList.toggle('picking', v);
+    $('t-pick').hidden = !touch || ro(); $('t-pick').textContent = v ? '完了' : '選ぶ'; $('t-n').hidden = !v;
+    if (v) $('side').hidden = true;
+  }
+  function togglePicking() {
+    setPicking(!picking); more.clear(); draw(); $('tools').scrollLeft = 0;
+    if (picking) toast('押して選ぶ・なぞって囲む・2本指で動かす');
+  }
+  /** 1つを足す・外す */
+  function toggle(id) {
+    const s = new Set(chosen()); if (!find(id) || !find(id).p) return;
+    if (!s.has(id)) s.add(id);
+    else if (s.size > 1) { s.delete(id); if (sel === id) sel = [...s][0]; }
+    else if (picking) { more.clear(); sel = doc.data.id; return draw(); }      // 0個に戻す
+    pick(s);
   }
 
   /** 選んでいる項目を文章にする */
@@ -552,7 +575,7 @@
     const ids = chosen(true); if (ro() || !ids.length) return;
     const f = find(ids[0]), all = picked().size;
     mark(); ids.forEach(id => { const x = find(id); x.p.c.splice(x.i, 1); }); more.clear();
-    sel = (f.p.c[f.i] || f.p.c[f.i - 1] || f.p).id; changed(); draw(); reveal(); side();
+    sel = picking ? doc.data.id : (f.p.c[f.i] || f.p.c[f.i - 1] || f.p).id; changed(); draw(); if (!picking) reveal(); side();
     if (all || f.n.c.length) toast(all ? `選んだ${all}個を消しました` : '下の項目もまとめて消しました', '元に戻す', () => step(undo, redo));
   }
   function move(dir) {
@@ -592,6 +615,7 @@
     const to = same[same.indexOf(sel) + (key === 'ArrowUp' ? -1 : 1)]; if (to) select(to);
   }
   const acts = {
+    pick: togglePicking,
     child: () => add('child'), sibling: () => add('sibling'), edit: () => startEdit(), note: () => openSide(), done: toggleDone,
     up: () => move(-1), down: () => move(1), del: remove, undo: () => step(undo, redo), redo: () => step(redo, undo),
   };
@@ -641,19 +665,24 @@
     if (mouse || !el) e.preventDefault();
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (ptrs.size === 2) {
-      const [a, b] = [...ptrs.values()]; gesture = { type: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), k: cam.k }; return;
+      const [a, b] = [...ptrs.values()]; clearTimeout(hold);
+      if (gesture && gesture.type !== 'pan') { $('pick').hidden = $('ghost').hidden = true; clearDrop(); draw(); }      // 途中の囲み・移動は取りやめる
+      gesture = { type: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), k: cam.k, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; return;
     }
     if (pan) { commit(); focusEd(); gesture = { type: 'pan', menu: el && e.button !== 1 && el.dataset.id, x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; return; }
     if (e.target.closest('.fold')) { gesture = null; toggleFold(el.dataset.id); return; }
     const plus = mouse && (e.shiftKey || e.metaKey);
     if (el && plus) {      // ⇧・⌘ を押しながらで、1つずつ足す・外す
-      gesture = null; commit(); const id = el.dataset.id, s = new Set(chosen()); if (!find(id) || !find(id).p) return;
-      if (s.has(id) && s.size > 1) { s.delete(id); if (sel === id) sel = [...s][0]; } else s.add(id);
-      pick(s); focusEd(); return;
+      gesture = null; commit(); toggle(el.dataset.id); focusEd(); return;
     }
-    if (!el && mouse) {    // 何もない所からのドラッグは、囲んで選ぶ
+    if ((!el && mouse) || (picking && !mouse)) {    // 何もない所からのドラッグは、囲んで選ぶ
       commit(); focusEd(); const R = stage.getBoundingClientRect();
-      gesture = { type: 'box', x: e.clientX, y: e.clientY, wx: (e.clientX - R.left - cam.x) / cam.k, wy: (e.clientY - R.top - cam.y) / cam.k, base: plus ? chosen() : [], ids: [] }; return;
+      gesture = { type: 'box', x: e.clientX, y: e.clientY, wx: (e.clientX - R.left - cam.x) / cam.k, wy: (e.clientY - R.top - cam.y) / cam.k, base: plus || picking ? chosen() : [], ids: [], tap: picking && el && el.dataset.id };
+      clearTimeout(hold);
+      if (gesture.tap && gesture.base.includes(gesture.tap)) {
+        const g = gesture; hold = setTimeout(() => { if (gesture !== g || g.on || !doc || !find(g.tap)) return; Object.assign(g, { type: 'node', keep: true, id: g.tap }); chosen(true).forEach(id => els.get(id)?.classList.add('drag')); navigator.vibrate?.(15); }, 350);
+      }
+      return;
     }
     const keep = el && mouse && picked().has(el.dataset.id);      // まとめて選んだ項目の1つをつかんだら、全部を動かす
     if (keep) { commit(); focusEd(); } else if (el) select(el.dataset.id); else { commit(); focusEd(); }
@@ -676,8 +705,9 @@
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (gesture.type === 'pinch') {
       const [a, b] = [...ptrs.values()]; if (!b) return;
-      const r = stage.getBoundingClientRect();
-      zoomAt(gesture.k * Math.hypot(a.x - b.x, a.y - b.y) / gesture.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); return;
+      const r = stage.getBoundingClientRect(), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      cam.x += mx - gesture.mx; cam.y += my - gesture.my; gesture.mx = mx; gesture.my = my;      // 2本指のままずらすと、画面も動く
+      zoomAt(gesture.k * Math.hypot(a.x - b.x, a.y - b.y) / gesture.d, mx - r.left, my - r.top); return;
     }
     const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
     if (!gesture.on && Math.hypot(dx, dy) < 6) return;
@@ -728,17 +758,18 @@
     const g = gesture; gesture = null; clearTimeout(hold); stage.classList.remove('pan');
     if (doc && g && g.type === 'box') {
       $('pick').hidden = true;
-      if (e.type === 'pointercancel') draw(); else if (g.on || picked().size) pick([...g.base, ...g.ids]);
+      if (e.type === 'pointercancel') draw(); else if (g.tap && !g.on) toggle(g.tap); else if (g.on || picked().size) pick([...g.base, ...g.ids]);
       return;
     }
     if (doc && g && g.menu && !g.on && e.type === 'pointerup') return nodeMenu(g.menu, e.clientX, e.clientY);      // 動かさずに離したら、メニュー
-    if (doc && g && g.keep && !g.on && e.type === 'pointerup') return select(g.id);
+    if (doc && g && g.type === 'node' && !g.on) els.forEach(x => x.classList.remove('drag'));
+    if (doc && g && g.keep && !g.on && !picking && e.type === 'pointerup') return select(g.id);
     if (!doc || !g || g.type !== 'node' || !g.on) return;
     clearDrop(); els.forEach(x => x.classList.remove('drag')); $('ghost').hidden = true;
     if (g.drop && e.type !== 'pointercancel') place(g.ids, g.drop); else draw();
   }
   addEventListener('pointerup', endPtr); addEventListener('pointercancel', endPtr);
-  stage.addEventListener('dblclick', e => { if (e.target.closest('.n') && !e.target.closest('.fold,.plus,a')) startEdit(); });
+  stage.addEventListener('dblclick', e => { if (!picking && e.target.closest('.n') && !e.target.closest('.fold,.plus,a')) startEdit(); });
 
   // ---------- 手元メモ・リンク ----------
   function openSide() { $('side').hidden = false; side(); if (view === 'map') reveal(); $('s-note').focus(); }
@@ -801,7 +832,7 @@
     const r = await api('/' + doc.id, { method: 'PUT', body: { rev: doc.rev, shared: v } });
     doc.rev = r.rev; doc.shared = v; toast(v ? '公開しました' : '公開をやめました');
   }
-  const keys = () => dialog('キー操作', '<dl class="keys">' + [['Tab', '子を足す'], ['Enter', '下に足す（入力中は決定）'], ['そのまま入力', '文字を書き換える'], ['F2・空白・ダブルクリック', '続きから直す'], ['⇧Enter', '入力中に改行'], ['Delete', '消す'], ['矢印', '選ぶ項目を移る'], ['⌥↑・⌥↓', '順番を入れ替える'], ['⌘Enter', 'チェックを付ける'], ['⌘Z・⇧⌘Z', '戻す・やり直す'], ['⌘C・⌘V', '文章としてコピー・枝として貼り付け'], ['項目の＋', '右は中に、下は次に足す'], ['ドラッグ', '順番を変える・別の枝へ移す（スマホは長押ししてから）'], ['何もない所をドラッグ', '囲んで、まとめて選ぶ'], ['⇧・⌘を押しながらクリック', '1つずつ、選ぶ項目を足す・外す'], ['右クリック', 'その項目のメニューを出す'], ['右ボタンでドラッグ', '画面を動かす'], ['2本指・⌘＋スクロール', '動かす・拡大縮小']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('') + '</dl>');
+  const keys = () => dialog('キー操作', '<dl class="keys">' + [['Tab', '子を足す'], ['Enter', '下に足す（入力中は決定）'], ['そのまま入力', '文字を書き換える'], ['F2・空白・ダブルクリック', '続きから直す'], ['⇧Enter', '入力中に改行'], ['Delete', '消す'], ['矢印', '選ぶ項目を移る'], ['⌥↑・⌥↓', '順番を入れ替える'], ['⌘Enter', 'チェックを付ける'], ['⌘Z・⇧⌘Z', '戻す・やり直す'], ['⌘C・⌘V', '文章としてコピー・枝として貼り付け'], ['項目の＋', '右は中に、下は次に足す'], ['ドラッグ', '順番を変える・別の枝へ移す（スマホは長押ししてから）'], ['何もない所をドラッグ', '囲んで、まとめて選ぶ'], ['⇧・⌘を押しながらクリック', '1つずつ、選ぶ項目を足す・外す'], ['スマホの「選ぶ」', '押して足す・外す、なぞって囲む、長押しでまとめて移す'], ['右クリック', 'その項目のメニューを出す'], ['右ボタンでドラッグ', '画面を動かす'], ['2本指・⌘＋スクロール', '動かす・拡大縮小']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('') + '</dl>');
 
   // ---------- 入口 ----------
   async function route() {

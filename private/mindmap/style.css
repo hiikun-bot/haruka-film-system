@@ -110,6 +110,13 @@ button{cursor:pointer}
 #tools button:hover:not(:disabled){background:var(--mist)}
 #tools button:disabled{opacity:.35;cursor:default}
 #tools .sep{width:1px;height:20px;background:var(--line);margin:0 4px;flex:none}
+#t-pick{color:var(--deep)}
+#t-n{font-size:13px;color:var(--deep);white-space:nowrap;padding:0 8px;font-variant-numeric:tabular-nums}
+.picking #t-pick{background:var(--deep);color:#fff}
+.picking :is([data-act=child],[data-act=sibling],[data-act=edit],[data-act=note],.plus){display:none}
+.picking .fold{pointer-events:none}
+@media (max-width:768px){#toast{width:max-content}}
+.picking .n.d0.sel{box-shadow:none}
 #zoom{position:absolute;right:16px;bottom:18px;display:flex;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;z-index:3}
 #zoom button{border:0;background:none;padding:7px 11px;font-size:13px;font-weight:700;color:var(--deep)}#zoom button:hover{background:var(--mist)}
 #side{position:absolute;right:0;top:51px;bottom:0;width:320px;background:#fff;border-left:1px solid var(--line);padding:14px 18px;z-index:6;overflow:auto;box-shadow:var(--shadow)}
