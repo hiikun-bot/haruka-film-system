@@ -74,6 +74,8 @@ module.exports = function officeTalk(router, { wrap, gate, online, isOnline, cal
     if (!on) { if (k?.zone === zone && k.state === 'wait') knocks.delete(me); return res.json(state(me)); }
     if (!isOnline(me)) return res.status(409).json({ error: 'オフィスに入ってから、もう一度押してください' });
     if (!inside || inside.has(me) || may(me, zone) || (k?.zone === zone && k.state === 'wait')) return res.json(state(me));   // もう入れる・もうノックしている
+    const { cap } = T.ROOMS[zone];
+    if (cap && [...online].filter(([id, p]) => id !== me && isOnline(id) && T.inRoom(zone, p)).length >= cap) return res.status(409).json({ error: '定員いっぱいです。用があるときは、個別チャットで声をかけてください' });
     if (knocked.has(me)) return res.status(429).json({ error: '少し待ってから、もう一度ノックしてください' });
     knocks.set(me, { zone, at: now, state: 'wait' }); knocked.set(me, now);
     res.json(state(me));

@@ -14,6 +14,19 @@ const ROOMS = {
   cafe: { name: 'ひらめきカフェ', box: [-6, -4.6, 6, 5.4] },
   shoot: { name: '撮影スタジオ', box: [14.7, -22.6, 27.4, -4.8] },
   lab: { name: 'AI・システムラボ', box: [14.7, -.4, 27.4, 10.4] },
+  // 鍵つきの部屋（個室棟）。cap=定員。画面の SUITES（haruka-virtual-office の js/office.js）と同じにする
+  solo1: { name: '1人部屋A', cap: 1, box: [28.3, -23.8, 35.3, -19.7] },
+  solo2: { name: '1人部屋B', cap: 1, box: [28.3, -19.3, 35.3, -15.2] },
+  solo3: { name: '1人部屋C', cap: 1, box: [28.3, -14.8, 35.3, -10.7] },
+  solo4: { name: '1人部屋D', cap: 1, box: [28.3, -10.3, 35.3, -6.2] },
+  duo1: { name: '2人部屋A', cap: 2, box: [39.7, -23.8, 46.7, -19.2] },
+  duo2: { name: '2人部屋B', cap: 2, box: [39.7, -18.8, 46.7, -14.2] },
+  duo3: { name: '2人部屋C', cap: 2, box: [39.7, 6.2, 46.7, 10.8] },
+  duo4: { name: '2人部屋D', cap: 2, box: [39.7, 11.2, 46.7, 15.8] },
+  quad1: { name: '4人部屋A', cap: 4, box: [28.3, -1.8, 35.3, 6.8] },
+  quad2: { name: '4人部屋B', cap: 4, box: [28.3, 7.2, 35.3, 15.8] },
+  six1: { name: '6人部屋A', cap: 6, box: [39.7, -13.8, 46.7, -4.2] },
+  six2: { name: '6人部屋B', cap: 6, box: [39.7, -3.8, 46.7, 5.8] },
 };
 const inRoom = (zone, p) => { const b = Object.hasOwn(ROOMS, String(zone)) && ROOMS[zone].box; return !!b && !!p && p.x >= b[0] && p.x <= b[2] && p.z >= b[1] && p.z <= b[3]; };
 const roomOf = (p) => Object.keys(ROOMS).find((z) => inRoom(z, p)) || null;

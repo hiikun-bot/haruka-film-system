@@ -116,3 +116,29 @@ test('形のおかしい入力は断り、長い言葉はまわりに見せな�
   expect((await talk(A, B, 'x'.repeat(T.MAX_TALK + 1))).near).toBe(false);
   expect((await call(A, '/messages', { to: null, body: 'x', near: true })).near).toBe(false);
 });
+
+test('鍵つきの部屋：画面の配置とサーバーの範囲・定員が同じで、部屋どうしが重ならない', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../private/office/js/office.js'), 'utf8');
+  const suites = new Function(`${src.slice(0, src.indexOf('/* 作戦会議室の円卓'))};return SUITES;`)();
+  const mine = Object.entries(T.ROOMS).filter(([, r]) => r.cap);
+  expect(suites.map((s) => s.id).sort()).toEqual(mine.map(([k]) => k).sort());
+  for (const s of suites) {
+    const r = T.ROOMS[s.id]; expect([r.name, r.cap, s.seats.length]).toEqual([s.name, s.cap, s.cap]);
+    s.box.forEach((v, i) => expect(v).toBeCloseTo(r.box[i], 5));
+    for (const [x, z] of s.seats) expect(T.roomOf({ x, z })).toBe(s.id);
+    expect(T.roomOf({ x: s.door[0], z: s.door[1] })).toBe(null);
+  }
+  const all = Object.values(T.ROOMS).map((r) => r.box);
+  all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false)));
+});
+
+test('鍵つきの部屋：1人部屋に鍵をかけると、ほかの人はノックできない。2人部屋は、空きがあればノックできる', async () => {
+  const SOLO = [31.8, -22.2]; const DUO = [41.6, -21.5];
+  await at(A, ...SOLO); await at(B, 37.5, -4);
+  expect((await call(A, '/lock', { zone: 'solo1', on: true })).status).toBe(200);
+  expect((await call(B, '/knock', { zone: 'solo1', on: true })).status).toBe(409);
+  expect((await at(B, 37.5, -4)).locks).toEqual([{ zone: 'solo1', open: false }]);
+  await at(A, 37.5, -4); expect((await at(B, 37.5, -4)).locks).toEqual([]);          // 出ると、自動で開く
+  await at(A, ...DUO); await call(A, '/lock', { zone: 'duo1', on: true });
+  expect((await call(B, '/knock', { zone: 'duo1', on: true })).knock).toMatchObject({ zone: 'duo1', state: 'wait' });
+});

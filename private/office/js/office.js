@@ -1,5 +1,5 @@
 /* オフィスの建物・家具・庭と、歩ける場所の地図（道さがしつき） */
-const WORLD = { x0: -34, x1: 34, z0: -28, z1: 26 };
+const WORLD = { x0: -34, x1: 53, z0: -28, z1: 26 };
 const ZONES = [
   { id: 'meet', name: '作戦会議室', at: [0, -15.5], view: [0, -8.1] },
   { id: 'edit', name: '編集スタジオ', at: [-21, -14], view: [-22, -12.6] },
@@ -9,7 +9,24 @@ const ZONES = [
   { id: 'lab', name: 'AI・システムラボ', at: [21, 5], view: [22, 4.8] },
   { id: 'desk', name: '受付', at: [0, 11], view: [0, 12.6] },
   { id: 'drone', name: 'ドローン広場', at: [13, 20], view: [11, 21] },
+  { id: 'suite', name: '鍵つきの部屋', at: [31.6, -3], view: [37.5, -4] },
 ];
+
+/* 鍵つきの部屋（個室棟）：東側に12室。cap=定員、box=[左, 奥, 右, 手前]（サーバーの utils/office-talk.js と同じにする。jest で確かめている）
+   seats=[x, z, 向き, 机か]、door=[x, z]（通路に面した入口） */
+const SUITES = (() => {
+  const row = (side, list) => list.map(([id, name, cap, z0, z1]) => {
+    const cx = side < 0 ? 31.8 : 43.2, z = (z0 + z1) / 2, E = Math.PI / 2, pair = q => [[cx - 2.1, z + q, E], [cx + 2.1, z + q, -E]];
+    const seats = cap === 1 ? [[cx, z0 + 1.75, 0, true]] : cap === 2 ? [[cx - 1.55, z, E], [cx + 1.55, z, -E]] : (cap === 4 ? [-1.1, 1.1] : [-2.1, 0, 2.1]).flatMap(pair);
+    return { id, name, cap, cx, z, z0, z1, side, seats, box: [cx - 3.5, z0 + .2, cx + 3.5, z1 - .2], door: [side < 0 ? 35.5 : 39.5, z] };
+  });
+  return [
+    ...row(-1, [['solo1', '1人部屋A', 1, -24, -19.5], ['solo2', '1人部屋B', 1, -19.5, -15], ['solo3', '1人部屋C', 1, -15, -10.5], ['solo4', '1人部屋D', 1, -10.5, -6]]),
+    ...row(1, [['duo1', '2人部屋A', 2, -24, -19], ['duo2', '2人部屋B', 2, -19, -14], ['duo3', '2人部屋C', 2, 6, 11], ['duo4', '2人部屋D', 2, 11, 16]]),
+    ...row(-1, [['quad1', '4人部屋A', 4, -2, 7], ['quad2', '4人部屋B', 4, 7, 16]]),
+    ...row(1, [['six1', '6人部屋A', 6, -14, -4], ['six2', '6人部屋B', 6, -4, 6]]),
+  ];
+})();
 
 /* 作戦会議室の円卓：メンバー全員（30人）が、顔を見ながら囲める。北側は、スクリーンの前に立つ人のためにあけてある */
 const MEET = (() => {
@@ -65,15 +82,15 @@ const Nav = {
 };
 
 function buildOffice(scene, felt) {
-  const S = new Bag(), L = new Bag(), PI = Math.PI, B = PI / 2;        // S=動かない家具  L=光る部分
+  let S = new Bag(); const L = new Bag(), PI = Math.PI, B = PI / 2;        // S=動かない家具  L=光る部分
   const wood = 0xc98f57, wood2 = 0x9b6738, wallC = 0xf6ead6, metal = 0x59606e;
   const at = (x, z, ry, fn) => { const m = new THREE.Matrix4().makeRotationY(ry).setPosition(x, 0, z); S.base = L.base = m; fn(); S.base = L.base = new THREE.Matrix4(); };
   const canvas = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
 
   /* 地面（フェルトの台座）と床 */
-  S.add(G.box, 0x7fb069, [0, -.6, -1], [0, 0, 0], [70, 1, 56]).add(G.box, C.cream, [0, -1.25, -1], [0, 0, 0], [70.6, .35, 56.6]).add(G.box, wood2, [0, -1.9, -1], [0, 0, 0], [69, 1, 55]);
-  for (let i = 0; i < 68; i++) for (const z of [-28.4, 26.4]) S.add(G.box, C.white, [-33.5 + i, -.095, z], [0, 0, 0], [.5, .02, .09]);
-  for (let i = 0; i < 54; i++) for (const x of [-34.4, 34.4]) S.add(G.box, C.white, [x, -.095, -27.5 + i], [0, 0, 0], [.09, .02, .5]);
+  S.add(G.box, 0x7fb069, [9.5, -.6, -1], [0, 0, 0], [89, 1, 56]).add(G.box, C.cream, [9.5, -1.25, -1], [0, 0, 0], [89.6, .35, 56.6]).add(G.box, wood2, [9.5, -1.9, -1], [0, 0, 0], [88, 1, 55]);
+  for (let i = 0; i < 87; i++) for (const z of [-28.4, 26.4]) S.add(G.box, C.white, [-33.5 + i, -.095, z], [0, 0, 0], [.5, .02, .09]);
+  for (let i = 0; i < 54; i++) for (const x of [-34.4, 53.4]) S.add(G.box, C.white, [x, -.095, -27.5 + i], [0, 0, 0], [.09, .02, .5]);
   const plank = canvas(512, 512, (g) => { const col = ['#e5b983', '#deb079', '#ebc18d', '#d9a970']; for (let r = 0; r < 8; r++) for (let q = -1; q < 3; q++) { g.fillStyle = col[(r * 3 + q * 5 + 9) % 4]; g.fillRect(q * 256 + (r % 2) * 128, r * 64, 254, 62); } });
   plank.wrapS = plank.wrapT = THREE.RepeatWrapping; plank.repeat.set(10.5, 7.5);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(56, 40), new THREE.MeshStandardMaterial({ map: plank, roughness: .85 })); floor.rotation.x = -B; floor.position.z = -4; floor.receiveShadow = true; scene.add(floor);
@@ -96,11 +113,11 @@ function buildOffice(scene, felt) {
     const m = W.mesh(felt); m.position.set(x, 0, z); m.rotation.y = ry; scene.add(m); walls.push({ m, nx, nz, d: Math.abs(nx ? x : z) });
     S.base = new THREE.Matrix4().makeRotationY(ry).setPosition(x, 0, z); for (const [cx, l] of seg) S.add(G.box, wallC, [cx, .16, 0], [0, 0, 0], [l, .32, .3]); S.base = new THREE.Matrix4();
   };
-  wall(56, 0, -1, 0, -24, 0); wall(56, 0, 1, 0, 16, 0, 5); wall(40, -1, 0, -28, -4, B); wall(40, 1, 0, 28, -4, B);
-  Nav.block(0, -24, 56.4, .5); Nav.block(-28, -4, .5, 40.4); Nav.block(28, -4, .5, 40.4); Nav.block(-15.25, 16, 25.5, .5); Nav.block(15.25, 16, 25.5, .5);
+  wall(56, 0, -1, 0, -24, 0); wall(56, 0, 1, 0, 16, 0, 5); wall(40, -1, 0, -28, -4, B); wall(40, 1, 0, 28, -4, B, 3);
+  Nav.block(0, -24, 56.4, .5); Nav.block(-28, -4, .5, 40.4); Nav.block(28, -14.85, .5, 18.7); Nav.block(28, 6.85, .5, 18.7); Nav.block(-15.25, 16, 25.5, .5); Nav.block(15.25, 16, 25.5, .5);
 
   /* 低い仕切り */
-  const part = (x, z, w, d) => { S.add(G.box, 0xeed9b8, [x, .5, z], [0, 0, 0], [w, 1, d]).add(G.box, C.teal, [x, 1.03, z], [0, 0, 0], [w + .1, .1, d + .1]); Nav.block(x, z, w, d); };
+  const part = (x, z, w, d, h = 1) => { S.add(G.box, 0xeed9b8, [x, h / 2, z], [0, 0, 0], [w, h, d]).add(G.box, C.teal, [x, h + .03, z], [0, 0, 0], [w + .1, .1, d + .1]); Nav.block(x, z, w, d); };
   for (const s of [-1, 1]) { part(s * 13.6, -16, .24, 15.6); part(s * 13.6, -3.6, .24, 3.2); part(s * 13.6, 6.8, .24, 6.4); part(s * 25, -2.4, 5.6, .24); part(s * 16.4, -2.4, 5.4, .24); part(s * 8.3, -6.3, 10.4, .24); }
 
   /* 家具 */
@@ -142,7 +159,7 @@ function buildOffice(scene, felt) {
   at(-16.1, 12.4, 0, () => { S.add(G.box, wood, [0, .9, 0], [.12, 0, 0], [1.9, 1.4, .08]).add(G.box, 0xfffaf0, [0, .92, .06], [.12, 0, 0], [1.7, 1.2, .04]); [0xf0a58f, C.teal, C.yellow, 0xa57fce].forEach((c, i) => S.add(G.ball, c, [-.45 + i * .3, .9 + (i % 2) * .22, .1], [0, 0, 0], [.22, .22, .02])); }); Nav.block(-16.1, 12.4, 2, .6);
   at(-21.5, 12.6, 0, () => { S.add(G.box, wood, [0, .6, 0], [0, 0, 0], [4, .12, 1.5]); for (const s of [-1, 1]) S.add(G.box, wood2, [s * 1.7, .3, 0], [0, 0, 0], [.14, .6, 1.2]); for (let i = 0; i < 12; i++) S.add(G.box, screens[i % 5], [-1.6 + (i % 6) * .62, .68 + (i % 2) * .01, i < 6 ? -.3 : .3], [0, i * .7, 0], [.42, .02, .3]); }); Nav.block(-21.5, 12.6, 4, 1.5);
   for (let i = 0; i < 4; i++) { const x = 17.2 + i * 1.5; S.add(G.box, 0x3b4457, [x, 1.1, 12.9], [0, 0, 0], [1.2, 2.2, .9]); for (let k = 0; k < 6; k++) { S.add(G.box, 0x4d5870, [x, .35 + k * .32, 13.36], [0, 0, 0], [1.04, .22, .03]); L.add(G.box, k % 3 === i % 3 ? C.yellow : 0x68e0b8, [x + .36, .35 + k * .32, 13.39], [0, 0, 0], [.1, .06, .02]).add(G.box, 0x4fc3e8, [x + .2, .35 + k * .32, 13.39], [0, 0, 0], [.08, .06, .02]); } } Nav.block(19.45, 12.9, 5.8, 1);
-  plant(27, 11, 1); plant(14.6, 10.8, .9); rack(27.4, 4.6, -B, 4); plant(27, -3.4, .9);
+  plant(27, 11, 1); plant(14.6, 10.8, .9); rack(27.4, 4.6, -B, 4); plant(27, -1.3, .9);
   // 撮影スタジオ：背景紙・ライト・三脚
   at(21, -22.6, 0, () => { S.add(G.box, 0x8fd0c8, [0, 1.6, 0], [0, 0, 0], [7, 3.2, .08]).add(G.box, 0x8fd0c8, [0, .03, 1.9], [0, 0, 0], [7, .05, 3.8]).add(G.cyl, metal, [0, 3.2, .05], [0, 0, B], [.1, 7.4, .1]).add(STAR, C.yellow, [0, 1.9, .1], [0, 0, 0], .75); S.add(G.cyl, wood, [0, .22, 1.6], [0, 0, 0], [.55, .44, .55]).add(G.cyl, C.teal, [0, .47, 1.6], [0, 0, 0], [.6, .1, .6]); }); Nav.block(21, -22.6, 7.2, .5); Nav.block(21, -21, 1.1, 1.1);
   for (const s of [-1, 1]) { const x = 21 + s * 4.4, z = -19.2; S.add(G.cyl, metal, [x, 1.1, z], [0, 0, 0], [.05, 2.2, .05]); for (let i = 0; i < 3; i++) S.add(G.cyl, metal, [x + Math.cos(i * 2.1) * .3, .2, z + Math.sin(i * 2.1) * .3], [Math.sin(i * 2.1) * -.8, 0, Math.cos(i * 2.1) * .8], [.035, .7, .035]); S.add(G.box, C.dark, [x, 2.3, z], [.3, -s * .6, 0], [1.1, .85, .3]); L.add(G.box, 0xfff2c8, [x - s * .09, 2.25, z - .14], [.3, -s * .6, 0], [1, .75, .1]); Nav.block(x, z, .7, .7); }
@@ -164,7 +181,7 @@ function buildOffice(scene, felt) {
   /* 庭 */
   for (let i = 0; i < 5; i++) S.add(G.cyl, 0xe8dcc6, [Math.sin(i * 2) * .5, -.08, 17.6 + i * 1.7], [0, i, 0], [1.2, .06, .8]);
   const tree = (x, z, k, c) => { S.add(G.cyl, wood2, [x, .5 * k, z], [0, 0, 0], [.2 * k, 1.2 * k, .2 * k]); for (const [a, b, r] of [[0, 1.7, .95], [.5, 1.35, .7], [-.5, 1.4, .72], [.1, 2.4, .66]]) S.add(G.ball, c, [x + a * k, b * k, z + a * .5 * k], [0, 0, 0], r * k); Nav.block(x, z, .7, .7); };
-  tree(-32, -25, 1.4, 0x4b9a5b); tree(-31.4, -15, 1.2, 0x5aa866); tree(-31.6, -5, 1.1, 0xf2b0b8); tree(-32, 6, 1.3, 0x5aa866); tree(-31, 18, 1.4, 0x4b9a5b); tree(-22.6, 23.6, 1.2, 0xf2b0b8); tree(-6, 24.2, 1, 0x5aa866); tree(31.6, -23, 1.3, 0x5aa866); tree(31.4, -12, 1.1, 0xf2b0b8); tree(32, -1, 1.2, 0x4b9a5b); tree(31.6, 10, 1.1, 0xf2b0b8); tree(32, 23, 1.3, 0x4b9a5b); tree(-13, -26.4, 1, 0x4b9a5b); tree(12, -26.4, 1.1, 0x5aa866);
+  tree(-32, -25, 1.4, 0x4b9a5b); tree(-31.4, -15, 1.2, 0x5aa866); tree(-31.6, -5, 1.1, 0xf2b0b8); tree(-32, 6, 1.3, 0x5aa866); tree(-31, 18, 1.4, 0x4b9a5b); tree(-22.6, 23.6, 1.2, 0xf2b0b8); tree(-6, 24.2, 1, 0x5aa866); tree(50.6, -23, 1.3, 0x5aa866); tree(50.4, -12, 1.1, 0xf2b0b8); tree(51, -1, 1.2, 0x4b9a5b); tree(50.6, 10, 1.1, 0xf2b0b8); tree(51, 23, 1.3, 0x4b9a5b); tree(33, 23.4, 1.1, 0x5aa866); tree(-13, -26.4, 1, 0x4b9a5b); tree(12, -26.4, 1.1, 0x5aa866);
   for (let i = 0; i < 56; i++) { const a = i * 12.9898, x = ((Math.sin(a) * 43758.5) % 1) * 33, s = i % 2 ? 1 : -1, z = i % 3 ? 17.4 + Math.abs((Math.sin(a * 3) * 9631) % 1) * 7.6 : -26.5; if (Math.abs(x) < 2.6 || Math.hypot(x - 13, z - 20.6) < 4.6 || Math.hypot(x * s + 14, z - 21.4) < 2.6) continue; // ドローン広場と、みんなの木（js/tree.js）の場所はあける
     S.add(G.lowball, [C.yellow, C.white, 0xf0a58f][i % 3], [x * s, .1, z], [0, 0, 0], [.13, .09, .13]).add(G.cyl, 0x4b9a5b, [x * s, -.02, z], [0, 0, 0], [.03, .2, .03]); }
   S.add(disc, C.cream, [13, -.08, 21.4], [0, 0, 0], [3.5, .06, 3.5]).add(disc, C.teal, [13, -.06, 21.4], [0, 0, 0], [3.2, .06, 3.2]).add(STAR, C.yellow, [13, -.02, 21.4], [-B, 0, 0], [1.7, 1.7, .04]);
@@ -172,6 +189,28 @@ function buildOffice(scene, felt) {
   for (const s of [-1, 1]) S.add(G.cyl, wood2, [s * 3.1, 1.9, 16.6], [0, 0, 0], [.14, 3.8, .14]);
   const signTex = canvas(1024, 192, (g, w, h) => { g.fillStyle = '#1f8580'; g.fillRect(0, 0, w, h); g.strokeStyle = '#f8e8d0'; g.lineWidth = 6; g.setLineDash([22, 14]); g.strokeRect(14, 14, w - 28, h - 28); g.fillStyle = '#f8e8d0'; g.font = '800 104px "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('HARUKA FILM', w / 2, h / 2 + 6); });
   const sign = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.28, .2), [0, 1, 2, 3, 4, 5].map(i => i > 3 ? new THREE.MeshStandardMaterial({ map: signTex, roughness: .9 }) : new THREE.MeshStandardMaterial({ color: C.teal }))); sign.position.set(0, 3.7, 16.6); sign.castShadow = true; scene.add(sign);
+
+  /* 個室棟：別の形にまとめる（遠くにいて画面に入らないときは、まるごと描かない） */
+  wall(19, 0, -1, 37.5, -24, 0); wall(19, 0, 1, 37.5, 16, 0); wall(40, 1, 0, 47, -4, B); Nav.block(37.5, -24, 19.4, .5); Nav.block(37.5, 16, 19.4, .5); Nav.block(47, -4, .5, 40.4);
+  const house = S; S = new Bag(); S.add(G.box, 0xe6cda4, [37.5, -.05, -4], [0, 0, 0], [19.4, .1, 40.6]); rug(37.5, -4, 2.8, 38.6, 0x2f8f89); rug(31.8, -4, 6.4, 2.6, 0xf2c14b);
+  for (const r of SUITES) {
+    const { cx, z, z0, z1, cap, side: s } = r, h = 1.3, d = r.door[0], g = .95, far = cx + s * 3.7, n = +r.id.slice(-1);
+    for (const [a, b] of [[z0, z - g], [z + g, z1]]) part(d, (a + b) / 2, .22, b - a, h); for (const q of [z0, z1]) if (q > -24 && q < 16 && !(s > 0 && q === z0) && !(s < 0 && q === z0 && q !== -2)) part((d + far) / 2, q, Math.abs(d - far), .22, h);
+    rug(cx, z, 6, z1 - z0 - 1, { 1: 0x6e86c4, 2: 0xf0a58f, 4: 0x3f8f96, 6: 0x34508a }[cap]);
+    if (cap === 1) { desk(cx, z0 + 2.9, n, true); rack(cx + 1.6, z0 + .5, 0, n); plant(cx - 2.8, z1 - .8, .8); continue; }
+    for (const [x, q] of r.seats) S.add(G.cyl, [C.yellow, C.teal, 0xf0a58f, C.cream][(n + (q > z) + (x > cx) * 2) % 4], [x, .34, q], [0, 0, 0], [.42, .14, .42]).add(G.cyl, metal, [x, .15, q], [0, 0, 0], [.07, .3, .07]);
+    if (cap === 2) { S.add(G.cyl, C.white, [cx, .62, z], [0, 0, 0], [.8, .09, .8]).add(G.cyl, metal, [cx, .3, z], [0, 0, 0], [.09, .6, .09]).add(G.cyl, C.teal, [cx - .3, .74, z], [0, 0, 0], [.1, .17, .1]).add(G.cyl, C.yellow, [cx + .3, .74, z + .1], [0, 0, 0], [.1, .17, .1]); Nav.block(cx, z, 1.3, 1.3); plant(cx + 2.9, z0 + .8, .8); plant(cx - 2.6, z0 + .8, .7); continue; }
+    const len = cap === 4 ? 4 : 6; S.add(G.box, wood, [cx, .62, z], [0, 0, 0], [2.3, .13, len]).add(G.box, C.yellow, [cx, .69, z], [0, 0, 0], [.2, .02, len - .3]).add(G.box, wood2, [cx, .3, z], [0, 0, 0], [.6, .56, len - 1]); Nav.block(cx, z, 2.3, len);
+    for (const [x, q] of r.seats) S.add(G.box, C.white, [x + (x < cx ? 1.35 : -1.35), .7, q], [0, 0, 0], [.34, .02, .5]);
+    S.add(G.box, wood2, [cx, 1.6, z0 + .42], [0, 0, 0], [3.8, 1.8, .1]).add(G.box, C.white, [cx, 1.6, z0 + .48], [0, 0, 0], [3.6, 1.6, .04]).add(STAR, C.yellow, [cx - 1.2, 1.7, z0 + .54], [0, 0, 0], .32).add(G.box, C.teal, [cx + .5, 1.9, z0 + .51], [0, 0, 0], [1.6, .12, .03]).add(G.box, 0xf0a58f, [cx + .3, 1.55, z0 + .51], [0, 0, 0], [1.2, .12, .03]); Nav.block(cx, z0 + .42, 3.9, .4); plant(cx + 2.9, z0 + .8, .9); plant(cx - 2.9, z1 - .8, .9);
+  }
+  sofa(37.5, -22.8, 0, 0xf0a58f); plant(37.5, 15, 1);
+  for (let i = 0; i < 16; i++) { const x = 29 + i * 1.3, z = 17.6 + (i * 37 % 11) * .55; if (Math.hypot(x - 33, z - 23.4) < 1.4) continue; S.add(G.lowball, [C.yellow, C.white, 0xf0a58f][i % 3], [x, .1, z], [0, 0, 0], [.13, .09, .13]).add(G.cyl, 0x4b9a5b, [x, -.02, z], [0, 0, 0], [.03, .2, .03]); }
+  scene.add(S.mesh(felt)); S = house;
+  // 入口の足もとの名札：12枚を1つの形にまとめて、1枚の絵を貼る
+  { const tex = canvas(1024, 384, g => { g.textAlign = 'center'; g.textBaseline = 'middle'; SUITES.forEach((r, i) => { const x = (i % 4) * 256, y = Math.floor(i / 4) * 128; g.fillStyle = '#fffaf0'; g.beginPath(); g.roundRect(x + 6, y + 6, 244, 116, 30); g.fill(); g.lineWidth = 8; g.strokeStyle = '#22315a'; g.stroke(); g.fillStyle = '#22315a'; g.font = '800 46px "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif'; g.fillText(r.name, x + 128, y + 68); }); }), p = [], u = [], ix = [];
+    SUITES.forEach((r, i) => { const x = r.door[0] - r.side * 1.1, z = r.door[1], a = (i % 4) / 4, b = 1 - Math.floor(i / 4) / 3; p.push(x - .9, .05, z - .45, x + .9, .05, z - .45, x + .9, .05, z + .45, x - .9, .05, z + .45); u.push(a, b, a + .25, b, a + .25, b - 1 / 3, a, b - 1 / 3); ix.push(i * 4, i * 4 + 2, i * 4 + 1, i * 4, i * 4 + 3, i * 4 + 2); });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setIndex(ix); scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }))); }
 
   /* 部屋の札 */
   for (const z of ZONES) {
