@@ -90,6 +90,42 @@ describe('API', () => {
     const l = (await call('GET')).body;
     expect(l.mine).toHaveLength(1); expect(l.mine[0]).not.toHaveProperty('data');
   });
+  test('一覧は先頭5つの大項目の文字だけを取得し、メモ・葉・内部の別名を返さない', async () => {
+    const data = { id: 'root', t: '中心', note: '中心の秘密', c: Array.from({ length: 7 }, (_, i) => ({ id: 'a' + i, t: '話題' + i, note: '大項目の秘密', link: 'https://example.com/secret', c: [{ id: 'b' + i, t: '葉の秘密', c: [] }] })) };
+    await make({ data });
+    const source = require('../supabase'), original = source.from, selects = [];
+    const spy = jest.spyOn(source, 'from').mockImplementation(table => {
+      const q = original(table), select = q.select;
+      q.select = cols => { if (table === 'mindmaps') selects.push(cols); return select.call(q, cols); };
+      return q;
+    });
+    try {
+      const l = (await call('GET')).body;
+      expect(l.mine[0].preview).toEqual(['話題0', '話題1', '話題2', '話題3', '話題4']);
+      expect(l.mine[0]).not.toHaveProperty('data');
+      expect(l.mine[0]).not.toHaveProperty('b0');
+      expect(JSON.stringify(l)).not.toMatch(/秘密|secret|話題5|話題6/);
+      expect(selects).toHaveLength(2);
+      selects.forEach(cols => {
+        expect(cols.split(',').map(c => c.trim())).not.toContain('data');
+        for (let i = 0; i < 5; i++) expect(cols).toContain(`b${i}:data->c->${i}->>t`);
+      });
+    } finally { spy.mockRestore(); }
+  });
+  test('空のマップの見本は空配列、他人には公開中の見本だけを返す', async () => {
+    const hidden = await make({ title: '非公開', data: { id: 'r', t: '中心', c: [{ id: 'a', t: '非公開の枝', c: [] }] } });
+    const shared = await make();
+    await call('PUT', '/' + shared.id, { rev: 1, shared: true });
+    const empty = await make({ data: { id: 'r', t: '白紙', c: [] } });
+    expect((await call('GET')).body.mine.find(r => r.id === empty.id).preview).toEqual([]);
+    user = KEN;
+    const l = (await call('GET')).body;
+    expect(l.mine).toEqual([]);
+    expect(l.shared).toHaveLength(1);
+    expect(l.shared[0]).toMatchObject({ id: shared.id, preview: ['枝'] });
+    expect(JSON.stringify(l)).not.toContain(hidden.id);
+    expect(JSON.stringify(l)).not.toMatch(/非公開|ひみつ|葉/);
+  });
   test('古い画面からの保存は 409 で、上書きしない', async () => {
     const m = await make(); await call('PUT', '/' + m.id, { rev: 1, title: '新しい' });
     expect(await call('PUT', '/' + m.id, { rev: 1, title: '古い' })).toMatchObject({ status: 409, body: { rev: 2 } });

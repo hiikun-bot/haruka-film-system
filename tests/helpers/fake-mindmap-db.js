@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const db = { mindmaps: [], users: [], error: null };
 function from(table) {
   const st = { op: 'select', f: [], cols: '*' };
-  const pick = r => (st.cols === '*' ? { ...r } : Object.fromEntries(st.cols.split(',').map(c => c.trim()).map(c => [c, r[c]])));
+  const pick = r => (st.cols === '*' ? { ...r } : Object.fromEntries(st.cols.split(',').map(c => c.trim()).map(c => { const m = c.match(/^(b[0-4]):data->c->([0-4])->>t$/); return m ? [m[1], r.data?.c?.[Number(m[2])]?.t ?? null] : [c, r[c]]; })));
   const run = () => {
     if (db.error) return { data: null, error: db.error };
     if (st.op === 'insert') {
