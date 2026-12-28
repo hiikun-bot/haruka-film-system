@@ -306,6 +306,8 @@ function animate(r, pose, t, dt) {
   if (pose === 'bow!') { const d = b < 1.7 ? s(Math.min(1, b / .45) * 1.57) * (b > 1.25 ? Math.max(0, 1 - (b - 1.25) / .4) : 1) : s(Math.min(1, (b - 1.7) / .4) * 1.57) * (b > 2.9 ? Math.max(0, 1 - (b - 2.9) / .5) : 1); lean = 1.2 * d; hx = .4 * d; ax = bx = .5 * d; az = .25; bz = -.25; }
   if (pose === 'cheer!') { const j = Math.abs(s(b * 4.4)); az = 2.75 + s(b * 16) * .22; bz = -az; hop = j * 1.15; sq = j < .3 ? .16 : -.1; hx = -.25; sway = s(b * 14) * .9; spin = b > .71 && b < 1.43 ? (1 - Math.cos((b - .71) / .72 * 3.1416)) * 3.1416 : 0; lx = -.5 * j; rx = .5 * j; }
   if (pose === 'think!') { bx = -2.15; bz = .5; ax = -.7; az = -.25; const w = s(b * 2.6); hz = w * .42; lz = w * .16; hx = -.18; hop = Math.max(0, s(b * 5.2)) * .06; }
+  // 席にすわる：ぴょんと跳んで、椅子の上に、すとん。r.seatT＝席に着いてからの秒数（0 なら立っている）
+  if (r.seatT > 0) { const j = Math.min(1, r.seatT / .55), up = Math.sin(j * 3.1416); lx = rx = -1.4 * j; hop = hop * .5 + .3 * j + up * .85; if (j < 1) { az = .42 + 1.7 * up; bz = -az; } else if (pose === 'idle') { ax = -.75 + s(t * 1.8) * .05; bx = -.75; az = .16; bz = -.16; } if (r.seatT > .5 && r.seatT < .72) sq = .2; }
   to(r.lean.rotation, 'z', lz); r.lean.rotation.y = spin; const q = r.lean.scale; to(q, 'y', 1 - sq); to(q, 'x', 1 + sq * .6); q.z = q.x;
   to(r.armL.rotation, 'x', ax); to(r.armL.rotation, 'z', az); to(r.armR.rotation, 'x', bx); to(r.armR.rotation, 'z', bz);
   to(r.legL.rotation, 'x', lx); to(r.legR.rotation, 'x', rx); to(r.lean.rotation, 'x', lean); to(r.lean.position, 'y', hop);
