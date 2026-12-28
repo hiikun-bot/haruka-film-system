@@ -373,13 +373,13 @@
     return String(s == null ? '' : s).normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/\.(mp4|mov|png|jpe?g|gif|webp|pdf)$/, '');
   }
 
-  /** text に name がひとまとまりで入っているか（D-55-1 が D-55-10 に当たらないよう、前後の英数字を見る） */
+  /** text に name がひとまとまりで入っているか（D-55-1 が D-55-10 や D-55-1-2 に当たらないよう、前後を見る） */
   function containsName(text, name) {
     const t = nameKey(text), n = nameKey(name);
     if (n.length < MIN_MANUAL_MATCH_LENGTH) return false;
-    const alnum = (ch) => /[a-z0-9]/.test(ch || '');
+    // 名前の前後に英数字、または「-1」「_2」のような続きがあれば、別の作品の名前の一部とみなす
     for (let i = t.indexOf(n); i !== -1; i = t.indexOf(n, i + 1)) {
-      if (!(alnum(n[0]) && alnum(t[i - 1])) && !(alnum(n[n.length - 1]) && alnum(t[i + n.length]))) return true;
+      if (!/[a-z0-9][-_]?$/.test(t.slice(0, i)) && !/^[-_]?[a-z0-9]/.test(t.slice(i + n.length))) return true;
     }
     return false;
   }

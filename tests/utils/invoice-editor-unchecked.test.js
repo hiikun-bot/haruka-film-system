@@ -21,6 +21,9 @@ describe('uncheckedReason', () => {
 test('containsName: 似た番号や短い名前には当てない', () => {
   expect(IE.containsName('D-55-1 ディレクション費', 'D-55-1.mp4')).toBe(true);
   expect(IE.containsName('D-55-10 ディレクション費', 'D-55-1')).toBe(false);
+  expect(IE.containsName('D-55-1-2 ディレクション費', 'D-55-1')).toBe(false);
+  expect(IE.containsName('001_ショート動画_261014 D費', '001_ショート動画')).toBe(false);
+  expect(IE.containsName('K_46_1_ディレクション費', 'K_46_1')).toBe(true);
   expect(IE.containsName('動画のD費', '動画')).toBe(false);
   expect(IE.containsName('何か', '')).toBe(false);
 });
