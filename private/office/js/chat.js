@@ -91,18 +91,19 @@
     O.setGuests(d.online.filter(x => people.has(x.id)).map(x => ({ ...x, name: nameOf(x.id), lv: window.officePlay?.level(x.id) }))); if (d.closed && d.closed.join() !== off.join()) stale = true; window.officeTalk?.sync(d, sentAt); synced = true; take(d.messages); window.officePlay?.calls(d.calls ?? []); window.officeTap?.sync(d); if (!box.hidden && peer === null && was !== [...on].sort().join()) drawPeople();
   }
   /* 声のかけられ方：会議もOK／チャットだけOK／作業中。作業中は席にすわり、話しかけられても画面は開かず、お知らせも出さない（未読の数だけ増える） */
-  const FLAGS = { open: ['📞', '会議もOK', 'チャットも、会議のおさそいも受け取ります'], chat: ['💬', 'チャットだけOK', '会議には呼ばれません。気軽なチャットは受け取ります'], quiet: ['🌙', 'そっといる', '来たことをスマホへ知らせません。会議には呼ばれず、話しかけられても画面は開きません'], work: ['🎧', '作業中', '会議には呼ばれません。話しかけられても画面は開かず、あとで読めます'] };
+  const FLAGS = { open: ['📞', '会議もOK', 'チャットも、会議のおさそいも受け取ります'], chat: ['💬', 'チャットだけOK', '会議には呼ばれません。気軽なチャットは受け取ります'], quiet: ['🌙', 'そっといる', '来たことをスマホへ知らせません。会議には呼ばれず、話しかけられても画面は開きません'], work: ['🎧', '作業中', '会議には呼ばれません。話しかけられても画面は開かず、あとで読めます'], rest: ['💤', '離席中', 'キャラがその場で、すやすや眠ります。会議には呼ばれません。動くと、目をさまします'] };
   const fb = $('#flag-btn'), fl = $('#flags'), kept = () => { try { const k = localStorage.getItem('hvo-flag'); return ['chat', 'quiet'].includes(k) ? k : 'open'; } catch { return 'open'; } }; let flag = kept(); O.setHush(flag === 'quiet');
   const showFlags = v => { fl.hidden = !v; document.body.classList.toggle('flagging', v); fb.setAttribute('aria-expanded', v); };
   function drawFlag() { fb.replaceChildren(FLAGS[flag][0], el('span', '', ' ' + FLAGS[flag][1])); fb.setAttribute('aria-label', `いまは「${FLAGS[flag][1]}」。押すと変えられます`); for (const b of fl.children) b.setAttribute('aria-pressed', b.dataset.k === flag); }
   function setFlag(k) { // 「作業中」は、つけっぱなしを防ぐため、次に開いたときには残さない
-    showFlags(false); if (k === flag) return; const was = flag; flag = k; if (k !== 'work') try { localStorage.setItem('hvo-flag', k); } catch { /* 覚えられなくても動く */ }
-    O.setHush(k === 'quiet'); if (k === 'work' || k === 'quiet') window.officeTalk?.close(); if (k === 'work' || was === 'work') O.setWorking(k === 'work'); drawFlag(); O.toast(`「${FLAGS[k][1]}」にしました`); sync().catch(() => { /* 次の回に伝わる */ });
+    showFlags(false); if (k === flag) return; const was = flag; flag = k; if (k !== 'work' && k !== 'rest') try { localStorage.setItem('hvo-flag', k); } catch { /* 覚えられなくても動く */ }
+    O.setHush(k === 'quiet' || k === 'rest'); if (k === 'work' || k === 'quiet' || k === 'rest') window.officeTalk?.close(); if (k === 'work' || was === 'work') O.setWorking(k === 'work'); O.setNap(k === 'rest'); $('#wake').hidden = k !== 'rest'; drawFlag(); O.toast(`「${FLAGS[k][1]}」にしました`); sync().catch(() => { /* 次の回に伝わる */ });
   }
+  const wake = () => { if (flag === 'rest') { setFlag(kept()); O.toast('☀️ おかえりなさい！ 目をさましました'); } }; $('#wake').onclick = wake; $('#ch-form').addEventListener('submit', wake); // 眠る前の「作業中」には、もどさない
   fl.append(...Object.entries(FLAGS).map(([k, [i, t, d]]) => { const b = el('button', '', `${i} ${t}`); b.type = 'button'; b.dataset.k = k; b.append(el('small', '', d)); b.onclick = () => setFlag(k); return b; }));
   fb.hidden = false; fb.onclick = () => showFlags(fl.hidden); addEventListener('keydown', e => { if (e.key === 'Escape') showFlags(false); }); $('#view').addEventListener('pointerdown', () => showFlags(false)); drawFlag();
   // 機能がひらいた・閉じたときは、手があいたところで読み込み直す（話している途中・書いている途中には、しない）
-  setInterval(() => { if (!stale || document.hidden || O.picking() || O.talking() || flag === 'work' || document.querySelector('dialog[open]') || ['#chat', '#tb', '#ring', '#kn', '#list', '#guide', '#tr-up'].some(s => !$(s).hidden)) return; stale = false; O.toast('オフィスの機能が変わりました。読み込み直します'); setTimeout(O.restart, 1800); }, 1000);
+  setInterval(() => { if (!stale || document.hidden || O.picking() || O.talking() || flag === 'work' || flag === 'rest' || document.querySelector('dialog[open]') || ['#chat', '#tb', '#ring', '#kn', '#list', '#guide', '#tr-up'].some(s => !$(s).hidden)) return; stale = false; O.toast('オフィスの機能が変わりました。読み込み直します'); setTimeout(O.restart, 1800); }, 1000);
   let fails = 0; const loop = async () => { try { await sync(); fails = 0; } catch (e) { fails++; if (e.status === 401) { O.setGuests([]); O.toast('ログインが切れました。開き直してください'); return; } if (fails === 3) O.toast('通信が切れています。つなぎ直しています'); } setTimeout(loop, !fails && window.officeTalk?.busy() ? 1200 : Math.min(30000, 3000 * 2 ** Math.min(fails, 4))); };
   addEventListener('pagehide', () => { if (entered) navigator.sendBeacon('/api/haruka/office/leave', new Blob(['{}'], { type: 'application/json' })); });
   document.addEventListener('visibilitychange', read);
@@ -127,7 +128,7 @@
   };
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'office-chat' && e.data.peer) open(e.data.peer); });
 
-  window.officeChat = { entered: () => synced, // みんなの居場所と、鍵のかかった部屋が分かってから true
+  window.officeChat = { wake: () => wake(), entered: () => synced, // みんなの居場所と、鍵のかかった部屋が分かってから true
      has: k => !off.includes(k), boss: () => boss, open, close, api, san, nameOf, sync, mark: id => seen.add(id), read: (p, id) => { if (!unread[p]) return; delete unread[p]; badges(); api('/read', { peer: p, id }).catch(() => { /* 次に開いたときに付け直す */ }); }, write: s => { input.value = s; grow(); input.focus(); }, me: () => me, people: () => [...people.values()], isOn: id => on.has(id) };
   /* 選ぶ画面：だれがどのキャラか（開くたびに新しくする）と、「ひーくんにお願い」 */
   let helper = null; const roster = d => O.setUsers(d.members.filter(m => m.char).map(m => ({ name: m.name, char: m.char, code: m.code, me: m.id === d.me })));

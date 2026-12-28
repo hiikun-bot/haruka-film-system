@@ -34,8 +34,10 @@ let lastAllPush = 0;
 // 画面を見ているか。別のタブにいる人（bg）は「席にはいるが見ていない」ので、お知らせは端末へ送る
 const isOnline = (id) => { const s = online.get(id); return !!s && !s.bg && Date.now() - s.at < U.ONLINE_MS; };
 const isHere = (id) => { const s = online.get(id); return !!s && Date.now() - s.at < (s.bg ? U.HIDE_MS : U.ONLINE_MS); };
-/** 会議に呼んでよいか。「チャットだけOK」「そっといる」「作業中」の人は呼ばない */
-const noCall = (id) => isHere(id) && ['chat', 'quiet', 'work'].includes(online.get(id).st);
+/** 画面の前にいるか。「離席中」の人は、画面を開いたままでも前にいないので、お知らせは端末へ送る */
+const watching = (id) => isOnline(id) && online.get(id).st !== 'rest';
+/** 会議に呼んでよいか。「チャットだけOK」「そっといる」「作業中」「離席中」の人は呼ばない */
+const noCall = (id) => isHere(id) && ['chat', 'quiet', 'work', 'rest'].includes(online.get(id).st);
 const notReady = (e) => e.code === '42P01' || e.code === 'PGRST205';
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 const wrap = (fn) => async (req, res) => {
@@ -49,10 +51,10 @@ const wrap = (fn) => async (req, res) => {
 /** 閉じた機能の API を止める（ADR 074）。画面で隠すだけでなく、古い画面から押されても動かない */
 const gate = (key) => async (req, res, next) => { try { if (await F.isOpen(key)) return next(); } catch (e) { return next(e); } return res.status(410).json({ error: 'この機能は、いまお休みしています', closed: key }); };
 const members = async () => ok(await supabase.from('users').select('id, full_name, nickname').eq('is_active', true));
-const play = require('./office-play')(router, { wrap, ok, gate, isOnline, isHere, noCall, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone) });   // 置き手紙・なかよし度・会議（ADR 066）
+const play = require('./office-play')(router, { wrap, ok, gate, isOnline: watching, isHere, noCall, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone) });   // 置き手紙・なかよし度・会議（ADR 066）
 const talk = require('./office-talk')(router, { wrap, gate, online, isOnline, called: play.called, roomUrls: play.roomUrls });   // 近くで話す・部屋のロック（ADR 067）
-require('./office-quest')(router, { wrap, ok, gate, isOnline, members, bond: play.bond, reach: play.reach, unlockAll: talk.unlockAll });   // クエストボード・機能のスイッチ（ADR 074）
-const tap = require('./office-tap')(router, { wrap, gate, online, isOnline, isHere, inCall: play.inCall, barred: talk.barred });   // 肩をたたく（ADR 077）
+require('./office-quest')(router, { wrap, ok, gate, isOnline: watching, members, bond: play.bond, reach: play.reach, unlockAll: talk.unlockAll });   // クエストボード・機能のスイッチ（ADR 074）
+const tap = require('./office-tap')(router, { wrap, gate, online, isOnline, watching, isHere, inCall: play.inCall, barred: talk.barred });   // 肩をたたく（ADR 077）
 require('./office-chatwork')(router, { wrap });   // 会議の呼び出しを本人の名前で送る（ADR 075）
 
 async function unread(me) {
@@ -113,7 +115,7 @@ router.post('/sync', wrap(async (req, res, me) => {
   const rows = ok(await supabase.from('office_messages').select(COLS).or(`recipient_id.is.null,recipient_id.eq.${me},sender_id.eq.${me}`).gt('id', after).order('id').limit(100));
   for (const id of online.keys()) if (!isHere(id)) online.delete(id);
   res.json({
-    online: [...online].filter(([id]) => id !== me).map(([id, { at, bg, ...s }]) => ({ id, ...s, st: play.inCall(id) ? 'call' : bg && !['work', 'quiet'].includes(s.st) ? 'away' : s.st })),
+    online: [...online].filter(([id]) => id !== me).map(([id, { at, bg, ...s }]) => ({ id, ...s, st: play.inCall(id) ? 'call' : bg && !['work', 'quiet', 'rest'].includes(s.st) ? 'away' : s.st })),
     messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me), closed: await F.closed(), ...talk.sync(me), ...tap.sync(me),
   });
 }));
@@ -147,10 +149,10 @@ router.post('/messages', wrap(async (req, res, me) => {
   if (to) for (const k of ['hello', kind, isAnswer(before, me) && 'answer']) if (k) await play.bond(me, to, k);
   const name = U.withSan(U.callName(req.user));
   // 個別の中身は、待ち受け画面に出さない（聞きにくい相談もあるため）
-  if (to) { if (!isOnline(to)) push.pushTo([to], { title: `${name}からメッセージ`, body: '個別チャットに届いています', tag: `office-dm-${me}`, url: `/office/?chat=${me}` }); }
+  if (to) { if (!watching(to)) push.pushTo([to], { title: `${name}からメッセージ`, body: '個別チャットに届いています', tag: `office-dm-${me}`, url: `/office/?chat=${me}` }); }
   else if (now - lastAllPush > 10 * 60000) {   // 全体は 10 分に 1 回まで
     lastAllPush = now;
-    push.pushTo((await members()).map((u) => u.id).filter((id) => id !== me && !isOnline(id)), { title: `${name}（全体チャット）`, body: body.slice(0, 80), tag: 'office-all', url: '/office/?chat=all' });
+    push.pushTo((await members()).map((u) => u.id).filter((id) => id !== me && !watching(id)), { title: `${name}（全体チャット）`, body: body.slice(0, 80), tag: 'office-all', url: '/office/?chat=all' });
   }
 }));
 
