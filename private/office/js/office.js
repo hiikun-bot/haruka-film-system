@@ -17,7 +17,7 @@ const ZONES = [
 const SUITES = (() => {
   const row = (side, list) => list.map(([id, name, cap, z0, z1]) => {
     const cx = side < 0 ? 31.8 : 43.2, z = (z0 + z1) / 2, E = Math.PI / 2, pair = q => [[cx - 2.1, z + q, E], [cx + 2.1, z + q, -E]];
-    const seats = cap === 1 ? [[cx, z0 + 1.75, 0, true]] : cap === 2 ? [[cx - 1.55, z, E], [cx + 1.55, z, -E]] : (cap === 4 ? [-1.1, 1.1] : [-2.1, 0, 2.1]).flatMap(pair);
+    const seats = cap === 1 ? [[cx, z0 + 1.41, 0, true]] : cap === 2 ? [[cx - 1.55, z, E], [cx + 1.55, z, -E]] : (cap === 4 ? [-1.1, 1.1] : [-2.1, 0, 2.1]).flatMap(pair);
     return { id, name, cap, cx, z, z0, z1, side, seats, box: [cx - 3.5, z0 + .2, cx + 3.5, z1 - .2], door: [side < 0 ? 35.5 : 39.5, z] };
   });
   return [
@@ -36,13 +36,18 @@ const MEET = (() => {
   return { at, pt, ts, seats: ts.map(t => pt(t)) };
 })();
 
+/* すわれる椅子（作戦会議室の円卓と、鍵つきの部屋の丸椅子は、上の MEET・SUITES が持つ）。家具を置くときに自動で加わる
+   ry=すわったときの向き、h=座面の高さ、hop=ソファのように歩いて入れない椅子へ、跳び乗る手前の場所 */
+const SEATS = [];
+
 const Nav = {
   S: .5, solids: [],
   block(x, z, w, d) { this.solids.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]); },
-  bake() {
+  bake(rope) { // rope=鍵のかかった部屋を足した、自分だけの地図（椅子の乗り口は変えない）
     const { x0, x1, z0, z1 } = WORLD, S = this.S, R = .36;
     this.w = (x1 - x0) / S; this.h = (z1 - z0) / S; this.g = new Uint8Array(this.w * this.h);
     for (let j = 0; j < this.h; j++) for (let i = 0; i < this.w; i++) if (this.hit(x0 + (i + .5) * S, z0 + (j + .5) * S, R)) this.g[j * this.w + i] = 1;
+    if (!rope) for (const s of SEATS) { s.hop = undefined; if (!this.hit(s.x, s.z, .35)) continue; for (const l of [0, .4, -.4, .9, -.9, 1.4, -1.4]) for (const d of [1, 1.2, 1.5]) { const q = [s.x + Math.sin(s.ry) * d + Math.cos(s.ry) * l, s.z + Math.cos(s.ry) * d - Math.sin(s.ry) * l]; if (!s.hop && !this.hit(...q, .38)) s.hop = q; } }
   },
   hit(x, z, r = .34) {
     if (x < WORLD.x0 + .6 || x > WORLD.x1 - .6 || z < WORLD.z0 + .6 || z > WORLD.z1 - .6) return true;
@@ -122,7 +127,8 @@ function buildOffice(scene, felt) {
 
   /* 家具 */
   const plant = (x, z, k = 1) => { S.add(G.cyl, C.cream, [x, .25 * k, z], [0, 0, 0], [.28 * k, .5 * k, .28 * k]).add(G.cyl, C.teal, [x, .42 * k, z], [0, 0, 0], [.295 * k, .1 * k, .295 * k]); for (let i = 0; i < 9; i++) { const a = i * 2.4, r = .16 + (i % 3) * .1; S.add(G.ball, i % 2 ? 0x4b9a5b : 0x3c8450, [x + Math.cos(a) * r * k, (.8 + i * .075) * k, z + Math.sin(a) * r * k], [Math.sin(a) * .7, 0, -Math.cos(a) * .7], [.11 * k, .34 * k, .11 * k]); } Nav.block(x, z, .55 * k, .55 * k); };
-  const chair = (x, z, ry, c) => at(x, z, ry, () => S.add(G.box, c, [0, .3, 0], [0, 0, 0], [.7, .14, .62]).add(G.box, c, [0, .62, -.3], [0, 0, 0], [.7, .6, .13]).add(G.cyl, metal, [0, .13, 0], [0, 0, 0], [.06, .26, .06]));
+  const place = (x, z, ry, h, lx, lz) => SEATS.push({ x: x + lx * Math.cos(ry) + lz * Math.sin(ry), z: z - lx * Math.sin(ry) + lz * Math.cos(ry), ry, h });
+  const chair = (x, z, ry, c) => { place(x, z, ry, .2, 0, .06); at(x, z, ry, () => S.add(G.box, c, [0, .3, 0], [0, 0, 0], [.7, .14, .62]).add(G.box, c, [0, .62, -.3], [0, 0, 0], [.7, .6, .13]).add(G.cyl, metal, [0, .13, 0], [0, 0, 0], [.06, .26, .06])); };
   const screens = [0x4fc3e8, 0x7bd6a4, 0xffc95c, 0xff9a8a, 0xa99be8];
   /* 机：人は奥(-z)に立ち、手前を向く */
   const desk = (x, z, n, two) => {
@@ -133,7 +139,7 @@ function buildOffice(scene, felt) {
     Nav.block(x, z, 2.7, 1.05); chair(x, z - 1.55, 0, n % 2 ? C.teal : C.navy);
   };
   const rack = (x, z, ry, n = 0) => { at(x, z, ry, () => { S.add(G.box, wood2, [0, .95, -.2], [0, 0, 0], [2.4, 1.9, .06]); for (const s of [-1, 1]) S.add(G.box, wood, [s * 1.2, .95, 0], [0, 0, 0], [.08, 1.9, .46]); for (let r = 0; r < 4; r++) { S.add(G.box, wood, [0, .06 + r * .6, 0], [0, 0, 0], [2.4, .07, .46]); if (r < 3) for (let i = 0; i < 10; i++) if ((i * 7 + r * 5 + n) % 9) S.add(G.box, [C.teal, C.navy, C.yellow, 0xf0a58f, C.cream][(i + r * 2 + n) % 5], [-1 + i * .21, .3 + r * .6 + (i % 3) * .015, 0], [0, 0, 0], [.15, .38 + (i % 3) * .04, .3]); } }); Nav.block(x, z, ry ? .5 : 2.5, ry ? 2.5 : .5); };
-  for (const c of CHARS) if (['edit', 'design', 'lab'].includes(c.zone)) desk(c.home[0], c.home[1] + 1.15, +c.id, c.zone !== 'design');
+  for (const c of CHARS) if (['edit', 'design', 'lab'].includes(c.zone)) { const [x, z] = c.home; desk(x, z + 1.15, +c.id, c.zone !== 'design'); c.home = [x, z - .34]; } // 机の子は、椅子にすわって仕事をする
 
   // 作戦会議室：30人で囲む円卓と、大きなスクリーン
   const [MX, MZ] = MEET.at, ring = (k, w, h, y, c) => { const sh = new THREE.Shape(), n = 72, T = i => MEET.ts[0] - .06 + (6.28318 - 2 * MEET.ts[0] + .12) * i / n, P2 = (i, e) => { const [x, z] = MEET.pt(T(i), k + e); return [x - MX, MZ - z]; }; for (let i = 0; i <= n; i++) sh[i ? 'lineTo' : 'moveTo'](...P2(i, w / 2)); for (let i = n; i >= 0; i--) sh.lineTo(...P2(i, -w / 2)); S.add(new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false }), c, [MX, y, MZ], [-B, 0, 0]); };
@@ -161,16 +167,16 @@ function buildOffice(scene, felt) {
   for (let i = 0; i < 4; i++) { const x = 17.2 + i * 1.5; S.add(G.box, 0x3b4457, [x, 1.1, 12.9], [0, 0, 0], [1.2, 2.2, .9]); for (let k = 0; k < 6; k++) { S.add(G.box, 0x4d5870, [x, .35 + k * .32, 13.36], [0, 0, 0], [1.04, .22, .03]); L.add(G.box, k % 3 === i % 3 ? C.yellow : 0x68e0b8, [x + .36, .35 + k * .32, 13.39], [0, 0, 0], [.1, .06, .02]).add(G.box, 0x4fc3e8, [x + .2, .35 + k * .32, 13.39], [0, 0, 0], [.08, .06, .02]); } } Nav.block(19.45, 12.9, 5.8, 1);
   plant(27, 11, 1); plant(14.6, 10.8, .9); rack(27.4, 4.6, -B, 4); plant(27, -1.3, .9);
   // 撮影スタジオ：背景紙・ライト・三脚
-  at(21, -22.6, 0, () => { S.add(G.box, 0x8fd0c8, [0, 1.6, 0], [0, 0, 0], [7, 3.2, .08]).add(G.box, 0x8fd0c8, [0, .03, 1.9], [0, 0, 0], [7, .05, 3.8]).add(G.cyl, metal, [0, 3.2, .05], [0, 0, B], [.1, 7.4, .1]).add(STAR, C.yellow, [0, 1.9, .1], [0, 0, 0], .75); S.add(G.cyl, wood, [0, .22, 1.6], [0, 0, 0], [.55, .44, .55]).add(G.cyl, C.teal, [0, .47, 1.6], [0, 0, 0], [.6, .1, .6]); }); Nav.block(21, -22.6, 7.2, .5); Nav.block(21, -21, 1.1, 1.1);
+  at(21, -22.6, 0, () => { S.add(G.box, 0x8fd0c8, [0, 1.6, 0], [0, 0, 0], [7, 3.2, .08]).add(G.box, 0x8fd0c8, [0, .03, 1.9], [0, 0, 0], [7, .05, 3.8]).add(G.cyl, metal, [0, 3.2, .05], [0, 0, B], [.1, 7.4, .1]).add(STAR, C.yellow, [0, 1.9, .1], [0, 0, 0], .75); S.add(G.cyl, wood, [0, .22, 1.6], [0, 0, 0], [.55, .44, .55]).add(G.cyl, C.teal, [0, .47, 1.6], [0, 0, 0], [.6, .1, .6]); }); Nav.block(21, -22.6, 7.2, .5); Nav.block(21, -21, 1.1, 1.1); place(21, -21, 0, .33, 0, 0);
   for (const s of [-1, 1]) { const x = 21 + s * 4.4, z = -19.2; S.add(G.cyl, metal, [x, 1.1, z], [0, 0, 0], [.05, 2.2, .05]); for (let i = 0; i < 3; i++) S.add(G.cyl, metal, [x + Math.cos(i * 2.1) * .3, .2, z + Math.sin(i * 2.1) * .3], [Math.sin(i * 2.1) * -.8, 0, Math.cos(i * 2.1) * .8], [.035, .7, .035]); S.add(G.box, C.dark, [x, 2.3, z], [.3, -s * .6, 0], [1.1, .85, .3]); L.add(G.box, 0xfff2c8, [x - s * .09, 2.25, z - .14], [.3, -s * .6, 0], [1, .75, .1]); Nav.block(x, z, .7, .7); }
   at(22.6, -17.2, PI, () => { for (let i = 0; i < 3; i++) S.add(G.cyl, metal, [Math.cos(i * 2.1) * .3, .6, Math.sin(i * 2.1) * .3], [-Math.sin(i * 2.1) * .42, 0, Math.cos(i * 2.1) * .42], [.04, 1.35, .04]); S.add(G.box, C.dark, [0, 1.4, 0], [0, 0, 0], [.4, .4, .7]).add(G.cyl, 0x1f1f26, [0, 1.4, .48], [B, 0, 0], [.17, .3, .17]).add(G.box, C.dark, [0, 1.68, 0], [0, 0, 0], [.08, .1, .5]); }); Nav.block(22.6, -17.2, .8, .8);
   for (let i = 0; i < 3; i++) S.add(G.box, [C.navy, C.teal, C.navy][i], [26.6, .3 + i * .5, -21.6 + (i % 2) * .1], [0, i * .15, 0], [1.3, .48, .9]); Nav.block(26.6, -21.6, 1.4, 1.1); plant(15, -23); plant(27, -14.6, .9);
   // カフェ
   for (const [x, z] of [[-3.6, .9], [3.6, .9]]) { S.add(G.cyl, C.white, [x, .62, z], [0, 0, 0], [.85, .09, .85]).add(G.cyl, metal, [x, .3, z], [0, 0, 0], [.09, .6, .09]).add(G.cyl, metal, [x, .05, z], [0, 0, 0], [.42, .06, .42]).add(G.cyl, C.teal, [x - .25, .74, z], [0, 0, 0], [.1, .17, .1]).add(G.ball, 0xe7a35c, [x + .25, .72, z + .1], [0, 0, 0], [.17, .08, .13]); Nav.block(x, z, 1.5, 1.5); chair(x + 1.35, z, -B, C.teal); chair(x - 1.35, z, B, C.navy); }
-  const sofa = (x, z, ry, c) => { at(x, z, ry, () => { S.add(G.box, c, [0, .3, 0], [0, 0, 0], [3.2, .4, 1]).add(G.box, c, [0, .75, -.42], [0, 0, 0], [3.2, .75, .28]); for (const s of [-1, 1]) S.add(G.ball, c, [s * 1.62, .5, 0], [0, 0, 0], [.22, .34, .58]).add(G.box, s > 0 ? C.yellow : C.cream, [s * 1.05, .68, -.14], [-.3, 0, s * .15], [.55, .5, .18]); }); Nav.block(x, z, ry % PI ? 1.1 : 3.6, ry % PI ? 3.6 : 1.1); };
+  const sofa = (x, z, ry, c) => { for (const s of [-.8, .8]) place(x, z, ry, .32, s, .14); at(x, z, ry, () => { S.add(G.box, c, [0, .3, 0], [0, 0, 0], [3.2, .4, 1]).add(G.box, c, [0, .75, -.42], [0, 0, 0], [3.2, .75, .28]); for (const s of [-1, 1]) S.add(G.ball, c, [s * 1.62, .5, 0], [0, 0, 0], [.22, .34, .58]).add(G.box, s > 0 ? C.yellow : C.cream, [s * 1.05, .68, -.14], [-.3, 0, s * .15], [.55, .5, .18]); }); Nav.block(x, z, ry % PI ? 1.1 : 3.6, ry % PI ? 3.6 : 1.1); };
   // ひろくなった分：撮影スタジオの対談セットと、編集スタジオの試写ソファ
   sofa(21, -10.2, 0, C.navy); for (const s of [-1, 1]) chair(21 + s * 3, -8, -s * B, C.yellow); S.add(G.cyl, C.white, [21, .5, -8.2], [0, 0, 0], [.95, .09, .95]).add(G.cyl, metal, [21, .25, -8.2], [0, 0, 0], [.1, .5, .1]).add(G.cyl, C.teal, [20.7, .62, -8.2], [0, 0, 0], [.1, .17, .1]).add(G.cyl, C.yellow, [21.3, .62, -8], [0, 0, 0], [.1, .17, .1]); Nav.block(21, -8.2, 1.7, 1.7);
-  sofa(-22.5, -12.4, PI, 0xf0a58f); plant(12.6, -4.4, .9); plant(-12.6, -4.4, .9); plant(12.6, 9.4, .9);
+  sofa(-22.5, -12.4, PI, 0xf0a58f); plant(12.6, -4.4, .9); plant(-12.6, -4.4, .9); plant(12.9, 10.6, .9);
   sofa(-7.6, 5.4, B, C.teal); sofa(0, -4.3, 0, 0xf0a58f);
   S.add(G.box, wood, [7.9, .5, -2.4], [0, 0, 0], [1.4, 1, 3.4]).add(G.box, C.white, [7.9, 1.04, -2.4], [0, 0, 0], [1.6, .1, 3.6]).add(G.box, 0xc9483f, [8, 1.42, -3.2], [0, 0, 0], [.7, .68, .75]).add(G.box, C.dark, [7.6, 1.3, -3.2], [0, 0, 0], [.18, .1, .5]); for (let i = 0; i < 4; i++) S.add(G.cyl, i % 2 ? C.yellow : C.cream, [7.8 + (i % 2) * .3, 1.2, -1.9 + i * .3], [0, 0, 0], [.1, .2, .1]); Nav.block(7.9, -2.4, 1.6, 3.6);
   // 受付
