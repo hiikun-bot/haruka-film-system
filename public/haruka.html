@@ -4739,6 +4739,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
   <!-- 🏢 オフィスの窓（ADR 083・全ロール）: いまいる人数・届いた置き手紙（ADR 066）・今日のひとつ（ADR 079）を 1 行にまとめ、
        ここから「そっと入る」。出すことが何も無いときは出さない。refreshOfficeUnread() が描く -->
   <div id="dash-office-window"></div>
+  <!-- 🙋 ちょっと聞く（ADR 085・全ロール）: オフィスに入らずに、クエストボードの「困ってます」へ 1 行で貼る。答えもここで読める。renderOfficeAsk() が描く -->
+  <div id="dash-office-ask"></div>
   <!-- 🏅 マイ実績（本人専用・ADR 036。editor/designer/director ダッシュで renderMyStatsCard() が描画。admin ダッシュには出さない） -->
   <div id="dash-my-stats"></div>
   <!-- 🎬 新着納品（ADR 042 追補 2026-09-20・全ロール）: ホームは 1 行の導線だけ（「この7日で N本（未見 M本）」＋ 🏆 作品で見る ＋ ▶ スライドショー）。
@@ -30244,6 +30246,68 @@ function closeOfficeWindow() {
   if (officeWindow) renderOfficeWindow({ ...officeWindow, here: 0, daily: false, fresh: false });
 }
 
+// 🙋 ちょっと聞く（ADR 085）。d.ask＝自分が聞いていることと、届いた答え（null＝お休み中・読めない）。× は、この端末だけ 7 日間、入力欄をしまう
+const officeAskEx = ['このテロップ、読みにくい？', '素材の探し方、知りたいです', 'この言い回し、変じゃない？'];
+function officeAskOff() {
+  try { const at = localStorage.getItem('hfs_office_ask_off'); return !!at && (Date.parse(officeToday()) - Date.parse(at)) / 86400000 < 7; } catch (_) { return false; }
+}
+function renderOfficeAsk(asks) {
+  const box = document.getElementById('dash-office-ask');
+  if (!box) return;
+  const off = officeAskOff();
+  if (!asks || (off && !asks.length)) { box.innerHTML = ''; box.style.marginBottom = ''; return; }
+  box.style.marginBottom = '14px';
+  if (!box.firstChild) {   // 書いている途中の文字を消さないよう、入力欄は 1 回だけ作る
+    box.innerHTML = `<div class="dash-section dash-showcase-line"><span class="sc-line-title">🙋 ちょっと聞く</span>
+      <form style="display:flex;gap:8px;flex:1 1 260px;min-width:0" onsubmit="event.preventDefault();sendOfficeAsk(this)"><input maxlength="300" required autocomplete="off" aria-label="聞きたいこと" placeholder="例：${officeAskEx[new Date().getDate() % officeAskEx.length]}" style="flex:1;min-width:0;font-size:16px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--white);color:inherit"><button class="btn-sm" style="white-space:nowrap">置く</button><button type="button" class="btn-sm" aria-label="閉じる" title="1週間、しまう" onclick="closeOfficeAsk()">×</button></form>
+      <span class="sc-line-sub" role="status" style="white-space:normal;flex-basis:100%"></span><div data-asks style="flex-basis:100%;font-size:13px;line-height:1.7"></div></div>`;
+    officeAskSay();
+  }
+  box.querySelector('form').style.display = off ? 'none' : 'flex';
+  if (off) officeAskSay('');
+  const html = asks.map(q => `<div style="padding:8px 0;border-top:0.5px solid var(--border);overflow-wrap:anywhere"><div><b>「${esc(q.title)}」</b>${q.answers.length || q.hands.length ? '' : ' <span style="color:var(--text-muted)">答えを待っています</span>'}</div>`
+    + q.answers.map(a => `<div style="white-space:pre-wrap">💡 <b>${esc(a.by)}</b>：${esc(a.text)}</div>`).join('')
+    + (q.hands.length ? `<div>🙋 ${esc(q.hands.join('、'))}が手をあげてくれました</div>` : '')
+    + `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${q.answers.length || q.hands.length ? `<button class="btn-sm" onclick="endOfficeAsk(this,${Number(q.id)},'done')">🎉 助かった！</button><button class="btn-sm" title="だれにも知らせずに入ります" onclick="location.href='/office/?quiet=1&quest=1'">オフィスで話す</button>` : `<button class="btn-sm" onclick="endOfficeAsk(this,${Number(q.id)},'remove')">取り消す</button>`}</div></div>`).join('');
+  const list = box.querySelector('[data-asks]');
+  if (list.dataset.was !== html) { list.innerHTML = html; list.dataset.was = html; }
+}
+function officeAskSay(s = 'オフィスに入らずに聞けます。あなたの名前でクエストボードに貼られ、メンバー全員が見られます。答えは、ここに届きます。') {
+  const el = document.querySelector('#dash-office-ask [role="status"]');
+  if (el) el.textContent = s;
+}
+function closeOfficeAsk() {
+  try { localStorage.setItem('hfs_office_ask_off', officeToday()); } catch (_) { /* 覚えられない端末では、次に開いたときまた出る */ }
+  document.getElementById('dash-office-ask').innerHTML = '';
+  refreshOfficeUnread();
+}
+async function officeAskPost(path, body) {
+  const res = await fetch(`/api/haruka/office${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || '通信に失敗しました。もう一度お試しください');
+  return d;
+}
+async function sendOfficeAsk(form) {
+  const input = form.querySelector('input'), btn = form.querySelector('button');
+  if (btn.disabled || !input.value.trim()) return;
+  btn.disabled = true;
+  try {
+    const d = await officeAskPost('/ask', { text: input.value });
+    input.value = '';
+    if (d.ask) renderOfficeAsk(d.ask);
+    officeAskSay('置きました！ 作業にもどって大丈夫です。答えが来たら、ここに出ます。');
+  } catch (e) { officeAskSay(e.message); } finally { btn.disabled = false; }
+}
+async function endOfficeAsk(btn, id, act) {
+  if (act === 'remove' && !btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = 'もう一度押すと取り消します'; return; }
+  btn.disabled = true;
+  try {
+    await officeAskPost(`/quests/${id}`, { act });
+    officeAskSay(act === 'done' ? 'よかったです！ 答えてくれた人にも伝わります。' : '取り消しました。');
+  } catch (e) { btn.disabled = false; officeAskSay(e.message); }
+  refreshOfficeUnread();
+}
+
 // 🏢 バーチャルオフィスの未読チャット（ADR 065）
 async function refreshOfficeUnread() {
   try {
@@ -30251,6 +30315,7 @@ async function refreshOfficeUnread() {
     if (!res.ok) return;
     const d = await res.json(), { total } = d;
     renderOfficeWindow(d);
+    renderOfficeAsk(d.ask);
     document.querySelectorAll('.nav-unread-badge[data-for="office"]').forEach(b => {
       b.hidden = !total;
       b.textContent = total > 99 ? '99+' : String(total || '');

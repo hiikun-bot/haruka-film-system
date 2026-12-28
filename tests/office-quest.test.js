@@ -61,6 +61,25 @@ test('新しいクエストのお知らせは、いない人の端末へ1時間�
   await at(C); await post(B); await post(B); expect(mockPush).toHaveBeenCalledTimes(1); expect(mockPush.mock.calls[0][0]).toEqual([A.id]); expect(mockNotify).not.toHaveBeenCalled();
 });
 
+test('ちょっと聞く：1行を板の形にする。長いときは頭だけを題名に、全文を下に置く', () => {
+  expect(K.fromAsk(' これ\n読める？ ')).toEqual({ kind: 'help', title: 'これ 読める？', body: '' });
+  const long = 'あ'.repeat(300); const q = K.fromAsk(long); expect(q.title).toBe(`${'あ'.repeat(19)}…`); expect(q.body).toBe(long);
+  for (const v of [null, {}, '', ' \n', 'あ'.repeat(301)]) expect(K.fromAsk(v)).toBeNull();
+  for (const v of [null, ' ', 'あ'.repeat(501)]) expect(K.cleanAnswer(v)).toBeNull(); expect(K.answerText('A', 'B', 'https://x')).not.toMatch(/。[^\n]/);
+});
+test('ホームから聞く → 答えが来る → 本人のホームだけに出る。知らせは1回・中身は書かない', async () => {
+  expect((await call(B, '/unread')).ask).toEqual([]); const r = await call(B, '/ask', { text: 'このテロップ、読みにくい？' }); expect(r.ask).toEqual([{ id: r.ask[0].id, title: 'このテロップ、読みにくい？', answers: [], hands: [] }]);
+  const id = r.ask[0].id; mockPush.mockClear(); await call(A, `/quests/${id}`, { act: 'hand' }); mockNotify.mockClear(); mockPush.mockClear();
+  expect((await call(C, `/quests/${id}`, { act: 'answer', text: ' ' })).status).toBe(400); expect((await call(B, `/quests/${id}`, { act: 'answer', text: 'x' })).status).toBe(400);
+  expect((await call(C, `/quests/${id}`, { act: 'answer', text: 'ひみつの答え' })).quests[0]).toMatchObject({ helpers: [A.id, C.id], answers: [{ by: C.id, text: 'ひみつの答え' }] });
+  await call(C, `/quests/${id}`, { act: 'answer', text: '直した答え' });
+  expect(mockPush).toHaveBeenCalledTimes(1); expect(mockPush.mock.calls[0][0]).toEqual([B.id]); expect(mockNotify).toHaveBeenCalledTimes(1); const t = mockNotify.mock.calls[0][1].chatwork; expect(t).toContain('https://hfs.example.test/haruka.html'); expect(JSON.stringify([t, mockPush.mock.calls])).not.toContain('ひみつ');
+  expect((await call(B, '/unread')).ask[0]).toMatchObject({ answers: [{ by: 'じろちゃん', text: '直した答え' }], hands: ['たろうさん'] }); expect((await call(C, '/unread')).ask).toEqual([]);
+  await call(B, `/quests/${id}`, { act: 'done' }); expect((await call(B, '/unread')).ask).toEqual([]); expect((await call(C, `/quests/${id}`, { act: 'answer', text: 'x' })).status).toBe(409); expect(mockDb.T.office_bonds).toHaveLength(2);
+});
+test('ちょっと聞く・クエストのどちらかを閉じると、ホームに出ず、APIも止まる', async () => {
+  for (const k of ['ask', 'quest']) { await put(A, k, false); expect((await call(B, '/unread')).ask).toBeNull(); expect((await call(B, '/ask', { text: 'x' })).status).toBe(410); await put(A, k, true); }
+});
 test('スイッチを変えられるのは最高管理者だけ。知らない名前は受けない', async () => {
   expect((await put(B, 'quest', false)).status).toBe(403); expect((await call(B, '/features')).status).toBe(403); expect((await put(A, 'chat', false)).status).toBe(400); expect((await put(A, 'quest', 'no')).status).toBe(400);
   expect((await call(A, '/features')).features).toHaveLength(Object.keys(F.FEATURES).length); expect((await call(A, '/state')).boss).toBe(true); expect((await call(B, '/state')).boss).toBe(false);

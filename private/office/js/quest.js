@@ -44,8 +44,10 @@
   function take(d) {
     const old = list, me = Q.me(); list = d.quests; if (!root) build(); paint(); if (old) fresh = new Set(list.filter(q => { const o = old.find(x => x.id === q.id); return !o || (q.done && !o.done); }).map(q => q.id)); if ($('#dl-quest').open) draw();
     const news = list.filter(q => !q.done && q.author !== me && q.id > Math.max(seen(), ...(old ?? []).map(x => x.id))), was = id => old?.find(x => x.id === id);
+    const told = old && list.find(q => q.author === me && was(q.id) && (q.answers || []).length > (was(q.id).answers || []).length);
     const hand = old && list.find(q => q.author === me && was(q.id) && q.helpers.some(h => !was(q.id).helpers.includes(h))), done = old && list.find(q => q.done && was(q.id) && !was(q.id).done && q.author !== me);
-    if (hand) { glow = 40; O.toast(`🙋 ${name(hand.helpers.at(-1))}が「${hand.title}」に手をあげました！`); }
+    if (told) { glow = 40; O.toast(`💡 ${name(told.answers.at(-1).by)}が「${told.title}」に答えてくれました！`); }
+    else if (hand) { glow = 40; O.toast(`🙋 ${name(hand.helpers.at(-1))}が「${hand.title}」に手をあげました！`); }
     else if (done) O.toast(done.helpers.includes(me) ? `🎉 「${done.title}」達成！手伝ってくれて、ありがとうございます` : `🎉 「${done.title}」が達成されました！`);
     else if (news.length && !$('#dl-quest').open) { glow = 40; O.toast(news.length > 1 ? `🗺 新しいクエストが${news.length}枚あります` : `🗺 ${name(news[0].author)}のクエスト「${news[0].title}」`); }
   }
@@ -58,18 +60,25 @@
   function card(q) {
     const me = Q.me(), own = q.author === me, li = el('li', state(q)), row = el('div', 'row'), k = KIND[q.kind], btn = (t, f, go) => { const b = el('button', go ? 'go' : '', t); b.type = 'button'; b.onclick = f(b); row.append(b); return b; }, talk = id => () => () => { $('#dl-quest').close(); Q.open(id); };
     const paper = el('div', 'qb-paper'), art = el('div', 'qb-ink'), meta = el('div', 'qb-meta'), day = new Date(q.at).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Tokyo' }); art.setAttribute('aria-hidden', 'true');
-    paper.append(art, el('span', 'qb-k', q.done ? 'できた！' : q.helpers.length ? '進行中' : k[1]), el('b', '', q.title)); if (q.body) paper.append(el('p', '', q.body));
+    paper.append(art, el('span', 'qb-k', q.done ? 'できた！' : q.helpers.length ? '進行中' : k[1]), el('b', '', q.title)); if (q.body) paper.append(el('p', '', q.body)); for (const a of q.answers || []) paper.append(el('p', 'qb-ans', `💡 ${a.by === me ? 'あなた' : name(a.by)}：${a.text}`));
     meta.append(el('small', '', `🪶 ${q.kind === 'help' ? '依頼人' : 'リーダー'}：${own ? 'あなた' : name(q.author)}（${day}）`)); if (q.helpers.length) meta.append(el('small', '', `🙋 仲間：${q.helpers.map(h => h === me ? 'あなた' : name(h)).join('・')}`)); if (!q.done && Q.has('bond')) meta.append(el('small', '', '🎁 ほうび：いっしょに達成すると、なかよし度アップ')); paper.append(meta); li.append(paper);
     if (q.done) { const s = el('span', 'qb-stamp', '達成'); s.setAttribute('aria-hidden', 'true'); li.append(s); } if (fresh.has(q.id)) li.classList.add(q.done ? 'now' : 'new');
     if (!q.done) {
       if (own) { btn('🎉 できた！', b => act(q, 'done', b), true); for (const h of q.helpers.slice(0, 3)) btn(`💬 ${name(h)}`, talk(h)); btn('はがす', b => { let sure = false; return () => { if (!sure) { sure = true; b.textContent = 'もう一度押すとはがします'; return; } act(q, 'remove', b)(); }; }); }
-      else { if (q.helpers.includes(me)) btn('手をおろす', b => act(q, 'unhand', b)); else btn(`🙋 ${k[2]}`, b => act(q, 'hand', b, `${name(q.author)}に伝わりました！`), true); btn('💬 話を聞く', talk(q.author)); }
+      else { const mine = (q.answers || []).find(a => a.by === me); if (q.kind === 'help' && Q.has('ask')) btn(mine ? '💡 答えを直す' : '💡 答えを書く', () => () => reply(q, mine?.text || ''), !mine); if (q.helpers.includes(me)) btn(mine ? '答えを消す' : '手をおろす', b => act(q, 'unhand', b)); else btn(`🙋 ${k[2]}`, b => act(q, 'hand', b, `${name(q.author)}に伝わりました！`), true); btn('💬 話を聞く', talk(q.author)); }
     } if (!own && Q.boss()) btn('はがす（管理者）', b => { let sure = false; return () => { if (!sure) { sure = true; b.textContent = 'もう一度押すとはがします'; return; } act(q, 'remove', b)(); }; });
     if (row.children.length) paper.append(row); return li;
   }
   function draw() { $('#qb-list').replaceChildren(...list.map(card)); $('#qb-none').hidden = list.length > 0; fresh.clear(); }
   function open() { if (!list) return; glow = 0; $('#qb-err').textContent = ''; draw(); remember(); $('#dl-quest').showModal(); T.show(true); read(); }
   $('#dl-quest').addEventListener('close', () => { T.show(false); if (list) remember(); });
+
+  /* ---- 答える ---- */
+  let to = 0; const reply = (q, text) => { to = q.id; $('#qa-q').textContent = `${name(q.author)}「${q.body || q.title}」`; $('#qa-text').value = text; $('#qa-err').textContent = ''; $('#dl-quest-ans').showModal(); };
+  $('#dl-quest-ans form').onsubmit = async e => {
+    e.preventDefault(); const b = $('#qa-go'); if (b.disabled) return; b.disabled = true; $('#qa-err').textContent = ''; turn++;
+    try { const d = await Q.api('/quests/' + to, { act: 'answer', text: $('#qa-text').value }); turn++; $('#dl-quest-ans').close(); take(d); O.toast('答えを届けました！ありがとうございます'); } catch (x) { $('#qa-err').textContent = x.message; } finally { b.disabled = false; }
+  };
 
   const note = () => { $('#qb-tune').textContent = T.on() ? '♪ 音楽を止める' : '♪ 音楽を流す'; }; note(); $('#qb-tune').onclick = () => { T.set(!T.on()); note(); };
   for (const d of ['#dl-quest', '#dl-quest-new']) $(d).addEventListener('click', T.sync);
@@ -88,7 +97,7 @@
 
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   X.ticks.push(dt => {
-    if (!root) return; if (want && X.arrived()) { const [x, z] = O.pos(); want = false; if (Math.hypot(x - AT[0], z - AT[1]) < 4 && !O.picking() && !document.querySelector('dialog[open]')) open(); }
+    if (!root) return; if (want && X.arrived() && !document.querySelector('dialog[open]')) { const [x, z] = O.pos(); want = false; if (Math.hypot(x - AT[0], z - AT[1]) < 4 && !O.picking()) open(); }
     glow = Math.max(0, glow - dt); lamp[0].material.emissiveIntensity = glow ? (calm ? 2 : 1.6 + Math.sin(glow * 5)) : .7; for (const m of lamp) m.scale.setScalar(glow ? .19 : .13);
   });
   X.taps.push(ray => { if (root && ray.intersectObject(face).length) { walk(); return true; } want = false; return false; });
