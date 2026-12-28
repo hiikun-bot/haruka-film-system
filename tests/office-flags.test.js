@@ -64,6 +64,17 @@ test('会議に参加中の人は「通話中」。途中で人を足せる。�
   const r = await call(B, `/calls/${c.id}`, { answer: 'invite', to: [C.id, B.id, 'x'] }); expect(r.calls[0].who).toEqual({ [B.id]: 'join', [C.id]: 'wait' });
   expect((await at(C)).calls).toHaveLength(1); expect((await call(B, `/calls/${c.id}`, { answer: 'invite', to: [C.id] })).status).toBe(400);
 });
+test('参加ずみの人を、もう一度呼べる。続けては呼べず、返事待ちの人は呼び直さない', async () => {
+  await at(A); await at(B); const c = (await call(A, '/calls', { to: [B.id], zone: 'meet' })).calls[0]; const again = () => call(A, `/calls/${c.id}`, { answer: 'invite', to: [B.id] });
+  expect((await again()).status).toBe(400); await call(B, `/calls/${c.id}`, { answer: 'join' });
+  const r = await again(); expect(r.calls[0].who).toEqual({ [B.id]: 'wait' }); expect(r.calls[0]).not.toHaveProperty('again');
+  await call(B, `/calls/${c.id}`, { answer: 'join' }); expect((await again()).status).toBe(429); now += 61000; await at(A); await at(B); expect((await again()).status).toBe(200);
+});
+test('オフィスの窓：いる人数だけを出し、名前は出さない。「そっといる」人と自分は数えない。閉じると出ない', async () => {
+  const F = require('../utils/office-features'); now += U.HIDE_MS + 1000; await at(A); await at(B); await at(C, { st: 'quiet' });
+  const d = await call(A, '/unread'); expect(d.here).toBe(1); expect(JSON.stringify(d)).not.toContain(B.id); expect((await call(C, '/unread')).here).toBe(2);
+  await F.set('window', false); expect(await call(A, '/unread')).toMatchObject({ here: 0, fresh: false }); await F.set('window', true);
+});
 test('この指とまれにも人を足せて、呼ばれた人は参加できる', async () => {
   await at(A); await at(B); const c = (await call(A, '/calls', { open: true, zone: 'cafe' })).calls[0];
   await call(A, `/calls/${c.id}`, { answer: 'invite', to: [B.id] }); expect((await at(B)).calls[0].who[B.id]).toBe('wait');

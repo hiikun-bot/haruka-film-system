@@ -78,7 +78,13 @@
     badges(); if (!box.hidden && peer === null) drawPeople();
   }
   /* 入り方：はじめて入る前に1回だけ聞く。選ぶまでは /enter を送らない（＝だれにも知らせない）。Esc で閉じたら「そっと入る」にする */
-  const ed = $('#dl-enter'); let asked = false;
+  const ed = $('#dl-enter');
+  // ホームの「そっと入る」（?quiet=1）：この画面のあいだだけ、そっといる。ふだんの設定は変えない。読み込み直しても、知らせないまま
+  const url = new URL(location.href), ask = url.searchParams.get('quiet'); let once = ask === '1';
+  try { if (ask) sessionStorage.setItem('hvo-once', ask); once = sessionStorage.getItem('hvo-once') === '1'; } catch { /* 覚えられなければ、今回だけ */ }
+  const loud = () => { once = false; try { sessionStorage.removeItem('hvo-once'); } catch { /* なくてもよい */ } };
+  if (ask) setTimeout(() => { const u = new URL(location.href); u.searchParams.delete('quiet'); history.replaceState(null, '', u.pathname + u.search); }); // ほかの目印（今日の箱など）は残す
+  let asked = once;
   const how = () => { try { return !!localStorage.getItem('hvo-enter'); } catch { return asked; } };
   function choose(quiet) {
     asked = true; try { localStorage.setItem('hvo-enter', '1'); } catch { /* 覚えられなければ、次も聞く */ }
@@ -91,17 +97,17 @@
   async function sync() {
     if (document.hidden && entered) { if (Date.now() - bg > 25000) { bg = Date.now(); await api('/sync', { ...O.state(), st: flag, after: last, bg: true }).then(d => window.officeTap?.sync(d)); } return; } // 別のタブを見ているあいだも、席に残る
     if (document.hidden || O.picking()) return; if (!entered && !asked && !how()) { if (!ed.open) ed.showModal(); return; } bg = 0;
-    const s = { ...O.state(), st: flag }, sentAt = Date.now(); const look = s.char + s.code; if (entered !== look) { await api('/enter', s); entered = look; } // キャラを変えたときも、その場で覚えておく（お知らせは1日1回のまま）
+    const s = { ...O.state(), st: flag }, sentAt = Date.now(); const look = s.char + s.code; if (entered !== look) { await api('/enter', s); if (!entered && once) O.toast('🌙 そっと入りました。だれにも知らせていません'); entered = look; } // キャラを変えたときも、その場で覚えておく（お知らせは1日1回のまま）
     const d = await api('/sync', { ...s, after: last }); last = Math.max(last, d.last); const was = [...on].sort().join(); on = new Set(d.online.map(x => x.id)); for (const x of d.online) { const q = people.get(x.id); if (q && x.char) { q.char = x.char; q.code = x.code; } } // 入ったあとにキャラを決めた・変えた人
     O.setGuests(d.online.filter(x => people.has(x.id)).map(x => ({ ...x, name: nameOf(x.id), lv: window.officePlay?.level(x.id) }))); if (d.closed && d.closed.join() !== off.join()) stale = true; window.officeTalk?.sync(d, sentAt); synced = true; take(d.messages); window.officePlay?.calls(d.calls ?? []); window.officeTap?.sync(d); window.officeMsg?.sync(d.reacts); if (!box.hidden && peer === null && was !== [...on].sort().join()) drawPeople();
   }
   /* 声のかけられ方：会議もOK／チャットだけOK／作業中。作業中は席にすわり、話しかけられても画面は開かず、お知らせも出さない（未読の数だけ増える） */
   const FLAGS = { open: ['📞', '会議もOK', 'チャットも、会議のおさそいも受け取ります'], chat: ['💬', 'チャットだけOK', '会議には呼ばれません。気軽なチャットは受け取ります'], quiet: ['🌙', 'そっといる', '来たことをスマホへ知らせません。会議には呼ばれず、話しかけられても画面は開きません'], work: ['🎧', '作業中', '会議には呼ばれません。話しかけられても画面は開かず、あとで読めます'], rest: ['💤', '離席中', 'キャラがその場で、すやすや眠ります。会議には呼ばれません。動くと、目をさまします'] };
-  const fb = $('#flag-btn'), fl = $('#flags'), kept = () => { try { const k = localStorage.getItem('hvo-flag'); return ['chat', 'quiet'].includes(k) ? k : 'open'; } catch { return 'open'; } }; let flag = kept(); O.setHush(flag === 'quiet');
+  const fb = $('#flag-btn'), fl = $('#flags'), kept = () => { if (once) return 'quiet'; try { const k = localStorage.getItem('hvo-flag'); return ['chat', 'quiet'].includes(k) ? k : 'open'; } catch { return 'open'; } }; let flag = kept(); O.setHush(flag === 'quiet');
   const showFlags = v => { fl.hidden = !v; document.body.classList.toggle('flagging', v); fb.setAttribute('aria-expanded', v); };
   function drawFlag() { fb.replaceChildren(FLAGS[flag][0], el('span', '', ' ' + FLAGS[flag][1])); fb.setAttribute('aria-label', `いまは「${FLAGS[flag][1]}」。押すと変えられます`); for (const b of fl.children) b.setAttribute('aria-pressed', b.dataset.k === flag); }
   function setFlag(k) { // 「作業中」は、つけっぱなしを防ぐため、次に開いたときには残さない
-    showFlags(false); if (k === flag) return; const was = flag; flag = k; if (k !== 'work' && k !== 'rest') try { localStorage.setItem('hvo-flag', k); } catch { /* 覚えられなくても動く */ }
+    showFlags(false); if (k === flag) return; const was = flag; flag = k; if (k !== 'work' && k !== 'rest') { loud(); try { localStorage.setItem('hvo-flag', k); } catch { /* 覚えられなくても動く */ } }
     O.setHush(k === 'quiet' || k === 'rest'); if (k === 'work' || k === 'quiet' || k === 'rest') window.officeTalk?.close(); if (k === 'work' || was === 'work') O.setWorking(k === 'work'); O.setNap(k === 'rest'); $('#wake').hidden = k !== 'rest'; drawFlag(); O.toast(`「${FLAGS[k][1]}」にしました`); sync().catch(() => { /* 次の回に伝わる */ });
   }
   const wake = () => { if (flag === 'rest') { setFlag(kept()); O.toast('☀️ おかえりなさい！ 目をさましました'); } }; $('#wake').onclick = wake; $('#ch-form').addEventListener('submit', wake); // 眠る前の「作業中」には、もどさない
