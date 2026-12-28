@@ -8,7 +8,7 @@
   renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.5 : 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
   const scene = new THREE.Scene(); scene.background = new THREE.Color(); scene.fog = new THREE.Fog(0xffffff, 85, 175);
-  const cam = new THREE.PerspectiveCamera(36, 1, .5, 260);
+  const cam = new THREE.PerspectiveCamera(36, 1, .5, 420);
   const hemi = new THREE.HemisphereLight(0xffffff, 0xd9b98c, 1); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 2); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 110 }); sun.shadow.bias = -.0006; sun.shadow.normalBias = .05; scene.add(sun, sun.target);
   const lamps = [[0, -15.5, 25], [-21, -13], [21, -13], [-21, 5], [21, 5], [0, 3]].map(([x, z, far = 18]) => { const l = new THREE.PointLight(0xffd9a0, 0, far, 1.4); l.position.set(x, 4.4, z); scene.add(l); return l; });
@@ -42,6 +42,9 @@
   const seat = f => ['edit', 'design', 'lab', 'desk', 'meet', 'cafe'].includes(f.d.zone);
   const P = f => f.root.position, dist = (a, b) => Math.hypot(P(a).x - P(b).x, P(a).z - P(b).z);
   /* 作戦会議室の席：だれもいない席のうち、もう座っている人のとなりから。ひとりめは、入口から近い手前のまん中（同時に入っても離れないように） */
+  // 鍵つきの部屋：座れる場所と、いる人（歩いて向かっている人も数える）
+  const perch = f => { const { x, z } = P(f); if (x < 28) return; for (const r of SUITES) for (const q of r.seats) if (Math.hypot(q[0] - x, q[1] - z) < .35) return q; }, end = f => f.path.length ? f.path[f.path.length - 1] : [P(f).x, P(f).z];
+  const suiteAt = (x, z) => x < 28 ? undefined : SUITES.find(r => within(r.box, x, z)), occ = id => { const r = SUITES.find(r => r.id === id); return r ? guests.filter(g => within(r.box, ...end(g))) : []; };
   const inMeet = (x, z) => x > -13 && x < 13 && z > -23.4 && z < -7.6, sat = f => MEET.seats.find(q => Math.hypot(q[0] - P(f).x, q[1] - P(f).z) < .35);
   function freeSeat() {
     const ends = everyone().filter(f => f !== me).map(f => f.path.length ? f.path[f.path.length - 1] : [P(f).x, P(f).z]).filter(q => inMeet(...q)), free = MEET.seats.filter(q => !ends.some(e => Math.hypot(e[0] - q[0], e[1] - q[1]) < 1.2)); if (!free.length) return null;
@@ -64,7 +67,11 @@
     if (JSON.stringify(rows) === JSON.stringify(shut)) return; const sig = l => l.map(r => r.id + r.open).join(), drew = sig(shut); shut = rows; const no = rows.filter(r => !r.open && !within(r.box, P(me).x, P(me).z, .3)); barred = null;
     if (no.length) { const old = [Nav.solids, Nav.g]; Nav.solids = [...old[0], ...no.map(r => r.box)]; Nav.bake(); barred = [Nav.solids, Nav.g]; [Nav.solids, Nav.g] = old; if (me.path.length && no.some(r => within(r.box, ...me.path[me.path.length - 1]))) me.path = []; }
     if (drew === sig(rows)) return; ropes.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); }); ropes.clear();
-    for (const r of rows) { // ロープと札で、ロック中だと外から分かるようにする
+    const doors = new Bag(); let any = false;
+    for (const r of rows) { const u = SUITES.find(s => s.id === r.id); if (!u) continue; any = true; // 鍵つきの部屋：入口に、錠前のついた扉が閉まる
+      const [x, z] = u.door, h = r.open ? 1.2 : 2; doors.add(G.box, C.navy, [x, h / 2, z], [0, 0, 0], [.14, h, 1.9]); for (const s of [-1, 1]) doors.add(G.box, C.cream, [x + s * .08, h * .55, z], [0, 0, 0], [.02, h * .7, 1.5]).add(G.box, C.yellow, [x + s * .12, h * .5, z], [0, 0, 0], [.06, .34, .42]).add(G.box, C.yellow, [x + s * .12, h * .5 + .3, z - .13], [0, 0, 0], [.05, .3, .07]).add(G.box, C.yellow, [x + s * .12, h * .5 + .3, z + .13], [0, 0, 0], [.05, .3, .07]).add(G.box, C.yellow, [x + s * .12, h * .5 + .45, z], [0, 0, 0], [.05, .07, .33]).add(G.ball, C.navy, [x + s * .16, h * .5, z], [0, 0, 0], .06); }
+    if (any) ropes.add(doors.mesh(plain));
+    for (const r of rows) { if (SUITES.some(s => s.id === r.id)) continue; // ロープと札で、ロック中だと外から分かるようにする
       const [a, b, c, d] = r.box, g = new Bag(), w = c - a, h = d - b; for (const y of [.72]) g.add(G.box, C.yellow, [(a + c) / 2, y, b], [0, 0, 0], [w, .07, .07]).add(G.box, C.yellow, [(a + c) / 2, y, d], [0, 0, 0], [w, .07, .07]).add(G.box, C.yellow, [a, y, (b + d) / 2], [0, 0, 0], [.07, .07, h]).add(G.box, C.yellow, [c, y, (b + d) / 2], [0, 0, 0], [.07, .07, h]);
       for (const [x, z] of [[a, b], [c, b], [a, d], [c, d], ...(r.open ? [[(a + c) / 2, d]] : []), [(a + c) / 2, b]]) g.add(G.cyl, C.teal, [x, .55, z], [0, 0, 0], [.09, 1.1, .09]).add(G.ball, C.yellow, [x, 1.14, z], [0, 0, 0], .13); if (!r.open) { const X = (a + c) / 2; g.add(G.box, C.brown, [X, 1.05, d], [0, 0, 0], [1.3, 2.1, .12]).add(G.box, C.cream, [X, 1.45, d + .065], [0, 0, 0], [.8, .7, .03]).add(G.ball, C.yellow, [X + .48, .95, d + .12], [0, 0, 0], .08).add(G.box, C.navy, [X, 2.17, d], [0, 0, 0], [1.62, .16, .2]); for (const q of [-1, 1]) g.add(G.box, C.navy, [X + q * .73, 1.08, d], [0, 0, 0], [.16, 2.16, .2]); } ropes.add(g.mesh(plain)); if (r.open) continue; // 中の人の手前は、札でふさがない
       const k = document.createElement('canvas'); k.width = 384; k.height = 96; const q = k.getContext('2d'); q.fillStyle = '#22315a'; q.beginPath(); q.roundRect(4, 4, 376, 88, 44); q.fill(); q.fillStyle = '#fffaf0'; q.font = '800 38px "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('🔐 ノックして入る', 192, 52);
@@ -222,7 +229,7 @@
   // 画面で見て、自分の横に立つ（うしろに隠れない）
   const near = () => { const x = Math.cos(view.yaw), z = -Math.sin(view.yaw), s = [2.1, -2.1, 2.7, -2.7].find(k => { const a = P(me).x + x * k, b = P(me).z + z * k; return !Nav.hit(a, b, .4) && !everyone().some(o => o !== me && o !== carer?.f && Math.hypot(P(o).x - a, P(o).z - b) < APART); }) ?? 2.1; return [P(me).x + x * s, P(me).z + z * s]; };
   function care(dt) {
-    if (!HFS || hush || !isOpen('care') || (careT += dt) < 1) return; careT = 0; const busy = talk || meeting || acting || buddy || goal || !box.hidden || document.querySelector('dialog[open]') || !$('#guide').hidden || !$('#ring').hidden || !$('#chat').hidden;
+    if (!HFS || hush || !isOpen('care') || (careT += dt) < 1) return; careT = 0; const busy = P(me).x > 28 || talk || meeting || acting || buddy || goal || !box.hidden || document.querySelector('dialog[open]') || !$('#guide').hidden || !$('#ring').hidden || !$('#chat').hidden;
     if (carer) { // 歩いている途中
       const { f, c, until } = carer; if (f === me || gone(f) || Date.now() > until || busy) { if (f !== me) f.mode = 'back'; carer = null; return; }
       if (!f.path.length && dist(f, me) < 3.4) { f.path = []; turn(f, P(me).x, P(me).z); emote(f, 'bow', 1.8); say(f, c.text, 10); f.bub.className = 'pop'; c.done(); f.mode = 'back'; f.wait = 11; carer = null; } else if (!f.path.length) go(f, ...near()) || (f.mode = 'back', carer = null); return;
@@ -237,7 +244,7 @@
     if (f.path.length) return; f.wait -= dt; if (f.wait > 0) return;
     if (f.mode === 'home') { // ひとやすみ：近くを散歩するか、カフェへ
       const cafe = Math.random() < .35, desk = f.job === 'news' && board() && window.officeQuest.at, [cx, cz] = desk ? [desk[0], desk[1] + 2.4] : cafe ? [0, 3] : f.d.home, R = desk ? 2.2 : cafe ? 5 : 4; // お知らせ係は、掲示板のまわりにいる
-      for (let k = 0; k < 12; k++) { const x = cx + (Math.random() - .5) * 2 * R, z = cz + (Math.random() - .5) * 2 * R; if (!Nav.hit(x, z, .5) && go(f, x, z)) break; }
+      for (let k = 0; k < 12; k++) { const x = cx + (Math.random() - .5) * 2 * R, z = cz + (Math.random() - .5) * 2 * R; if (x < 27 && !Nav.hit(x, z, .5) && go(f, x, z)) break; }
       f.mode = 'break'; f.wait = 4 + Math.random() * 6;
     } else { const m = folk.find(o => o !== f && o !== me && !gone(o) && dist(o, f) < 2.6 && !o.path.length); if (m && Math.random() < .6 && f.mode === 'break') { turn(f, P(m).x, P(m).z); say(f, f.d.phrase); emote(f, Math.random() < .5 ? 'wave' : 'think'); f.mode = 'back'; f.wait = 3; } else { f.mode = 'home'; go(f, ...f.d.home); f.wait = 14 + Math.random() * 24; } }
   }
@@ -259,7 +266,7 @@
   }
   function settle(dt) { // 自分が、ほかのメンバーと重なって止まったとき
     if (Math.hypot(P(me).x - spot[0], P(me).z - spot[1]) > .02) { spot = [P(me).x, P(me).z]; still = 0; crowd = 0; return; } still += dt; if (still < .35 || me.path.length || keys.size || working || acting || goal || buddy) return;
-    const g = guests.find(g => !g.path.length && dist(g, me) < APART - .15); if (!g) { crowd = 0; return; } crowd += dt; if (sat(me)) { if (crowd < (sat(g) !== sat(me) ? 9 : String(window.officeChat?.me()) > String(g.guest) ? .4 : 6)) return; } else if (crowd < .1 || (still > 1.5 && crowd < 4 + (String(window.officeChat?.me()) < String(g.guest) ? 0 : 3))) return; crowd = 0; // 同じ席を選んだら、決まった片方がすぐ、となりの空席へ移る。止まっていたところへ相手が来たなら、相手の画面がずれるのを待つ
+    const g = guests.find(g => !g.path.length && dist(g, me) < APART - .15); if (!g) { crowd = 0; return; } crowd += dt; const pe = perch(me); if (pe) { if (perch(g) !== pe || crowd < (String(window.officeChat?.me()) > String(g.guest) ? .4 : 6)) return; crowd = 0; const q = openSeat(suiteAt(pe[0], pe[1])); if (q) go(me, q[0], q[1]); return; } if (sat(me)) { if (crowd < (sat(g) !== sat(me) ? 9 : String(window.officeChat?.me()) > String(g.guest) ? .4 : 6)) return; } else if (crowd < .1 || (still > 1.5 && crowd < 4 + (String(window.officeChat?.me()) < String(g.guest) ? 0 : 3))) return; crowd = 0; // 同じ席を選んだら、決まった片方がすぐ、となりの空席へ移る。止まっていたところへ相手が来たなら、相手の画面がずれるのを待つ
     if (sat(me)) { const q = freeSeat(); if (q) { go(me, ...q); return; } }
     const a = Math.atan2(P(me).x - P(g).x, P(me).z - P(g).z), room = shut.find(r => within(r.box, P(me).x, P(me).z)), at = (x, z) => window.officeTalk?.zoneAt(x, z) ?? '', here = at(P(me).x, P(me).z);
     for (const r of [2, 2.4]) for (const k of [0, .6, -.6, 1.2, -1.2, 1.9, -1.9, 2.6, -2.6, 3.14]) { const x = P(g).x + Math.sin(a + k) * r, z = P(g).z + Math.cos(a + k) * r; if (Nav.hit(x, z, .4) || closed(x, z) || at(x, z) !== here || (room && !within(room.box, x, z, -.2)) || guests.some(o => Math.hypot(P(o).x - x, P(o).z - z) < APART) || !Nav.clear([P(me).x, P(me).z], [x, z])) continue; go(me, x, z); return; }
@@ -278,16 +285,18 @@
     }
   }
   function camera(dt) {
+    const east = P(me).x > 27.4 && !view.all; if (east !== view.east) { view.east = east; lamps[2].position.x = lamps[4].position.x = east ? 37.5 : 21; } // 灯りは増やさず、近い2つを個室棟へ移す
     const by = buddy && guests.includes(buddy) && !acting && !view.all && dist(buddy, me) < 9.5 ? buddy : null;
     if (by && !me.path.length && !keys.size && !me.emote) turn(me, P(by).x + Math.sin(view.yaw) * 1.6, P(by).z + Math.cos(view.yaw) * 1.6);
     lift += ((by ? (small ? .14 : .11) : 0) - lift) * (1 - Math.exp(-dt * 6)); if (acting) lift = 0; if (lift > .002) cam.setViewOffset(innerWidth, innerHeight, 0, lift * innerHeight, innerWidth, innerHeight); else if (cam.view?.enabled) cam.clearViewOffset();
     const k = 1 - Math.exp(-dt * 6), wide = Math.max(1, 1.45 / cam.aspect);
     const desk = !me.path.length && !keys.size && !acting && sat(me); if (desk && !view.was) { view.was = view.dist; view.dist = Math.max(view.dist, small ? 30 : 23); } else if (!desk && view.was) { view.dist = view.was; view.was = 0; } // 席につくと、円卓のみんなの顔が見えるところまで引く
-    view.at.lerp(view.all ? V.set(0, 0, -1.5) : desk && !by ? V.set((P(me).x + MEET.at[0]) / 2, .7, (P(me).z + MEET.at[1]) / 2) : by ? V.set((P(me).x + P(by).x) / 2, .7, (P(me).z + P(by).z) / 2) : V.set(P(me).x, .7, P(me).z), k); view.d += ((view.all ? 72 * wide : view.dist) - view.d) * k;
+    view.at.lerp(view.all ? V.set(9.5, 0, -1.5) : desk && !by ? V.set((P(me).x + MEET.at[0]) / 2, .7, (P(me).z + MEET.at[1]) / 2) : by ? V.set((P(me).x + P(by).x) / 2, .7, (P(me).z + P(by).z) / 2) : V.set(P(me).x, .7, P(me).z), k); view.d += ((view.all ? 88 * wide : view.dist) - view.d) * k;
     const p = view.all ? Math.max(view.pitch, .8) : view.pitch;
     cam.position.set(view.at.x + Math.sin(view.yaw) * Math.cos(p) * view.d, view.at.y + Math.sin(p) * view.d, view.at.z + Math.cos(view.yaw) * Math.cos(p) * view.d); cam.lookAt(view.at);
+    scene.fog.near = Math.max(100, view.d + 20); scene.fog.far = scene.fog.near + 90;
     if (acting) { stageOf.lens(cam); view.at.set(-14, .7, 21.4); }
-    for (const w of office.walls) w.m.visible = cam.position.x * w.nx + cam.position.z * w.nz < w.d - .5;
+    for (const w of office.walls) w.m.visible = cam.position.x * w.nx + cam.position.z * w.nz < w.d - .5 && !(east && w.d === 28);
     for (const z of ZONES) z.sprite.material.opacity = view.all ? 1 : z.id === 'meet' && inMeet(P(me).x, P(me).z) ? 0 : Math.min(1, Math.max(0, (Math.hypot(z.at[0] - P(me).x, z.at[1] - P(me).z) - 2) / 3), Math.max(0, (z.sprite.position.distanceTo(cam.position) - view.d) / 3));
     for (const z of ZONES) { const q = view.all ? 1.9 * Math.min(wide, 1.7) : 1; z.sprite.scale.set(4.1 * q, .96 * q, 1); }
   }
@@ -346,7 +355,22 @@
   $('#who-btn').onclick = () => { list.hidden = !list.hidden; if (!list.hidden) drawMates(); $('#who-btn').setAttribute('aria-expanded', !list.hidden); if (!list.hidden) { closeTalk(); hideCast(); } }; $('#list-x').onclick = hideList;
   $('#rooms').innerHTML = ZONES.map((z, i) => `<button data-i="${i}">${z.name}</button>`).join('');
   $('#rooms').onclick = e => { const b = e.target.closest('button'); if (!b) return; goZone(ZONES[b.dataset.i].id); hideList(); };
+  /* ---- 鍵つきの部屋：人数で選ぶ一覧。いま何人いるか・鍵がかかっているかも出す ---- */
+  const dlSuite = $('#dl-suite'); let suiteKey = '';
+  const openSeat = r => r?.seats.filter(q => !guests.some(g => { const [x, z] = end(g); return Math.hypot(x - q[0], z - q[1]) < 1; })).sort((a, b) => Math.hypot(a[0] - r.door[0], a[1] - r.door[1]) - Math.hypot(b[0] - r.door[0], b[1] - r.door[1]))[0];
+  function enterSuite(r) {
+    closeTalk(); goal = null; view.all = false; showAll(); if (perch(me) && suiteAt(P(me).x, P(me).z) === r && !me.path.length) return true; const no = closed(r.cx, r.z); if (no) { door(no, occ(r.id)[0]?.guest); return false; }
+    const q = openSeat(r); if (!q) { toast(`${r.name}は、いま満室です。ほかの部屋を選んでください`); return false; } mark.visible = false; if (!go(me, q[0], q[1])) { toast('そこまで行けませんでした'); return false; } return true;
+  }
+  function drawSuites() {
+    const st = SUITES.map(r => { const w = occ(r.id), me1 = suiteAt(...end(me)) === r, n = w.length + me1, k = shut.find(s => s.id === r.id); return { r, me1, full: !me1 && n >= r.cap, note: me1 ? `あなたがいます（${n}/${r.cap}人）` : k && !k.full && !k.open ? `🔒 ロック中（${n}/${r.cap}人）` : n >= r.cap ? '使用中' : n ? `${n}/${r.cap}人　${san(w[0].d.name)}${n > 1 ? 'ほか' : ''}` : '空いています' }; });
+    const key = st.map(s => s.note).join(); if (key === suiteKey) return; suiteKey = key;
+    $('#su-list').replaceChildren(...[[1, '1人で集中する', '入ると、自動で鍵がかかります'], [2, '2人で話す', ''], [4, '4人まで', ''], [6, '6人まで', '']].flatMap(([cap, t, s]) => { const h = document.createElement('h3'), d = document.createElement('div'); h.textContent = t; if (s) { const x = document.createElement('small'); x.textContent = s; h.append(x); }
+      d.append(...st.filter(q => q.r.cap === cap).map(({ r, me1, full, note }) => { const b = document.createElement('button'), n = document.createElement('b'), i = document.createElement('small'); b.type = 'button'; b.dataset.id = r.id; n.textContent = r.name; i.textContent = note; b.append(n, i); b.disabled = full; b.setAttribute('aria-pressed', me1); b.onclick = () => { dlSuite.close(); enterSuite(r); }; return b; })); return [h, d]; }));
+  }
+  $('#dl-suite [data-close]').onclick = () => dlSuite.close(); setInterval(() => { if (dlSuite.open) drawSuites(); }, 700);
   function goZone(id) {
+    if (id === 'suite') { hideList(); suiteKey = ''; drawSuites(); dlSuite.showModal(); return; } const su = SUITES.find(r => r.id === id); if (su) { enterSuite(su); return; }
     closeTalk(); goal = null; view.all = false; showAll(); if (id === 'meet' && sat(me) && !me.path.length) return; const q = id === 'meet' && freeSeat(); if (q) { go(me, ...q); return; } const [x, z] = ZONES.find(z => z.id === id).view;
     for (let i = 0; i < 12; i++) { const a = x + (Math.random() - .5) * 5, b = z + (Math.random() - .5) * 1.4; if (!Nav.hit(a, b, .4) && !everyone().some(f => f !== me && Math.hypot(P(f).x - a, P(f).z - b) < APART)) { go(me, a, b); return; } } go(me, x, z);
   }
@@ -414,7 +438,7 @@
     let hit = null, best = 1; const unit = innerHeight / (2 * Math.tan(cam.fov * Math.PI / 360));
     for (const f of everyone()) { if (f === me) continue; V.set(P(f).x, f.height * .55, P(f).z); const d = V.distanceTo(cam.position); V.project(cam); if (V.z > 1) continue; const px = unit / d, q = Math.hypot(((V.x + 1) / 2 * innerWidth - x) / Math.max(20, px * .7), ((1 - V.y) / 2 * innerHeight - y) / Math.max(22, px * f.height * .6)); if (q < best) { best = q; hit = f; } }
     hideList(); if (hit) { visit(hit); return; }
-    ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), cam); { const c = ray.ray.intersectPlane(cushion, new THREE.Vector3()), i = c ? MEET.seats.findIndex(q => Math.hypot(q[0] - c.x, q[1] - c.z) < .7) : -1; if (i >= 0 && !view.all) { sitAt(i); return; } } if (stageOf.taps.some(f => f(ray)) || stageOf.onTap?.(ray)) return; const p = ray.ray.intersectPlane(ground, new THREE.Vector3()); if (!p || p.x < WORLD.x0 || p.x > WORLD.x1 || p.z < WORLD.z0 || p.z > WORLD.z1) return;
+    ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), cam); { const c = ray.ray.intersectPlane(cushion, new THREE.Vector3()), i = c ? MEET.seats.findIndex(q => Math.hypot(q[0] - c.x, q[1] - c.z) < .7) : -1; if (i >= 0 && !view.all) { sitAt(i); return; } const u = c && !view.all && suiteAt(c.x, c.z), q = u && u.seats.find(q => Math.hypot(q[0] - c.x, q[1] - c.z) < .6); if (q) { const f = guests.find(g => { const [a, b] = end(g); return Math.hypot(a - q[0], b - q[1]) < 1; }); if (f) toast(`そこは、${san(f.d.name)}の席です`); else { closeTalk(); goal = null; go(me, q[0], q[1]); } return; } } if (stageOf.taps.some(f => f(ray)) || stageOf.onTap?.(ray)) return; const p = ray.ray.intersectPlane(ground, new THREE.Vector3()); if (!p || p.x < WORLD.x0 || p.x > WORLD.x1 || p.z < WORLD.z0 || p.z > WORLD.z1) return;
     closeTalk(); goal = null; if (go(me, p.x, p.z)) { const e = me.path[me.path.length - 1]; mark.position.x = e[0]; mark.position.z = e[1]; mark.visible = true; }
   }
 
@@ -437,12 +461,12 @@
       if (x || z) { f.path = []; goal = null; f.emote = null; view.all && (view.all = false, showAll()); const a = Math.atan2(x, z) + view.yaw, v = 5 * dt, nx = p.x + Math.sin(a) * v, nz = p.z + Math.cos(a) * v; f.face = a; pose = 'walk'; if (!Nav.hit(nx, p.z) && !closed(nx, p.z)) p.x = nx; if (!Nav.hit(p.x, nz) && !closed(p.x, nz)) p.z = nz; }
     } else if (f.path.length) {
       const [x, z] = f.path[0], dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz), v = (f === me ? 5 : f.mode === 'meet' ? 5.2 : f.speed) * dt; pose = 'walk'; f.emote = null;
-      if (d <= v) { p.x = x; p.z = z; f.path.shift(); if (!f.path.length) { if (f.mode === 'meet' && f !== me) { turn(f, P(me).x, P(me).z); emote(f, 'cheer', 1.8); } else if (sat(f)) { turn(f, ...MEET.at); if (f === me && chosen >= 0 && sat(me) === MEET.seats[chosen]) toast(`🪑 ${chosen + 1}番の席に着きました`); if (f === me) chosen = -1; } else if (f.mode === 'home' && f !== me) f.face = 0; } } else { p.x += dx / d * v; p.z += dz / d * v; f.face = Math.atan2(dx, dz); }
-    } else if ((f !== me && f.mode === 'home' && f !== talk && seat(f)) || (f === me && working) || f.st === 'work') pose = 'work';
+      if (d <= v) { p.x = x; p.z = z; f.path.shift(); if (!f.path.length) { if (f.mode === 'meet' && f !== me) { turn(f, P(me).x, P(me).z); emote(f, 'cheer', 1.8); } else if (sat(f)) { turn(f, ...MEET.at); if (f === me && chosen >= 0 && sat(me) === MEET.seats[chosen]) toast(`🪑 ${chosen + 1}番の席に着きました`); if (f === me) chosen = -1; } else if (perch(f)) f.face = perch(f)[2]; else if (f.mode === 'home' && f !== me) f.face = 0; } } else { p.x += dx / d * v; p.z += dz / d * v; f.face = Math.atan2(dx, dz); }
+    } else if ((f !== me && f.mode === 'home' && f !== talk && seat(f)) || (f === me && working) || f.st === 'work' || perch(f)?.[3]) pose = 'work';
     if (f.slide > 0) { f.slide -= dt; pose = 'walk'; }
     if (f.emoteT > 0 && pose !== 'walk') { pose = f.emote ?? pose; if ((f.emoteT -= dt) <= 0) f.emote = null; }
     let q = (f.face - f.root.rotation.y) % 6.28318; if (q > Math.PI) q -= 6.28318; if (q < -Math.PI) q += 6.28318; f.root.rotation.y += q * Math.min(1, dt * 11);
-    f.seatT = pose !== 'walk' && !f.cast && inMeet(p.x, p.z) && sat(f) ? (f.seatT || 0) + dt : 0;
+    f.seatT = pose !== 'walk' && !f.cast && (inMeet(p.x, p.z) ? sat(f) : perch(f) && !perch(f)[3]) ? (f.seatT || 0) + dt : 0;
     f.bt = (f.bt ?? 0) + dt; animate(f, f.big && f.emoteT > 0 && pose === f.emote ? pose + '!' : pose, f.t, dt);
   }
   function label(f, dt) {
@@ -605,7 +629,7 @@
     const rx = P(w).x + Math.sin(w.root.rotation.y + 1.9) * 1.05, rz = P(w).z + Math.cos(w.root.rotation.y + 1.9) * 1.05; office.robot.position.x += (rx - office.robot.position.x) * Math.min(1, dt * 4); office.robot.position.z += (rz - office.robot.position.z) * Math.min(1, dt * 4); office.robot.position.y = Math.abs(Math.sin(T * 3)) * .08; office.robot.rotation.y = w.root.rotation.y;
     office.clouds.forEach((c, i) => { c.position.x += dt * (.25 + i * .05); if (c.position.x > 68) c.position.x = -68; });
     if (mark.visible) { mark.scale.setScalar(1 + Math.sin(T * 8) * .12); if (!me.path.length) mark.visible = false; }
-    stageOf.onFrame?.(dt); camera(dt); const R = view.all ? 46 : view.was ? 28 : 24, sc = sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
+    stageOf.onFrame?.(dt); camera(dt); const R = view.all ? 58 : view.was ? 28 : 24, sc = sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
     sun.target.position.copy(view.at); sun.position.set(view.at.x - 14, 32, view.at.z + 17);
     stageOf.now = now; for (const f of stageOf.ticks) f(dt); renderer.render(scene, cam); for (const f of folk) gone(f) && !f.cast ? f.el.style.display = 'none' : label(f, dt); for (const f of guests) label(f, dt);
     const nr = !talk && !goal && !view.all && !acting && nearest(); $('#hint').hidden = !nr; if (nr) $('#hint-n').textContent = nr.d.name;
@@ -625,8 +649,8 @@
     $('#p-quick').onclick = () => { const f = folk[cur]; must = false; closePick(); if (f === me) { store.set('me', f.d.id); emote(f, 'cheer', 1.6); } else become(f); };
   }
   const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); if (window.HFS_OFFICE) byHash(); else { const skip = store.get('skip'); store.set('skip', ''); if (!skip && !store.get('me')) openPick(); else byHash(); }
-  window.__office = { sitAt, seatAt: () => MEET.seats.indexOf(sat(me)), holder: i => holder(i)?.d.name ?? '', keep, setUsers, onPick: null, restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
-    working: () => working, hush: () => working || hush, setHush: v => { hush = !!v; }, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...me.d.home); } }, draw, deck: DECK, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
+  window.__office = { occ: id => occ(id).map(g => g.guest), suiteEnd: () => suiteAt(...end(me))?.id ?? null, still: () => !me.path.length && !keys.size, step: (x, z) => { goal = null; return go(me, x, z); }, sitAt, seatAt: () => MEET.seats.indexOf(sat(me)), holder: i => holder(i)?.d.name ?? '', keep, setUsers, onPick: null, restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+    working: () => working, hush: () => working || hush, setHush: v => { hush = !!v; }, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); if (P(me).x < 28) go(me, ...me.d.home); } }, draw, deck: DECK, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
     speak: (id, s, hush) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) speak(f, s, hush); }, far: id => { const f = guests.find(g => g.guest === id); return f ? dist(f, me) : Infinity; }, nearby: r => guests.filter(g => dist(g, me) <= r).map(g => g.guest), face: id => { const f = guests.find(g => g.guest === id); if (f && !me.path.length) turn(me, P(f).x, P(f).z); }, shut: setShut, buddy: (id, step) => { buddy = guests.find(g => g.guest === id) ?? null; if (buddy && step) beside(buddy); },
     say: (id, s) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) say(f, s.length > 24 ? s.slice(0, 24) + '…' : s, 5); },
     state: () => { const m = me.d.made && Made.all().find(x => x.id === me.d.id); const e = me.path.length ? me.path[me.path.length - 1] : [P(me).x, P(me).z]; return { char: me.d.id, code: m ? toCode(m.sel) : '', x: me.cast?.x ?? e[0], z: me.cast?.z ?? e[1], face: me.face, emote: me.emoteT > 0 ? me.emote : null }; },

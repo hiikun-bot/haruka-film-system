@@ -55,10 +55,24 @@
   }
   $('#finger-btn').onclick = () => window.officePlay?.invite(null, true, room());
   lockBtn.onclick = async () => {
-    const zone = room(); if (!zone || lockBtn.disabled) return; const on = !lockOf(zone)?.open; lockBtn.disabled = true;
+    const zone = room(); if (!zone || lockBtn.disabled) return; const on = !lockOf(zone)?.open; off = !on; lockBtn.disabled = true;
     try { await Q.sync(); const d = await Q.api('/lock', { zone, on }); acted = Date.now(); setLocks(d.locks); O.toast(on && d.talk === 'fail' ? '部屋はロックしましたが、通話のロックは届きませんでした。通話のURLを知っている人は、入れてしまいます' : on ? 'ロックしました。話し声は中の人だけに見え、入るには中の人のOKがいります' : 'ロックをはずしました'); } catch (e) { O.toast(e.message); } finally { lockBtn.disabled = false; }
   };
-  function setLocks(l) { locks = l; O.shut(l.map(x => ({ id: x.zone, open: x.open, box: cfg.rooms[x.zone].box, name: cfg.rooms[x.zone].name }))); drawLock(); note(); }
+  const full = z => { const c = cfg.rooms[z].cap; return !!c && O.suiteEnd() !== z && O.occ(z).length >= c; }; // 定員いっぱいの部屋も、入口を閉める
+  function shutAll() { O.shut([...locks.map(l => [l.zone, l.open]), ...Object.keys(cfg.rooms).filter(z => !lockOf(z) && full(z)).map(z => [z, false])].map(([z, open]) => ({ id: z, open, box: cfg.rooms[z].box, name: cfg.rooms[z].name, full: !open && full(z) }))); if (ask?.full && !full(ask.zone)) { ask = null; drawKnock(); } }
+  function setLocks(l) { locks = l; shutAll(); drawLock(); note(); }
+
+  /* ---- 鍵つきの部屋：1人部屋は、入ると自動で鍵をかける。定員をこえたら、あとから来た人が通路へ出る ---- */
+  let here = null, off = false, tryAt = 0; const first = {};
+  async function suites() {
+    shutAll(); const now = Date.now(), me = Q.me(), z = room(), end = O.suiteEnd();
+    for (const k of Object.keys(cfg.rooms)) if (cfg.rooms[k].cap) { const f = first[k] ??= new Map(), ids = [...O.occ(k), ...(end === k ? [me] : [])]; for (const id of f.keys()) if (!ids.includes(id)) f.delete(id); for (const id of ids) if (!f.has(id)) f.set(id, now); }
+    if (z !== here) { here = z; off = false; tryAt = now + 800; } const cap = z && cfg.rooms[z].cap; if (!cap || !O.still()) return;
+    const f = first[z], my = f.get(me) ?? now, before = O.occ(z).filter(id => { const t = f.get(id) ?? now; return Math.abs(t - my) < 6000 ? String(id) < String(me) : t < my; });
+    const l = lockOf(z), lost = l && !l.open && now > tryAt && O.occ(z).length > 0; // 画面を長く閉じているあいだに、ほかの人が使いはじめて鍵をかけた
+    if (before.length >= cap || lost) { const b = cfg.rooms[z].box, x = (b[0] + b[2]) / 2 < 37.5 ? 36.6 : 38.4; O.step(x, (b[1] + b[3]) / 2); O.toast(`${cfg.rooms[z].name}は、先に入った人が使っています。ほかの部屋を選んでください`); return; }
+    if (cap === 1 && !off && now > tryAt && !lockOf(z) && Q.has('lock') && !lockBtn.disabled) { tryAt = now + 5000; try { await Q.sync(); const d = await Q.api('/lock', { zone: z, on: true }); acted = Date.now(); setLocks(d.locks); O.toast('🔒 鍵をかけました。部屋を出ると、自動で開きます'); } catch { /* 少しおいて、もう一度 */ } }
+  }
 
   /* ---- ノック：ロック中の部屋には、中のだれか1人が「どうぞ」を押すと入れる ---- */
   const kn = $('#kn'); let acted = 0, ask = null, mine = null, knocks = [], knKey = '';
@@ -72,7 +86,7 @@
       else if (d.knock?.state === 'no') O.toast('いまは取り込み中のようです。急ぎのときは、個別チャットで声をかけてください');
       else if (!l) O.toast(`${r}のロックがはずれました。そのまま入れます`);
       else if (!quit) O.toast('返事がありませんでした。時間をおいて、もう一度ノックしてください');
-    } quit = false; if (ask && (!lockOf(ask.zone) || lockOf(ask.zone).open)) ask = null; drawKnock();
+    } quit = false; if (ask && !ask.full && (!lockOf(ask.zone) || lockOf(ask.zone).open)) ask = null; drawKnock();
   }
   let quit = false;
   function drawKnock() {
@@ -80,9 +94,10 @@
     const r = z => cfg.rooms[z].name, set = (t, p, ...bs) => { $('#kn-t').textContent = t; $('#kn-p').textContent = p; $('#kn-row').replaceChildren(...bs.map(([s, f, go]) => { const b = el('button', go ? 'go' : '', s); b.onclick = async () => { if (b.disabled) return; b.disabled = true; try { await f(); } finally { b.disabled = false; } }; return b; })); };
     if (k) set(`🚪 ${name(k.user)}がノックしています`, `${r(k.zone)}に入ってもらいますか？${knocks.length > 1 ? `（ほかに${knocks.length - 1}人）` : ''}`, ['どうぞ', reply(k, true), true], ['あとで', reply(k, false)]);
     else if (mine) set(`🚪 ${r(mine.zone)}をノックしました`, '中の人の返事を待っています…', ['やめる', () => { quit = true; return knock(false); }]);
+    else if (ask.full) set(`🚪 ${r(ask.zone)}は使用中です`, cfg.rooms[ask.zone].cap === 1 ? 'ひとりで集中しているところです。用があるときは、個別チャットで声をかけてください' : `定員の${cfg.rooms[ask.zone].cap}人がそろっています。ほかの部屋を選んでください`, ...(ask.id ? [['個別チャット', () => { const id = ask.id; ask = null; drawKnock(); Q.open(id); }, true]] : []), ['ほかの部屋を見る', () => { ask = null; drawKnock(); O.goZone('suite'); }], ['とじる', () => { ask = null; drawKnock(); }]);
     else set(`🔐 ${r(ask.zone)}はロック中です`, '中にいる人がOKすると、入れます', ['🚪 ノックする', () => knock(true), true], ...(ask.id ? [['個別チャット', () => { const id = ask.id; ask = null; drawKnock(); Q.open(id); }]] : []), ['とじる', () => { ask = null; drawKnock(); }]);
   }
-  function door(zone, id = null) { if (!cfg || mine?.zone === zone) return; ask = { zone, id }; drawKnock(); }
+  function door(zone, id = null) { if (!cfg || mine?.zone === zone) return; ask = { zone, id: id ?? (cfg.rooms[zone].cap === 1 ? O.occ(zone)[0] : null), full: full(zone) }; drawKnock(); }
 
   function sync(d, sentAt = Infinity) {
     if (!cfg) return; if (sentAt > acted) setKnock(d); // 押す前に出した通信の返事は、古いので使わない
@@ -98,7 +113,7 @@
     }
   }
   setInterval(() => {
-    if (!cfg || document.hidden) return; drawLock(); if (peer) { note(); if (O.far(peer) > cfg.reach) { O.toast(`${name(peer)}から離れたので、会話をとじました`); close(); } else if (!$('#chat').hidden || O.picking()) close(); }
+    if (!cfg || document.hidden) return; suites(); drawLock(); if (peer) { note(); if (O.far(peer) > cfg.reach) { O.toast(`${name(peer)}から離れたので、会話をとじました`); close(); } else if (!$('#chat').hidden || O.picking()) close(); }
     if (heard && (Date.now() - heard.at > 20000 || !free() || !heard.pair.split(',').some(id => O.far(id) <= cfg.near + 2))) close();
   }, 500);
 
