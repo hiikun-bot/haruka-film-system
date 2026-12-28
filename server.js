@@ -359,6 +359,8 @@ app.use('/api/haruka/drone-gakka', require('./routes/drone-gakka'));
 app.use('/api/haruka/office', require('./routes/office'));
 // 🧠 マインドマップ（ADR 070）。本人だけ。公開したものだけ、ほかの人が見る・写すことができる
 app.use('/api/haruka/mindmaps', require('./routes/mindmap'));
+// 🚁 飛行日誌・飛行申請（ADR 076）。機体の持ち主だけ。共有した機体だけ、ほかの人が見る・記録を足すことができる
+app.use('/api/haruka/drone-log', require('./routes/drone-log'));
 
 // HARUKA FILM SYSTEM API
 app.use('/api/haruka', harukaRouter);
@@ -504,6 +506,12 @@ app.use('/office', requireAuth, express.static(path.join(__dirname, 'private/off
 app.get('/mindmap', (req, res, next) => (req.originalUrl.split('?')[0] === '/mindmap' ? res.redirect('/mindmap/' + req.originalUrl.slice('/mindmap'.length)) : next()));
 app.get('/mindmap/core.js', requireAuth, (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'utils/mindmap.js')); });
 app.use('/mindmap', requireAuth, express.static(path.join(__dirname, 'private/mindmap'), {
+  setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
+}));
+// 🚁 飛行日誌・飛行申請（ADR 076）。ログインした人だけに配信する別ページ。検査と計算はサーバーと同じ utils/drone-log.js を使う
+app.get('/drone-log', (req, res, next) => (req.originalUrl.split('?')[0] === '/drone-log' ? res.redirect('/drone-log/' + req.originalUrl.slice('/drone-log'.length)) : next()));
+app.get('/drone-log/core.js', requireAuth, (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'utils/drone-log.js')); });
+app.use('/drone-log', requireAuth, express.static(path.join(__dirname, 'private/drone-log'), {
   setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
 }));
 // その他の静的ファイル（ロゴ・/js・/css 等）

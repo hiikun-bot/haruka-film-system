@@ -71,6 +71,11 @@ body::before{content:'';position:fixed;inset:0;background:url('HARUKAFILM背景.
 .nav-more-pop .nav-btn{color:var(--text);text-shadow:none;text-align:left;padding:7px 12px;border-radius:6px;width:100%}
 .nav-more-pop .nav-btn:hover{background:var(--em-pale);color:var(--em-dark);transform:none;animation:none}
 .nav-more-pop .nav-btn.active{background:var(--em);color:#fff;font-weight:600;text-shadow:none}
+/* 2段メニュー（例: 🚁 ドローン ▾）の中身。ヘッダーにも「その他 ▾」の中にも出せるよう body 直下に置く（ADR 076） */
+.nav-group-pop{position:fixed;z-index:210;background:#fff;border-radius:8px;padding:6px;box-shadow:0 12px 36px rgba(0,0,0,0.22);display:flex;flex-direction:column;gap:2px;min-width:200px}
+.nav-group-pop[hidden]{display:none}
+.nav-group-pop a{color:var(--text);font-size:13px;text-decoration:none;padding:9px 12px;border-radius:6px}
+.nav-group-pop a:hover,.nav-group-pop a:focus-visible{background:var(--em-pale);color:var(--em-dark)}
 /* ナビ「つぶやき」の未読バッジ（ADR 041）: 最終閲覧以降の他人の投稿数。0 件は hidden */
 .nav-unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 5px;margin-left:5px;border-radius:9px;background:#EF4444;color:#fff;font-size:10.5px;font-weight:700;line-height:1;text-shadow:none;vertical-align:middle;box-shadow:0 0 0 1.5px rgba(255,255,255,.85)}
 .nav-unread-badge[hidden]{display:none}
@@ -1810,6 +1815,10 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 .nav-drawer-btn{display:flex;align-items:center;width:100%;text-align:left;padding:14px 22px;font-size:15px;color:var(--text);background:transparent;border:none;border-bottom:1px solid var(--border-light);cursor:pointer;font-family:'Noto Sans JP',sans-serif;font-weight:500;gap:10px}
 .nav-drawer-btn.active{color:var(--em-dark);background:var(--em-pale);font-weight:600;border-left:3px solid var(--em-dark)}
 .nav-drawer-btn:hover{background:var(--em-pale)}
+.nav-drawer-caret{margin-left:auto;transition:transform .15s}
+.nav-drawer-btn[aria-expanded="true"] .nav-drawer-caret{transform:rotate(180deg)}
+.nav-drawer-sub[hidden]{display:none}
+.nav-drawer-sub .nav-drawer-btn{padding-left:52px !important}
 .nav-drawer-footer{margin-top:auto;padding:16px 20px;border-top:1px solid var(--border);font-size:12px;color:var(--text-muted);line-height:1.7}
 .nav-drawer-account{margin-top:10px;border-top:1px solid var(--border)}
 .nav-drawer-account-btn{font-size:14px}
@@ -4365,8 +4374,8 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <button class="nav-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出</button>
     <!-- 🏢 バーチャルオフィス: 全ロール（requireAuth のみ）。別ページ /office/ -->
     <button class="nav-btn" type="button" data-nav-link="office" onclick="location.href='/office/'" title="3Dのバーチャルオフィス。自分のキャラを選んで入る">🏢 オフィス<span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></button>
-    <!-- 🚁 ドローン学科: 全ロール。別ページ /drone-gakka/（学習記録は本人だけ）。ADR 061 -->
-    <button class="nav-btn" type="button" data-nav-link="drone-gakka" onclick="location.href='/drone-gakka/'" title="ドローン二等 学科トレーニング（記録はあなただけのもの）">🚁 ドローン学科</button>
+    <!-- 🚁 ドローン: 2段メニュー（中身は body 直下の #nav-group-drone）。全ロール。学習=ADR 061 / 飛行日誌・申請=ADR 076 -->
+    <button class="nav-btn" type="button" data-nav-link="drone" onclick="toggleNavGroup(event,'drone')" aria-haspopup="true" aria-expanded="false" aria-controls="nav-group-drone" title="ドローンの学習と、飛行日誌・飛行申請">🚁 ドローン ▾</button>
     <!-- 🤝 営業・名刺: 全ロール（requireAuth のみ）。ADR 056 -->
     <button class="nav-btn" data-page="sales" onclick="showPage('sales',this)">🤝 営業</button>
     <!-- 📝 契約・登録手続き: 本人の依頼・契約のみ（requireAuth・全ロール）。ADR 035 -->
@@ -4489,6 +4498,11 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
 </aside>
 
 <!-- ナビゲーションドロワー（モバイル） -->
+<!-- 🚁 ドローンの2段メニューの中身（toggleNavGroup。ADR 076） -->
+<div id="nav-group-drone" class="nav-group-pop" hidden>
+  <a href="/drone-gakka/">ドローンの学習</a>
+  <a href="/drone-log/">飛行日誌・飛行申請</a>
+</div>
 <div id="nav-drawer" class="nav-drawer">
   <div class="nav-drawer-overlay" onclick="closeNavDrawer()"></div>
   <div class="nav-drawer-panel">
@@ -4511,7 +4525,11 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <button class="nav-drawer-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
     <button class="nav-drawer-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出アルバム</button>
     <button class="nav-drawer-btn" type="button" onclick="location.href='/office/'">🏢 バーチャルオフィス<span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></button>
-    <button class="nav-drawer-btn" type="button" onclick="location.href='/drone-gakka/'">🚁 ドローン学科トレーニング</button>
+    <button class="nav-drawer-btn" type="button" onclick="toggleNavDrawerGroup(this,'drone')" aria-expanded="false" aria-controls="nav-drawer-group-drone">🚁 ドローン<span class="nav-drawer-caret" aria-hidden="true">▾</span></button>
+    <div class="nav-drawer-sub" id="nav-drawer-group-drone" hidden>
+      <button class="nav-drawer-btn" type="button" onclick="location.href='/drone-gakka/'">ドローンの学習</button>
+      <button class="nav-drawer-btn" type="button" onclick="location.href='/drone-log/'">飛行日誌・飛行申請</button>
+    </div>
     <button class="nav-drawer-btn" data-page="sales" onclick="showPage('sales',this)">🤝 営業・名刺</button>
     <button class="nav-drawer-btn" data-page="contract" onclick="showPage('contract',this)">📝 契約・登録手続き</button>
     <button class="nav-drawer-btn" id="nav-drawer-bulk-deliver" data-page="bulk-deliver" onclick="showPage('bulk-deliver',this)" style="display:none">📦 一括納品</button>
@@ -21230,7 +21248,7 @@ function layoutHeaderNav() {
   // 開いている最中に再配置が走っても（バッジ更新・フォント読込など）勝手に閉じない
   const wasOpen = pop.classList.contains('open');
   // 1) 全タブを元の並び順でナビへ戻す（初回に並び順を data-nav-order として記録）
-  //    別ページへのリンク（data-nav-link・例: 🚁 ドローン学科）も含める。含めないと並べ直しで先頭に取り残される
+  //    別ページへのリンク（data-nav-link・例: 🧠 マインドマップ）も含める。含めないと並べ直しで先頭に取り残される
   const all = Array.from(nav.querySelectorAll('.nav-btn[data-page], .nav-btn[data-nav-link]'));
   if (all.length && all[0].dataset.navOrder === undefined) all.forEach((b, i) => { b.dataset.navOrder = String(i); });
   all.sort((a, b) => Number(a.dataset.navOrder) - Number(b.dataset.navOrder)).forEach(b => nav.insertBefore(b, wrap));
@@ -21279,6 +21297,36 @@ document.addEventListener('click', (e) => {
   const wrap = document.getElementById('nav-more-wrap');
   if (wrap && !wrap.contains(e.target)) closeNavMorePop();
 });
+// ===== 2段メニュー（大項目 ▾ → 中項目）。ADR 076 =====
+// 大項目は普通の .nav-btn（data-nav-link 付き）なので、layoutHeaderNav() で「その他 ▾」の中へ移っても動く。
+function closeNavGroups() {
+  document.querySelectorAll('.nav-group-pop').forEach(p => { p.hidden = true; });
+  document.querySelectorAll('.header-nav [aria-controls^="nav-group-"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+}
+function toggleNavGroup(ev, key) {
+  ev.stopPropagation();
+  const btn = ev.currentTarget;
+  const pop = document.getElementById('nav-group-' + key);
+  if (!pop) return;
+  const open = pop.hidden;
+  closeNavGroups();
+  if (!open) return;
+  if (!btn.closest('#nav-more-pop')) closeNavMorePop();
+  pop.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  const r = btn.getBoundingClientRect();
+  pop.style.top = Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 8) + 'px';
+  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px';
+}
+function toggleNavDrawerGroup(btn, key) {
+  const sub = document.getElementById('nav-drawer-group-' + key);
+  if (!sub) return;
+  sub.hidden = !sub.hidden;
+  btn.setAttribute('aria-expanded', String(!sub.hidden));
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('.nav-group-pop')) closeNavGroups(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNavGroups(); });
+window.addEventListener('resize', closeNavGroups);
 // 連続発火を 1 フレームにまとめる
 let _navLayoutRaf = 0;
 function scheduleHeaderNavLayout() {
