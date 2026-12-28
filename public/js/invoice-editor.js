@@ -110,12 +110,12 @@
     const roleText = (it) => it.roles.map(r => `<span class="ie-c-role">${h(r.label)}</span>`).join('');
     const crRow = (it, disabled) => `
       <tr class="${disabled ? 'ie-c-disabled' : ''}">
-        <td class="ie-c-check"><input type="checkbox" class="ie-cand-check" data-kind="cr" data-id="${h(it.creative_id)}" ${disabled ? 'disabled' : 'checked'} onchange="HFSInvoiceEditor._updateCandidateCount()"></td>
+        <td class="ie-c-check"><input type="checkbox" class="ie-cand-check" data-kind="cr" data-id="${h(it.creative_id)}" ${disabled ? 'disabled' : (it.unchecked_reason ? '' : 'checked')} onchange="HFSInvoiceEditor._updateCandidateCount()"></td>
         <td class="ie-c-date">${disabled ? '―' : slashDate(it.billing_date)}</td>
         ${thumbCell(it)}
         <td>
           <div class="ie-c-sub">${h(it.client_name)}${it.project_name ? ' / ' + h(it.project_name) : ''}${it.kind === 'previous' ? ' <span class="ie-badge-prev">前月・未請求</span>' : ''}${it.kind === 'extra' ? ' <span class="ie-badge-prev">検索で追加</span>' : ''}${disabled ? ` <span class="ie-badge-status">${h(it.status || '未納品')}</span>` : ''}</div>
-          <div class="ie-c-file">${h(it.file_name)} ${roleText(it)}</div>${makersHtml(it)}
+          <div class="ie-c-file">${h(it.file_name)} ${roleText(it)}</div>${makersHtml(it)}${it.unchecked_reason ? `<div class="ie-c-why">${h(it.unchecked_reason)}</div>` : ''}
         </td>
         <td class="ie-c-view"><a href="/haruka.html?creative=${encodeURIComponent(it.creative_id)}" target="_blank" rel="noopener" title="クリエイティブ詳細を別タブで開く">🔗</a></td>
       </tr>`;
@@ -130,7 +130,7 @@
     wrap.innerHTML = `
       <table class="ie-cand-table">
         <thead><tr>
-          <th class="ie-c-check"><input type="checkbox" id="ie-cand-all" checked onchange="HFSInvoiceEditor._toggleAllCandidates(this.checked)"></th>
+          <th class="ie-c-check"><input type="checkbox" id="ie-cand-all" ${billable.some(i => i.unchecked_reason) ? '' : 'checked'} onchange="HFSInvoiceEditor._toggleAllCandidates(this.checked)"></th>
           <th class="ie-c-date">納品日</th>
           ${showThumb ? '<th class="ie-c-thumb"></th>' : ''}
           <th>ファイル名</th>
