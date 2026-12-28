@@ -103,20 +103,39 @@
     const b = board(); if (!b) return ''; const q = b.fresh[0] ?? (b.open.length && pickOf(b.open)); if (b.hand) return `「${short(b.hand.title)}」に、${b.hand.who}が手をあげてくれてるよ！`; if (!q) return '';
     return `${b.fresh.length ? '新しい貼り紙だよ！' : ''}${q.who}が「${short(q.title)}」って${q.kind === 'help' ? '困ってるみたい' : '仲間を探してるよ'}`;
   }
-  const CHEER = ['ここまで進めただけでも、すごいことだよ', '完璧じゃなくて大丈夫。まず出してみよう', 'うまくいかない日もあるよ。また明日があるからね', 'だれかに聞くのは、かっこいいことだよ', 'いつも見えないところで、がんばってくれてるよね'];
+  /* 応援係の言葉。山札のように引き、ひとまわりするまで同じ言葉は出ない（引いた分は端末に覚える） */
+  const CHEER = [
+    'ここまで進めただけでも、すごいことだよ', '完璧じゃなくて大丈夫。まず出してみよう', 'うまくいかない日もあるよ。また明日があるからね', 'だれかに聞くのは、かっこいいことだよ', 'いつも見えないところで、がんばってくれてるよね',
+    '今日ここに来ただけで、もう一歩進んでるよ', 'ゆっくりでも、進んでいれば大丈夫', 'あなたのペースが、いちばんいいペースだよ', '小さな「できた」も、ちゃんと数えようね', 'むかしの自分より、ずっとできることが増えてるよ',
+    '迷うのは、よくしたいと思っているからだね', 'ていねいな仕事は、見てくれる人に伝わるよ', '失敗は、次のヒントを見つけた印だよ', 'やり直しは、前より良くなる途中だよ', 'その一本を待っている人が、きっといるよ',
+    'あなたらしさは、作品のいちばんの魅力だよ', '比べるなら、だれかじゃなくて昨日の自分とね', '静かにがんばる人も、とってもかっこいいよ', 'しゃべらなくても、ここにいていいんだよ', '得意なことは、自分では気づきにくいものだよ',
+    '最初の1分だけ、やってみない？動きだすと楽になるよ', 'できない理由より、できたところを見てみよう', '「まあいいか」も、大事な技だよ', '深呼吸をひとつ。はい、上手！', '今日の自分に、まるをひとつあげよう',
+    'がんばりすぎてない？休むのも前に進む力だよ', '大きな木も、はじめは小さな種だったよ', '光を当てるお仕事って、すてきだよね', '続けていること、それがもう才能だよ', 'あなたがいると、チームがあたたかくなるよ',
+    '想像していなかった未来に、いっしょに行こうね', '1つ終わったら、好きな飲みものでお祝いしよう', '今日はうまくいく気がするな。わたしの勘だけどね！', 'ぎゅーっと応援のパワーを送ったよ。届いた？', 'フレー、フレー！ここから応援してるよ', '困ったら、いつでもここに来てね。待ってるよ',
+  ];
+  const TIRED = [
+    'おつかれさま。まずは、肩の力をふーっと抜こう', 'よくここまで来たね。5分だけ休もう', '疲れるのは、それだけ力を出した印だよ', '今日やらなくていいこと、1つ決めちゃおう', '目を閉じて10秒。それだけでも少し楽になるよ', 'あたたかいもの、飲んでおいで', '何もしない時間も、ちゃんと役に立ってるよ', '窓の外を見てみて。遠くを見ると目が休まるよ',
+    '立ち上がって、うーんとのびをしよう', 'しんどいときは、しんどいって言っていいんだよ', '甘いもの、ひとくちどう？', '今日はもう十分がんばったよ。わたしが保証する', '早く寝た日の朝は、いいアイデアが出るよ', '元気がない日があるのは、ふつうのことだよ',
+  ];
+  const STUCK = [
+    '止まったところに、ヒントがあることも多いよ', '一度はなれてみよう。戻ると見え方が変わるよ', 'いちばん小さい作業を、1つだけやってみよう', '「だれに見てほしい？」に戻ってみるのはどう？', 'だれかに話すだけで、答えが出ることもあるよ', 'まず下手に作ってみよう。直すほうが簡単だよ', '15分なやんだら、聞いていい合図だよ',
+    'ほかの人の作品を見てみるのも、いい気分転換だよ', '順番を入れかえると、動きだすかもしれないよ', '全部じゃなくて、最初の3秒だけ考えてみよう', '紙に書き出すと、頭の中がすっきりするよ', '「何に困ってるか」をひとことにしてみよう', '行きづまるのは、むずかしいことに挑んでる印だよ', '答えは1つじゃないよ。どれを選んでも大丈夫',
+  ];
+  const DECK = { cheer: CHEER, tired: TIRED, stuck: STUCK };
+  function draw(k) { const all = DECK[k]; let m; try { m = JSON.parse(store.get('cheer')); } catch { /* 読めなければ、はじめから */ } m = m && typeof m === 'object' ? m : {}; let used = Array.isArray(m[k]) ? m[k] : [], left = all.map((_, i) => i).filter(i => !used.includes(i)); if (!left.length) { const last = used.at(-1); used = []; left = all.map((_, i) => i).filter(i => i !== last); } const i = pickOf(left); m[k] = [...used, i]; store.set('cheer', JSON.stringify(m)); return all[i]; }
   function mutter(job) { // 日本時間の日付と時刻、役割で変わる、ひとりごと
     const { h } = today(); if (h >= 23 || h < 4) return pickOf(['遅くまでありがとう。今日はここまでにしない？', '続きは明日でも大丈夫だよ', 'あたたかくして、ゆっくり休んでね']);
     if (job === 'news') { const s = poster(), b = board(); return s && (b.hand || b.fresh.length || Math.random() < .7) ? s : seasonal(); }
     if (job === 'guide') return pickOf(['使い方でわからないことは、わたしに聞いてね', '床を押すと、好きなところへ歩けるよ', '集中したいときは「作業中」にしておくと安心だよ', ...(isOpen('letter') ? ['いない人には、置き手紙ができるよ'] : []), ...(isOpen('quest') ? ['困りごとは、クエストボードに貼ってみてね'] : [])]);
-    const a = ['ひとりで悩むより、だれかに聞いてみようね', '5分だけ相談、って言いやすいよね', 'ちょっと肩を回してみない？', ...CHEER];
+    const a = ['ひとりで悩むより、だれかに聞いてみようね', '5分だけ相談、って言いやすいよね', 'ちょっと肩を回してみない？'];
     if (h < 10) a.push('おはよう！今日もゆっくりいこう', '朝の一杯がおいしいね'); else if (h === 12) a.push('お昼、なに食べよう？', 'お昼休みにしよう'); else if (h >= 21) a.push('今日もおつかれさま', '早めに休むのも仕事のうちだよ'); else if (h >= 18) a.push('今日はなにが進んだ？', 'ひと息いれようか');
-    return pickOf(a);
+    return Math.random() < .6 ? draw('cheer') : pickOf(a);
   }
   /* 話しかけたときの、役割ごとのひとことと、選べるボタン */
   const OFFER = {
     guide: () => ({ say: 'オフィスの使い方、いっしょにやってみる？知りたいものを選んでね！', acts: [['🔰 はじめから', () => officeGuide.start()], ...Object.entries(window.officeGuide?.TOPICS ?? {}).filter(([, t]) => !t.on || isOpen(t.on)).map(([k, t]) => [t.name, () => officeGuide.start(k)])] }),
     news: () => { const s = poster(); return { say: s || `いまは新しい貼り紙はないよ。${seasonal()}`, acts: board() ? [['📜 クエストボードへ行く', () => officeQuest.walk()]] : [] }; },
-    care: f => ({ say: mutter('care'), acts: [['🌷 はげまして', () => { emote(f, 'cheer', 2); words(pickOf(CHEER)); }, true], ['💬 だれかに相談する', () => officeChat.open(null)]] }),
+    care: f => ({ say: mutter('care'), acts: [...[['🌷 はげまして', 'cheer', ['cheer', 'wave']], ['🍵 ちょっと疲れた', 'tired', ['bow', 'wave']], ['🧩 行きづまった', 'stuck', ['think', 'cheer']]].map(([t, k, e]) => [t, () => { emote(f, pickOf(e), 2); words(draw(k)); }, true]), ['💬 だれかに相談する', () => officeChat.open(null)]] }),
   };
   /* なかよし度のごほうび：レベル2＝ふたりで飛びはねてあいさつ／3＝おそろいの星かざり／5＝記念写真を飾る（どれも自分の画面だけ） */
   const pinMat = new THREE.MeshStandardMaterial({ color: 0xff7f96, roughness: .7 });
@@ -140,7 +159,7 @@
   const boxes = Array.from({ length: 3 }, (_, i) => { const b = new Bag(), c = [0xf7938f, C.yellow, 0x55b98a][i]; b.add(G.box, c, [0, .2, 0], [0, 0, 0], [.4, .4, .4]).add(G.box, C.cream, [0, .2, 0], [0, 0, 0], [.42, .42, .09]).add(G.box, C.cream, [0, .2, 0], [0, 0, 0], [.09, .42, .42]); for (const s of [-1, 1]) b.add(G.ball, C.cream, [s * .09, .46, 0], [0, 0, s * .5], [.1, .06, .06]); const m = b.mesh(plain); m.visible = false; scene.add(m); return m; });
   const gifts = n => boxes.forEach((m, i) => { m.visible = i < n; m.position.set(me.d.home[0] + .95, i === 2 ? .4 : 0, me.d.home[1] + .75 + (i === 1 ? .5 : i === 2 ? .2 : 0)); });
 
-  const ST = { open: '　📞 会議もOK', chat: '　💬 チャットだけOK', work: '　🎧 作業中', away: '　☕ 席をはずし中', call: '　🔴 通話中' }; let working = false;
+  const ST = { open: '　📞 会議もOK', chat: '　💬 チャットだけOK', work: '　🎧 作業中', quiet: '　🌙 そっとしています', away: '　☕ 席をはずし中', call: '　🔴 通話中' }; let working = false, hush = false;
   function setGuests(rows) {
     for (const f of [...guests]) if (!rows.some(r => r.id === f.guest && r.char + r.code === f.look)) { scene.remove(f.root); f.root.traverse(o => o.geometry?.dispose()); f.el.remove(); guests.splice(guests.indexOf(f), 1); if (goal === f) goal = null; }
     for (const r of rows) {
@@ -153,7 +172,7 @@
       }
       const e = f.path.length ? f.path[f.path.length - 1] : [P(f).x, P(f).z];
       if (Math.hypot(e[0] - r.x, e[1] - r.z) > .3 && !go(f, r.x, r.z)) f.root.position.set(r.x, 0, r.z);
-      f.st = r.st ?? ''; const nm = r.name + (ST[f.st] ?? ''); f.nm = nm; if (!sat(me) && f.el.children[1].textContent !== nm) f.el.children[1].textContent = nm; f.el.classList.toggle('quiet', ['work', 'away', 'call'].includes(f.st)); f.el.classList.toggle('chat', f.st === 'chat'); if (!f.path.length) f.face = r.face; if (r.emote && r.emote !== f.sent) react(f, r.emote); f.sent = r.emote; f.lv = r.lv ?? 1; charm(f, f.lv >= 3);
+      f.st = r.st ?? ''; const nm = r.name + (ST[f.st] ?? ''); f.nm = nm; if (!sat(me) && f.el.children[1].textContent !== nm) f.el.children[1].textContent = nm; f.el.classList.toggle('quiet', ['work', 'quiet', 'away', 'call'].includes(f.st)); f.el.classList.toggle('chat', f.st === 'chat'); if (!f.path.length) f.face = r.face; if (r.emote && r.emote !== f.sent) react(f, r.emote); f.sent = r.emote; f.lv = r.lv ?? 1; charm(f, f.lv >= 3);
     }
     residents(); folk.forEach(f => { f.away = f !== me && guests.some(g => g.look === f.d.id); charm(f, f === me && guests.some(g => g.lv >= 3)); });
     const nb = $('#here-n'); nb.hidden = !rows.length; nb.textContent = `${rows.length}人`; if (!$('#list').hidden) drawMates();
@@ -190,13 +209,13 @@
     const nb = board(), top = nb?.fresh[0]?.id ?? 0, told = +store.get('told') || 0; if (top > told && now - came > 25e3 && now - (m.news ?? 0) > 6e5) return { job: 'news', text: poster(), done: () => { m.news = +now; store.set('told', String(top)); store.set('care', JSON.stringify(m)); } };
     if (now - m.at < 36e5) return null; const stay = (now - came) / 6e4, call = user?.call ? (/(さん|ちゃん|くん)$/.test(user.call) ? user.call : user.call + 'さん') + '、' : '', done = k => m.n[k] ?? 0;
     const k = (h >= 22 || h < 5) && stay > 5 && !done('late') ? 'late' : stay > 75 * (done('rest') + 1) && done('rest') < 2 ? 'rest' : stay > 2 && h >= 5 && h < 22 && !done('thanks') ? 'thanks' : stay > 35 && h >= 5 && h < 22 && !done('cheer') ? 'cheer' : null; if (!k) return null;
-    const words = pickOf({ late: ['遅くまで、いつも本当にありがとう。むりしないでね', 'こんな時間までありがとう。あなたのおかげで助かっているよ'], rest: ['長い時間おつかれさま。そろそろ、ひと休みしない？', 'たくさんがんばったね。お茶でも飲んで、少し休もう'], thanks: ['来てくれてありがとう。今日も会えてうれしいな', 'いつもありがとう。困ったら、いつでも声をかけてね'], cheer: ['いい調子だね。応援してるよ！', 'コツコツ進めてて、すごいな。むりせずいこうね'] }[k]);
+    const words = pickOf({ late: ['夜おそくまで、おつかれさま。続きは明日でも大丈夫だよ', 'もうこんな時間。あたたかくして休んでね', '遅くまで、いつも本当にありがとう。むりしないでね', 'こんな時間までありがとう。あなたのおかげで助かっているよ'], rest: ['ずっと集中してたね。立ち上がって、のびをしよう', '目と肩、疲れてない？5分だけお休みしよう', '長い時間おつかれさま。そろそろ、ひと休みしない？', 'たくさんがんばったね。お茶でも飲んで、少し休もう'], thanks: ['顔が見られて、ほっとしたよ。来てくれてありがとう', '今日もよろしくね。ゆっくりしていってね', '来てくれてありがとう。今日も会えてうれしいな', 'いつもありがとう。困ったら、いつでも声をかけてね'], cheer: ['その調子！ここから応援してるよ', '一歩ずつ進んでるね。えらい！', 'いい調子だね。応援してるよ！', 'コツコツ進めてて、すごいな。むりせずいこうね'] }[k]);
     return { job: 'care', text: call + words, done: () => { m.at = +now; m.n[k] = done(k) + 1; store.set('care', JSON.stringify(m)); } };
   }
   // 画面で見て、自分の横に立つ（うしろに隠れない）
   const near = () => { const x = Math.cos(view.yaw), z = -Math.sin(view.yaw), s = [2.1, -2.1, 2.7, -2.7].find(k => { const a = P(me).x + x * k, b = P(me).z + z * k; return !Nav.hit(a, b, .4) && !everyone().some(o => o !== me && o !== carer?.f && Math.hypot(P(o).x - a, P(o).z - b) < APART); }) ?? 2.1; return [P(me).x + x * s, P(me).z + z * s]; };
   function care(dt) {
-    if (!HFS || !isOpen('care') || (careT += dt) < 1) return; careT = 0; const busy = talk || meeting || acting || buddy || goal || !box.hidden || document.querySelector('dialog[open]') || !$('#guide').hidden || !$('#ring').hidden || !$('#chat').hidden;
+    if (!HFS || hush || !isOpen('care') || (careT += dt) < 1) return; careT = 0; const busy = talk || meeting || acting || buddy || goal || !box.hidden || document.querySelector('dialog[open]') || !$('#guide').hidden || !$('#ring').hidden || !$('#chat').hidden;
     if (carer) { // 歩いている途中
       const { f, c, until } = carer; if (f === me || gone(f) || Date.now() > until || busy) { if (f !== me) f.mode = 'back'; carer = null; return; }
       if (!f.path.length && dist(f, me) < 3.4) { f.path = []; turn(f, P(me).x, P(me).z); emote(f, 'bow', 1.8); say(f, c.text, 10); f.bub.className = 'pop'; c.done(); f.mode = 'back'; f.wait = 11; carer = null; } else if (!f.path.length) go(f, ...near()) || (f.mode = 'back', carer = null); return;
@@ -207,7 +226,7 @@
 
   function think(f, dt) { // 自分で動く子の一日
     if (f === me || gone(f) || talk === f || f.mode === 'meet' || f.mode === 'care') return;
-    if (HFS && isOpen('care') && (f.mut = (f.mut ?? 15 + Math.random() * 120) - dt) < 0) { f.mut = 200 + Math.random() * 200; if (dist(f, me) < 14 && !working && !guests.some(g => g.bubT > 0)) say(f, mutter(f.job), 6); }
+    if (HFS && isOpen('care') && (f.mut = (f.mut ?? 15 + Math.random() * 120) - dt) < 0) { f.mut = 200 + Math.random() * 200; if (dist(f, me) < 14 && !working && !hush && !guests.some(g => g.bubT > 0)) say(f, mutter(f.job), 6); }
     if (f.path.length) return; f.wait -= dt; if (f.wait > 0) return;
     if (f.mode === 'home') { // ひとやすみ：近くを散歩するか、カフェへ
       const cafe = Math.random() < .35, desk = f.job === 'news' && board() && window.officeQuest.at, [cx, cz] = desk ? [desk[0], desk[1] + 2.4] : cafe ? [0, 3] : f.d.home, R = desk ? 2.2 : cafe ? 5 : 4; // お知らせ係は、掲示板のまわりにいる
@@ -283,7 +302,7 @@
   const words = s => { let i = 0; clearInterval(typing); $('#words').textContent = ''; typing = setInterval(() => { $('#words').textContent = s.slice(0, ++i); if (i >= s.length) clearInterval(typing); }, 32); };
   function openTalk(f) {
     hideCall();
-    if (f.guest && ['work', 'away', 'call'].includes(f.st) && window.officeChat) { goal = null; me.path = []; turn(me, P(f).x, P(f).z); officeChat.open(f.guest); toast(f.st === 'work' ? `${f.d.name}さんは作業中です。急ぎでなければ、ここに書いておくと、あとで読めます` : f.st === 'call' ? `${f.d.name}さんは通話中です。ここに書いておくと、あとで読めます` : `${f.d.name}さんは席をはずしています。ここに書いておくと、あとで読めます`); return; }
+    if (f.guest && ['work', 'quiet', 'away', 'call'].includes(f.st) && window.officeChat) { goal = null; me.path = []; turn(me, P(f).x, P(f).z); officeChat.open(f.guest); toast(f.st === 'work' ? `${f.d.name}さんは作業中です。急ぎでなければ、ここに書いておくと、あとで読めます` : f.st === 'quiet' ? `${f.d.name}さんは、いま静かにすごしています。ここに書いておくと、あとで読めます` : f.st === 'call' ? `${f.d.name}さんは通話中です。ここに書いておくと、あとで読めます` : `${f.d.name}さんは席をはずしています。ここに書いておくと、あとで読めます`); return; }
     if (f.guest) { const close = f.lv >= 2; goal = null; me.path = []; turn(me, P(f).x, P(f).z); emote(me, close ? 'cheer' : 'wave', 1.8); if (close) { emote(f, 'cheer', 1.8); say(f, 'やっほー！'); } if (window.officeTalk) officeTalk.open(f.guest); else if (window.officeChat) officeChat.open(f.guest); else toast('チャットを準備しています'); return; }
     talk = f; goal = null; me.path = []; f.path = []; f.emote = null; turn(f, P(me).x, P(me).z); turn(me, P(f).x, P(f).z); emote(f, 'wave', 1.8);
     const d = f.d; $('#face').src = pic(d); $('#face').alt = `${d.animal}の${d.name}`; $('#who').textContent = d.name; const o = HFS && f.job ? OFFER[f.job](f) : null; $('#role').textContent = o ? `${d.animal}・オフィスの${JOBS[f.job][0]}` : `${d.animal}・${d.role}${who(d.id) ? `　担当メンバー ${san(who(d.id))}` : ''}`;
@@ -294,7 +313,7 @@
   }
   function closeTalk() { if (!talk) return; clearInterval(typing); talk.wait = 3; if (talk.mode !== 'meet') { talk.mode = 'back'; } talk = null; box.hidden = true; document.body.classList.remove('talking'); }
   $('#bye').onclick = closeTalk; $('#become').onclick = () => { const f = talk; closeTalk(); become(f); };
-  function become(f) { if (f === me) return; const old = me; me = f; f.path = []; goal = null; old.mode = meeting ? 'meet' : 'back'; old.wait = 4; if (f.mode === 'meet') f.mode = 'back'; store.set('me', f.d.id); emote(f, 'cheer', 1.6); residents(); mine(); drawCast(); toast(`${f.d.name}になりました`); }
+  function become(f, quiet) { if (f === me) return; const old = me; me = f; f.path = []; goal = null; old.mode = meeting ? 'meet' : 'back'; old.wait = 4; if (f.mode === 'meet') f.mode = 'back'; store.set('me', f.d.id); if (!quiet) emote(f, 'cheer', 1.6); residents(); mine(); drawCast(); if (!quiet) toast(`${f.d.name}になりました`); }
   function visit(f) { if (f === me) return; closeTalk(); if (f.guest && closed(P(f).x, P(f).z)) { door(closed(P(f).x, P(f).z), f.guest); return; } view.all = false; showAll(); goal = f; go(me, P(f).x, P(f).z); hideList(); }
   const nearest = () => everyone().filter(f => f !== me && dist(f, me) < 2.3).sort((a, b) => dist(a, me) - dist(b, me))[0];
 
@@ -362,7 +381,7 @@
   /* ---- 操作 ---- */
   const keys = new Set(), MOVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
   addEventListener('keydown', e => {
-    if (picking) { if (e.key === 'Escape') making ? closeMake() : closePick(); else if (making) return; else if (!/INPUT|TEXTAREA/.test(e.target.tagName) && $('#pick-done').hidden) { if (e.code === 'ArrowLeft') choose(cur - 1); if (e.code === 'ArrowRight') choose(cur + 1); } return; }
+    if (picking) { if (document.querySelector('dialog[open]')) return; if (e.key === 'Escape') making ? closeMake() : must || closePick(); else if (making) return; else if (!/INPUT|TEXTAREA/.test(e.target.tagName) && $('#pick-done').hidden) { if (e.code === 'ArrowLeft') choose(cur - 1); if (e.code === 'ArrowRight') choose(cur + 1); } return; }
     if (e.key === 'Escape') { closeTalk(); hideList(); hideCast(); hideCall(); return; } if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey) return;
     if (MOVE[e.code]) { keys.add(e.code); e.preventDefault(); }
     if (e.code === 'KeyE' || (e.code === 'Space' && e.target.tagName !== 'BUTTON')) { e.preventDefault(); if (talk) closeTalk(); else { const f = nearest(); f ? openTalk(f) : toast('近くに仲間がいません。近づいてから話しかけてください'); } }
@@ -463,15 +482,15 @@
   for (const k of ['name', 'role', 'phrase']) $('#m-' + k).oninput = e => { sel[k] = e.target.value; $('#m-title').textContent = sel.name || 'あなたのキャラ'; };
   $('#m-cm').oninput = e => { sel.cm = +e.target.value; redoll(); };
   const callAnimal = text => {
-    const s = summon(text, sel); if (!s) { toast(text.trim() ? `「${text.trim().slice(0, 12)}」はまだ作れません。近い動物の名前で試してください` : '動物の名前を入れてください'); return; }
-    sel = s; $('#m-animal').value = text; drawMake(); redoll(); doll.emoteT = 1.6; spin = spinV = 0; toast(`${s.kind}の原型ができました。色や服を選んでください`);
+    const s = summon(text, sel); if (!s) { toast(text.trim() ? `「${text.trim().slice(0, 12)}」はまだ作れません。近い動物の名前で試してください${HFS ? '。「ひーくんにお願い」もできます' : ''}` : '動物の名前を入れてください'); return; }
+    sel = s; $('#m-animal').value = text; drawMake(); redoll(); doll.emoteT = 1.6; spin = spinV = 0; toast(`${s.kind}ができました！名前を付けてください。色や服も変えられます`);
   };
   $('#m-call').onclick = () => callAnimal($('#m-animal').value); $('#m-animal').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (!e.isComposing) callAnimal(e.target.value); } };
   $('#m-ideas').innerHTML = ['パンダ', 'うさぎ', '猫', '虎', '豚', '恐竜'].map(x => `<button type="button">${x}</button>`).join(''); $('#m-ideas').onclick = e => { const b = e.target.closest('button'); if (b) callAnimal(b.textContent); };
   $('#m-rand').onclick = () => { sel.kind = ''; randSel(sel); drawMake(); redoll(); };
-  function openMake() { const m = Made.all().find(x => x.id === folk[cur].d.id); editId = m?.id ?? null; sel = m ? { ...m.sel } : newSel(); making = true; spin = spinV = 0; $('#m-animal').value = sel.kind; document.body.classList.add('making'); mk.hidden = false; $('#m-edit').hidden = false; $('#m-done').hidden = true; folk.forEach(f => f.root.visible = false); drawMake(); redoll(); }
+  function openMake(fresh) { const m = fresh !== true && Made.all().find(x => x.id === folk[cur].d.id); editId = m?.id ?? null; sel = m ? { ...m.sel } : newSel(); making = true; spin = spinV = 0; $('#m-animal').value = sel.kind; document.body.classList.add('making'); mk.hidden = false; $('#m-edit').hidden = false; $('#m-done').hidden = true; folk.forEach(f => f.root.visible = false); drawMake(); redoll(); }
   function closeMake() { if (!making) return; making = false; document.body.classList.remove('making'); mk.hidden = true; folk.forEach(f => f.root.visible = true); stage.remove(doll.root); }
-  $('#p-make').onclick = openMake; $('#m-x').onclick = closeMake; $('#m-back').onclick = () => { $('#m-edit').hidden = false; $('#m-done').hidden = true; };
+  $('#p-make').onclick = () => openMake(); $('#p-prompt').onclick = () => { openMake(true); $('#m-animal').focus(); }; $('#m-x').onclick = closeMake; $('#m-back').onclick = () => { $('#m-edit').hidden = false; $('#m-done').hidden = true; };
   $('#m-form').onsubmit = e => {
     e.preventDefault(); sel = cleanSel(sel); if (!sel.name) { toast('キャラの名前を入れてください'); $('#m-name').focus(); return; }
     editId = Made.put(sel, editId); if (!editId) { toast('このブラウザでは保存できませんでした'); return; } store.set('me', editId); doll.emote = 'cheer'; doll.emoteT = 5; if (HFS) { restart(); return; }
@@ -483,7 +502,7 @@
   const slot = i => i / folk.length * Math.PI * 2;
   function openPick() {
     if (picking) return; closeTalk(); hideList(); hideCast(); hideCall(); keys.clear(); me.path = []; goal = null; picking = true; document.body.classList.add('picking'); pickUI.hidden = false; $('#pick-done').hidden = true; $('#pick-main').hidden = false;
-    folk.forEach(f => { f.root.visible = true; }); saved = folk.map(f => [P(f).x, P(f).z, f.root.rotation.y]); folk.forEach(f => { stage.add(f.root); f.emote = null; });
+    document.body.classList.toggle('must', must); window.__office?.onPick?.(); folk.forEach(f => { f.root.visible = true; }); saved = folk.map(f => [P(f).x, P(f).z, f.root.rotation.y]); folk.forEach(f => { stage.add(f.root); f.emote = null; });
     cur = me.i; ringA = -slot(cur); choose(cur);
   }
   function closePick() {
@@ -491,10 +510,29 @@
     folk.forEach((f, i) => { scene.add(f.root); f.root.position.set(saved[i][0], 0, saved[i][1]); f.root.rotation.y = saved[i][2]; f.root.scale.setScalar(.62 + f.d.cm / 190); f.emote = null; });
     if (location.hash === '#choose') history.replaceState(null, '', location.pathname);
   }
+  /* だれが、どのキャラを使っているか（HFS の中だけ）。重ならないように、選ぶ画面に名前を出す。自作のキャラは本人だけのものなので、ここには出さない */
+  let users = [], must = false; const usersOf = id => users.filter(u => !u.code && u.char === id), othersOf = id => usersOf(id).filter(u => !u.me), names = l => l.slice(0, 3).map(u => san(u.name)).join('・') + (l.length > 3 ? ` ほか${l.length - 3}人` : '');
+  function drawOwn() {
+    const d = folk[cur].d, l = othersOf(d.id), mine_ = usersOf(d.id).some(u => u.me), p = $('#p-own'); p.hidden = false; p.className = l.length ? 'used' : 'free';
+    p.textContent = l.length ? `👤 ${names(l)}が使っています${mine_ ? '（あなたも同じキャラです）' : ''}` : d.made ? '✨ あなたが作ったキャラです' : mine_ ? '🟢 あなたのキャラです' : '🟢 まだだれも使っていません';
+    $('#p-quick').textContent = l.length && !mine_ ? '同じキャラで入る' : 'このキャラで入る'; $('#p-quick').classList.toggle('same', l.length > 0 && !mine_);
+  }
+  function setUsers(l) { users = l; for (const b of $('#strip').children) { const o = usersOf(b.dataset.id); b.querySelector('small')?.remove(); if (!o.length) continue; const s = document.createElement('small'); s.textContent = o.some(u => u.me) ? 'あなた' : o[0].name + (o.length > 1 ? `+${o.length - 1}` : ''); b.append(s); } if (picking) drawOwn(); }
+  const nextFree = i => { for (let k = 1; k <= folk.length; k++) { const n = (i + k) % folk.length; if (!folk[n].d.made && !usersOf(folk[n].d.id).length) return n; } return -1; };
+  $('#p-free').onclick = () => { const n = nextFree(cur); if (n < 0) toast('いまは、どのキャラもだれかが使っています。文章で作るか、ひーくんにお願いしてください'); else choose(n); };
+  /* 前に選んだキャラで、そのまま入る。覚えているのはサーバー（別の端末で開いても同じ）。はじめての人だけ、選ぶ画面を開く */
+  function keep(mine) {
+    const skip = store.get('skip'), had = store.get('me'), by = store.get('kept'), off = mine.id === 'offline'; store.set('skip', ''); if (!off) store.set('kept', mine.id);
+    if (picking) return; const local = folk.find(f => f.d.id === had), first = () => { must = true; openPick(); const n = nextFree(folk.length - 1); if (n >= 0) choose(n); };
+    if (off) { if (!local) first(); return; } if (local && (skip || !by || (by === mine.id && !mine.char))) return; // 作った直後・この仕組みになって最初の1回は、この端末で選んであるものを使う
+    if (!mine.char) return first();
+    if (mine.code) { const s = fromCode(mine.code); if (!s) return first(); const m = Made.all().find(x => toCode(x.sel) === toCode(s)), id = m?.id ?? Made.put(s); if (!id) return first(); store.set('me', id); if (!folk.some(f => f.d.id === id)) return restart(); return become(folk.find(f => f.d.id === id), true); }
+    const f = folk.find(f => f.d.id === mine.char && !f.d.made); if (!f) return first(); store.set('me', f.d.id); become(f, true);
+  }
   function choose(i) {
     cur = (i + folk.length) % folk.length; const f = folk[cur], d = f.d, own = !HFS && cast.find(m => m.ok && m.pick === d.id); spin = spinV = 0; emote(f, 'wave', 1.8);
     $('#p-name').textContent = d.name; $('#p-role').textContent = `${d.animal}・${d.role}`; $('#p-say').textContent = `「${d.phrase}」`; $('#p-facts').textContent = `性格 ${d.trait}　得意 ${d.skill}　持ちもの ${d.item}`;
-    $('#p-make').textContent = d.made ? 'このキャラを直す' : '自分で作る'; $('#p-own').hidden = !own; $('#p-own').textContent = own ? `${san(own.name)}に決まっています` : ''; for (const k of [0, 1]) { const b = $('#wish-' + k); b.disabled = !!own; b.setAttribute('aria-pressed', wish[k] === d.id); } $('#p-quick').disabled = !!own;
+    $('#p-make').textContent = d.made ? 'このキャラを直す' : '自分で作る'; $('#p-own').hidden = !own; $('#p-own').textContent = own ? `${san(own.name)}に決まっています` : ''; for (const k of [0, 1]) { const b = $('#wish-' + k); b.disabled = !!own; b.setAttribute('aria-pressed', wish[k] === d.id); } $('#p-quick').disabled = !!own; if (HFS) drawOwn();
     for (const b of $('#strip').children) { const on = b.dataset.id === d.id; b.setAttribute('aria-current', on); if (on) $('#strip').scrollTo({ left: b.offsetLeft - $('#strip').clientWidth / 2 + b.clientWidth / 2, behavior: 'smooth' }); }
   }
   $('#strip').innerHTML = CHARS.map(c => `<button data-id="${c.id}" aria-label="${esc(c.animal + "の" + c.name)}"><img src="${pic(c)}" alt=""><em></em></button>`).join('');
@@ -565,11 +603,11 @@
       if (/ひーくん|さとる|聖/.test(nick + full)) for (const m of cast) if (m.name === 'ひーくん本人') m.ok = false;
       if (picking) choose(cur); drawCast(); mine();
     }).catch(() => { $('#p-user').hidden = false; $('#p-user').textContent = '名前を読み込めませんでした。下の欄に入れてください'; });
-    $('#p-quick').onclick = () => { const f = folk[cur]; closePick(); if (f === me) { store.set('me', f.d.id); emote(f, 'cheer', 1.6); } else become(f); };
+    $('#p-quick').onclick = () => { const f = folk[cur]; must = false; closePick(); if (f === me) { store.set('me', f.d.id); emote(f, 'cheer', 1.6); } else become(f); };
   }
-  const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); const skip = store.get('skip'); store.set('skip', ''); if (!skip && (window.HFS_OFFICE || !store.get('me'))) openPick(); else byHash();
-  window.__office = { restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
-    working: () => working, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...me.d.home); } }, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
+  const byHash = () => location.hash === '#choose' && openPick(); addEventListener('hashchange', byHash); if (window.HFS_OFFICE) byHash(); else { const skip = store.get('skip'); store.set('skip', ''); if (!skip && !store.get('me')) openPick(); else byHash(); }
+  window.__office = { keep, setUsers, onPick: null, restart, care, came, stage: stageOf, talkOrigin: TALK_ORIGIN, gifts, photos, goZone, setGuests, guests, toast, picking: () => picking, visitGuest: id => { const f = guests.find(g => g.guest === id); if (f) visit(f); },
+    working: () => working, hush: () => working || hush, setHush: v => { hush = !!v; }, setWorking: v => { working = !!v; if (working) { closeTalk(); goal = null; view.all = false; showAll(); go(me, ...me.d.home); } }, draw, deck: DECK, statusOf: id => guests.find(g => g.guest === id)?.st ?? '',
     speak: (id, s, hush) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) speak(f, s, hush); }, far: id => { const f = guests.find(g => g.guest === id); return f ? dist(f, me) : Infinity; }, nearby: r => guests.filter(g => dist(g, me) <= r).map(g => g.guest), face: id => { const f = guests.find(g => g.guest === id); if (f && !me.path.length) turn(me, P(f).x, P(f).z); }, shut: setShut, buddy: (id, step) => { buddy = guests.find(g => g.guest === id) ?? null; if (buddy && step) beside(buddy); },
     say: (id, s) => { const f = id ? guests.find(g => g.guest === id) : me; if (f) say(f, s.length > 24 ? s.slice(0, 24) + '…' : s, 5); },
     state: () => { const m = me.d.made && Made.all().find(x => x.id === me.d.id); const e = me.path.length ? me.path[me.path.length - 1] : [P(me).x, P(me).z]; return { char: me.d.id, code: m ? toCode(m.sel) : '', x: me.cast?.x ?? e[0], z: me.cast?.z ?? e[1], face: me.face, emote: me.emoteT > 0 ? me.emote : null }; },

@@ -34,8 +34,8 @@ let lastAllPush = 0;
 // 画面を見ているか。別のタブにいる人（bg）は「席にはいるが見ていない」ので、お知らせは端末へ送る
 const isOnline = (id) => { const s = online.get(id); return !!s && !s.bg && Date.now() - s.at < U.ONLINE_MS; };
 const isHere = (id) => { const s = online.get(id); return !!s && Date.now() - s.at < (s.bg ? U.HIDE_MS : U.ONLINE_MS); };
-/** 会議に呼んでよいか。「チャットだけOK」「作業中」の人は呼ばない */
-const noCall = (id) => isHere(id) && ['chat', 'work'].includes(online.get(id).st);
+/** 会議に呼んでよいか。「チャットだけOK」「そっといる」「作業中」の人は呼ばない */
+const noCall = (id) => isHere(id) && ['chat', 'quiet', 'work'].includes(online.get(id).st);
 const notReady = (e) => e.code === '42P01' || e.code === 'PGRST205';
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 const wrap = (fn) => async (req, res) => {
@@ -73,8 +73,10 @@ router.get('/state', wrap(async (req, res, me) => {
     members(), supabase.from('office_profiles').select('user_id, char_id, char_code').then(ok), unread(me), push.getKeys(), play.levels(me), play.letters(me), F.closed(),
   ]);
   const by = new Map(profiles.map((p) => [p.user_id, p]));
+  // 「こんなキャラがほしい」の届け先（最高管理者）。判定に使うメールと役割は、画面へ返さない
+  const maker = ok(await supabase.from('users').select('id, full_name, nickname, email, role').eq('is_active', true).eq('role', 'admin')).find((u) => isSuperAdminUser(u));
   res.json({
-    me, last, closed, boss: isSuperAdminUser(req.user), unread: counts, push_key: keys.public_key, bonds, letters, zones: ZONES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
+    helper: maker && maker.id !== me ? { id: maker.id, name: U.callName(maker) } : null, me, last, closed, boss: isSuperAdminUser(req.user), unread: counts, push_key: keys.public_key, bonds, letters, zones: ZONES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
     members: users.map((u) => ({ id: u.id, name: U.callName(u), char: by.get(u.id)?.char_id || null, code: by.get(u.id)?.char_code || '' })),
   });
 }));
@@ -87,7 +89,7 @@ router.post('/enter', wrap(async (req, res, me) => {
   const last = ok(await supabase.from('office_messages').select('id').is('recipient_id', null).order('id', { ascending: false }).limit(1));
   ok(await supabase.from('office_reads').upsert({ user_id: me, peer: 'all', last_id: last[0]?.id || 0 }, { onConflict: 'user_id,peer', ignoreDuplicates: true }));
   let announced = false;
-  if (U.canAnnounce(now)) {
+  if (s.st !== 'quiet' && U.canAnnounce(now)) {   // 「そっと入る」人が来たことは、だれにも知らせない（日付も書かない）
     // 「今日まだ出していない」ときだけ日付を書けた 1 回が、お知らせを出す（同時に来ても 1 回）
     const { date } = U.jst(now);
     announced = ok(await supabase.from('office_profiles').update({ announced_on: date }).eq('user_id', me).or(`announced_on.is.null,announced_on.lt.${date}`).select('user_id')).length > 0;
@@ -110,7 +112,7 @@ router.post('/sync', wrap(async (req, res, me) => {
   const rows = ok(await supabase.from('office_messages').select(COLS).or(`recipient_id.is.null,recipient_id.eq.${me},sender_id.eq.${me}`).gt('id', after).order('id').limit(100));
   for (const id of online.keys()) if (!isHere(id)) online.delete(id);
   res.json({
-    online: [...online].filter(([id]) => id !== me).map(([id, { at, bg, ...s }]) => ({ id, ...s, st: play.inCall(id) ? 'call' : bg && s.st !== 'work' ? 'away' : s.st })),
+    online: [...online].filter(([id]) => id !== me).map(([id, { at, bg, ...s }]) => ({ id, ...s, st: play.inCall(id) ? 'call' : bg && !['work', 'quiet'].includes(s.st) ? 'away' : s.st })),
     messages: rows, last: rows.length ? rows[rows.length - 1].id : after, calls: await play.callsFor(me), closed: await F.closed(), ...talk.sync(me),
   });
 }));

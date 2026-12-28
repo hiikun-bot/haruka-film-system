@@ -4,7 +4,7 @@ const mockUsers = fakeDb.sampleUsers();
 const mockDb = fakeDb(mockUsers);
 const mockPush = jest.fn(async () => 1);
 jest.mock('../supabase', () => ({ from: (t) => mockDb.from(t), rpc: (...a) => mockDb.rpc(...a) }));
-jest.mock('../auth', () => ({ requireAuth: (q, r, next) => next(), requireSuperAdmin: (q, r, next) => next(), isSuperAdminUser: () => false }));
+jest.mock('../auth', () => ({ requireAuth: (q, r, next) => next(), requireSuperAdmin: (q, r, next) => next(), isSuperAdminUser: (u) => u.email === 'boss@example.com' }));
 jest.mock('../utils/office-push', () => ({ getKeys: async () => ({ public_key: 'k' }), pushTo: (...a) => mockPush(...a) }));
 const express = require('express');
 const U = require('../utils/office');
@@ -26,6 +26,13 @@ const call = async (who, path, body) => {
 };
 const pos = { char: '03', x: 1, z: 2, face: 0 };
 
+test('前に選んだキャラを覚えていて、だれが使っているかも分かる。お願いの届け先に、メールや役割は出さない', async () => {
+  Object.assign(A, { role: 'admin', email: 'boss@example.com' }); expect((await call(C, '/state')).members.every((m) => m.char === null)).toBe(true);
+  mockDb.T.office_profiles.push({ user_id: B.id, char_id: '12', char_code: '' }); const s = await call(C, '/state');
+  expect(s.members.find((m) => m.id === B.id).char).toBe('12'); expect(s.members.find((m) => m.id === C.id).char).toBeNull();
+  expect(s.helper).toEqual({ id: A.id, name: 'たろう' }); expect(JSON.stringify(s)).not.toContain('boss@'); expect((await call(A, '/state')).helper).toBeNull();
+  mockDb.T.office_profiles.length = 0; delete A.role; delete A.email;
+});
 test('入室のお知らせは1人1日1回。本人と、もう中にいる人には送らない', async () => {
   await call(A, '/enter', pos); expect(mockPush).toHaveBeenCalledTimes(1);
   expect(mockPush.mock.calls[0][0].sort()).toEqual([B.id, C.id].sort());
@@ -33,6 +40,10 @@ test('入室のお知らせは1人1日1回。本人と、もう中にいる人�
   await call(A, '/enter', pos); expect(mockPush).toHaveBeenCalledTimes(1);
   await call(B, '/enter', pos); expect(mockPush.mock.calls[1][0]).toEqual([C.id]);
   expect(mockPush.mock.calls[1][1].title).toBe('見本さんがオフィスに来ました');
+});
+test('「そっと入る」人が来たことは知らせない。同じ日に普通に入り直すと知らせる', async () => {
+  clock.mockReturnValue(Date.parse('2026-01-11T12:00:00+09:00')); await call(A, '/enter', { ...pos, st: 'quiet' }); expect(mockPush).not.toHaveBeenCalled();
+  await call(A, '/enter', { ...pos, st: 'open' }); expect(mockPush).toHaveBeenCalledTimes(1);
 });
 test('夜は入室のお知らせを出さない', async () => {
   clock.mockReturnValue(Date.parse('2026-01-11T23:00:00+09:00')); await call(A, '/enter', pos); expect(mockPush).not.toHaveBeenCalled();
