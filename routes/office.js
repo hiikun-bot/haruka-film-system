@@ -55,6 +55,7 @@ const play = require('./office-play')(router, { wrap, ok, gate, isOnline: watchi
 const talk = require('./office-talk')(router, { wrap, gate, online, isOnline, called: play.called, roomUrls: play.roomUrls });   // 近くで話す・部屋のロック（ADR 067）
 require('./office-quest')(router, { wrap, ok, gate, isOnline: watching, members, bond: play.bond, reach: play.reach, unlockAll: talk.unlockAll });   // クエストボード・機能のスイッチ（ADR 074）
 const tap = require('./office-tap')(router, { wrap, gate, online, isOnline, watching, isHere, inCall: play.inCall, barred: talk.barred });   // 肩をたたく（ADR 077）
+const daily = require('./office-daily')(router, { wrap, ok, gate });   // 机に毎日ひとつ届く（ADR 079）
 require('./office-chatwork')(router, { wrap });   // 会議の呼び出しを本人の名前で送る（ADR 075）
 
 async function unread(me) {
@@ -167,11 +168,11 @@ router.post('/read', wrap(async (req, res, me) => {
 }));
 
 router.get('/unread', wrap(async (req, res, me) => {
-  const [counts, letters] = await Promise.all([unread(me), play.letters(me)]);
+  const [counts, letters, gift] = await Promise.all([unread(me), play.letters(me), daily.waiting(me)]);
   // ホームには、だれから届いたかまで出す（中身はオフィスで開けてのお楽しみ）
   const from = [...new Set(letters.map((l) => l.sender_id))].slice(0, 3);
   const users = from.length ? ok(await supabase.from('users').select('id, full_name, nickname').in('id', from)) : [];
-  res.json({ total: Object.values(counts).reduce((a, b) => a + b, letters.length), letters: letters.length, letters_from: users.map((u) => U.withSan(U.callName(u))) });
+  res.json({ total: Object.values(counts).reduce((a, b) => a + b, letters.length), daily: gift, letters: letters.length, letters_from: users.map((u) => U.withSan(U.callName(u))) });
 }));
 
 // 📮 そっと納品する（ADR 071）：オフィスのスクリーンで、作品に自分の名前を出さない
