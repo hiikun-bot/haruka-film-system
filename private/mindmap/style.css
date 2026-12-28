@@ -66,7 +66,8 @@ button{cursor:pointer}
 .seg button{border:0;background:#fff;padding:5px 14px;font-size:13px;color:var(--slate);font-weight:700}
 .seg button[aria-pressed=true]{background:var(--mist);color:var(--abyss)}
 #notice{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#FFF6E5;border-bottom:1px solid #EAD6AC;padding:8px 18px;font-size:13px;z-index:4}
-#stage{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:grab;outline:0;background:var(--pale) radial-gradient(#d3e8e5 1px,transparent 1px) 0 0/24px 24px}
+#pick{position:absolute;left:0;top:0;z-index:6;pointer-events:none;border:1.5px solid var(--deep);border-radius:4px;background:rgba(78,205,196,.18)}
+#stage{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:default;outline:0;background:var(--pale) radial-gradient(#d3e8e5 1px,transparent 1px) 0 0/24px 24px}
 #stage.pan{cursor:grabbing}
 #world{position:absolute;left:0;top:0;transform-origin:0 0}
 #lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
