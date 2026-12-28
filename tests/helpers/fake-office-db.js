@@ -1,8 +1,8 @@
 // office_* テーブルだけの、メモリ上の見本 DB（supabase-js の使っている書き方だけをまねる）
 const { randomUUID } = require('crypto');
 module.exports = function fakeDb(users) {
-  const T = { users, office_profiles: [], office_messages: [], office_reads: [], office_push_subscriptions: [], office_push_keys: [], office_letters: [], office_bonds: [], office_bond_log: [], office_rooms: [], office_quests: [], office_quest_helpers: [], system_settings: [], user_oauth_tokens: [] };
-  const KEY = { office_profiles: ['user_id'], office_reads: ['user_id', 'peer'], office_push_subscriptions: ['endpoint'], office_push_keys: ['id'], office_rooms: ['zone'], office_quest_helpers: ['quest_id', 'user_id'], system_settings: ['key'], user_oauth_tokens: ['user_id', 'provider', 'scope_key'] };
+  const T = { users, office_profiles: [], office_messages: [], office_reads: [], office_push_subscriptions: [], office_push_keys: [], office_letters: [], office_bonds: [], office_bond_log: [], office_rooms: [], office_quests: [], office_quest_helpers: [], office_daily: [], system_settings: [], user_oauth_tokens: [] };
+  const KEY = { office_profiles: ['user_id'], office_reads: ['user_id', 'peer'], office_push_subscriptions: ['endpoint'], office_push_keys: ['id'], office_rooms: ['zone'], office_quest_helpers: ['quest_id', 'user_id'], office_daily: ['user_id', 'day'], system_settings: ['key'], user_oauth_tokens: ['user_id', 'provider', 'scope_key'] };
   let id = 0;
   // 'a.is.null,and(b.eq.1,c.eq.2)' を条件の関数にする
   const cond = (s) => {
