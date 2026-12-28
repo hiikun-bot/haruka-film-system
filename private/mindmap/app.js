@@ -311,15 +311,15 @@
   // リスト: 文字を押すと直せる。＋で足す。左の印をつかんで並べ替える
   let listEdit = null;   // { id, orig, isNew, back }
   function drawList() {
-    const rows = [];
+    const rows = [], on = new Set(picking ? chosen() : []);
     M.each(doc.data, (n, p, d) => {
       if (!p) return;
       const text = listEdit && listEdit.id === n.id
         ? `<textarea class="rt" rows="1" maxlength="${M.MAX_TEXT}" aria-label="項目の文字">${esc(n.t)}</textarea>`
         : `<span class="rt">${esc(n.t || '（文字なし）')}</span>`;
-      rows.push(`<div class="row l${d}${n.done ? ' done' : ''}" data-id="${n.id}" data-d="${d}" style="margin-left:${Math.min(d - 1, 8) * 26}px">${ro() ? '' : '<span class="grip" title="つかんで動かす" aria-hidden="true"></span>'}<input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}">${text}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}${ro() ? '' : `<button data-plus title="${d === 1 ? 'この中に足す' : 'この下に足す'}" aria-label="${d === 1 ? 'この中に足す' : 'この下に足す'}">＋</button>`}</div>`);
+      rows.push(`<div class="row l${d}${n.done ? ' done' : ''}${on.has(n.id) ? ' on' : ''}" data-id="${n.id}" data-d="${d}" style="margin-left:${Math.min(d - 1, 8) * 26}px">${ro() ? '' : '<span class="grip" title="つかんで動かす" aria-hidden="true"></span>'}${picking ? `<button class="pk" aria-pressed="${on.has(n.id)}" aria-label="${esc(n.t || '（文字なし）')}を選ぶ"></button>` : ''}<input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}">${text}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}${ro() ? '' : `<button data-plus title="${d === 1 ? 'この中に足す' : 'この下に足す'}" aria-label="${d === 1 ? 'この中に足す' : 'この下に足す'}">＋</button>`}</div>`);
     });
-    $('list').innerHTML = `<div class="li-in"><h2>${esc(doc.data.t)}</h2>${rows.join('')}${ro() ? '' : '<button class="btn small line" data-top>＋ 見出しを足す</button>'}</div>`;
+    $('list').innerHTML = `<div class="li-in"><div class="li-head"><h2>${esc(doc.data.t)}</h2>${ro() || picking || !doc.data.c.length ? '' : '<button class="btn small line" data-pick>選ぶ</button>'}</div>${rows.join('')}${ro() ? '' : '<button class="btn small line" data-top>＋ 見出しを足す</button>'}</div>`;
     const ta = $('list').querySelector('textarea');
     if (ta) { grow(ta); ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); ta.scrollIntoView({ block: 'nearest' }); }
   }
@@ -345,6 +345,15 @@
     if (e.target.closest('textarea,a')) return;
     const id = e.target.closest('.row')?.dataset.id;
     commit();
+    if (e.target.closest('[data-pick]')) return togglePicking();
+    const plus = !ro() && (e.shiftKey || e.metaKey);
+    if (picking || plus) {      // 選ぶ中は、行のどこを押しても足す・外す。⇧なら、前に押した行からここまで
+      if (!id || !find(id)) return;
+      if (!picking) togglePicking();
+      const all = [...$('list').querySelectorAll('.row')].map(r => r.dataset.id), from = all.indexOf(pickAt), to = all.indexOf(id);
+      if (e.shiftKey && from >= 0) pick([...chosen(), ...all.slice(Math.min(from, to), Math.max(from, to) + 1)]); else toggle(id);
+      pickAt = id; return;
+    }
     if (e.target.closest('[data-top]')) { sel = doc.data.id; return add('child'); }
     if (!id || !find(id)) return;
     sel = id;
@@ -369,15 +378,18 @@
   $('list').addEventListener('pointerdown', e => {
     const g = e.target.closest('.grip'); if (!g || e.button) return;
     e.preventDefault(); const id = g.closest('.row').dataset.id; commit();
-    if (find(id)) grab = { id, pid: e.pointerId, y: e.clientY };
+    if (!find(id)) return;
+    const ids = picking && chosen().includes(id) ? chosen(true) : [id], heads = ids.filter(i => find(i).d === 1).length;
+    if (heads && heads < ids.length) return toast('見出しと、中の項目は、別々に動かしてください');
+    grab = { id, ids, pid: e.pointerId, y: e.clientY };
   });
   function grabMove(e) {
     if (!grab || grab.pid !== e.pointerId || (!grab.on && Math.abs(e.clientY - grab.y) < 5)) return;
     grab.on = true;
-    const me = find(grab.id), L = $('list'), R = L.getBoundingClientRect();
+    const me = find(grab.id), own = grab.ids.map(i => find(i)), L = $('list'), R = L.getBoundingClientRect();
     if (e.clientY < R.top + 50) L.scrollTop -= 12; else if (e.clientY > R.bottom - 50) L.scrollTop += 12;
     const rows = [...L.querySelectorAll('.row')];
-    rows.forEach(r => { r.classList.remove('before', 'after'); r.classList.toggle('drag', !!find(r.dataset.id, me.n)); });
+    rows.forEach(r => { r.classList.remove('before', 'after'); r.classList.toggle('drag', own.some(f => f && find(r.dataset.id, f.n))); });
     grab.drop = null;
     // 見出しは見出しどうしで、それ以外は、いちばん近い行の上か下へ
     const blocks = me.d === 1
@@ -389,7 +401,7 @@
       const far = Math.max(y0 - e.clientY, e.clientY - y1, 0);
       if (!best || far < best.far) best = { ...b, far, how: e.clientY < m ? 'before' : 'after' };
     }
-    if (!best || best.id === grab.id) return;
+    if (!best || grab.ids.includes(best.id)) return;
     const t = find(best.id);
     if (me.d !== 1 && t.d === 1) best.how = 'after';            // 見出しの行の上には置かず、その中のいちばん上へ
     (best.how === 'before' ? best.first : best.last).classList.add(best.how);
@@ -398,7 +410,7 @@
   function grabEnd(e) {
     if (!grab || grab.pid !== e.pointerId) return;
     const g = grab; grab = null;
-    if (g.drop && e.type === 'pointerup') place(g.id, g.drop); else if (doc) draw();
+    if (g.drop && e.type === 'pointerup') place(g.ids, g.drop); else if (doc) draw();
   }
   addEventListener('pointermove', grabMove); addEventListener('pointerup', grabEnd); addEventListener('pointercancel', grabEnd);
 
@@ -430,7 +442,7 @@
     cam.x = cx - (cx - cam.x) * k / cam.k; cam.y = cy - (cy - cam.y) * k / cam.k; cam.k = k; applyCam();
   }
   function reveal() {
-    const q = pos[sel]; if (!q) return;
+    const q = pos[sel]; if (!q || view !== 'map') return;
     const W = stage.clientWidth - ($('side').hidden || innerWidth < 769 ? 0 : 320), H = stage.clientHeight, m = 24, foot = innerWidth < 769 ? 120 : 76;
     const x0 = cam.x + q.x * cam.k, y0 = cam.y + q.y * cam.k, x1 = x0 + q.w * cam.k, y1 = y0 + q.h * cam.k;
     if (x1 > W - m) cam.x -= x1 - (W - m); if (x0 < m) cam.x += m - x0;
@@ -464,15 +476,16 @@
   }
 
   // スマホの「選ぶ」：押すと足す・外す、なぞると囲む、2本指で画面を動かす、選んだ項目の長押しでまとめて移す
-  let picking = false;
+  let picking = false, pickAt = null;
   function setPicking(v) {
     picking = v; $('editor').classList.toggle('picking', v);
-    $('t-pick').hidden = !touch || ro(); $('t-pick').textContent = v ? '完了' : '選ぶ'; $('t-n').hidden = !v;
+    $('t-pick').hidden = (!touch && !v) || ro(); $('t-pick').textContent = v ? '完了' : '選ぶ'; $('t-n').hidden = !v;
+    pickAt = null; if (view === 'list') $('tools').hidden = !v;
     if (v) $('side').hidden = true;
   }
   function togglePicking() {
-    setPicking(!picking); more.clear(); draw(); $('tools').scrollLeft = 0;
-    if (picking) toast('押して選ぶ・なぞって囲む・2本指で動かす');
+    setPicking(!picking); more.clear(); if (view === 'list') sel = doc.data.id; draw(); $('tools').scrollLeft = 0;
+    if (picking) toast(view === 'list' ? '押して選ぶ・左の点々でまとめて動かす' : '押して選ぶ・なぞって囲む・2本指で動かす');
   }
   /** 1つを足す・外す */
   function toggle(id) {
@@ -631,6 +644,10 @@
     if (e.key === 'Escape') $('menu').hidden = true;
     if (!doc || $('dlg').open) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+    if (view === 'list' && picking && !e.target.closest('input,textarea')) {
+      const k = e.key.toLowerCase(), fn = k === 'escape' ? togglePicking : k === 'delete' || k === 'backspace' ? remove : (e.metaKey || e.ctrlKey) && k === 'z' ? (e.shiftKey ? acts.redo : acts.undo) : null;
+      if (fn) { e.preventDefault(); fn(); } return;
+    }
     if (view !== 'map' || (e.target !== ed && e.target !== document.body && e.target !== stage)) return;
     if (e.isComposing || e.keyCode === 229) return;      // 日本語の変換中の Enter などは、変換のもの
     const go = fn => { e.preventDefault(); fn(); };
@@ -832,7 +849,7 @@
     const r = await api('/' + doc.id, { method: 'PUT', body: { rev: doc.rev, shared: v } });
     doc.rev = r.rev; doc.shared = v; toast(v ? '公開しました' : '公開をやめました');
   }
-  const keys = () => dialog('キー操作', '<dl class="keys">' + [['Tab', '子を足す'], ['Enter', '下に足す（入力中は決定）'], ['そのまま入力', '文字を書き換える'], ['F2・空白・ダブルクリック', '続きから直す'], ['⇧Enter', '入力中に改行'], ['Delete', '消す'], ['矢印', '選ぶ項目を移る'], ['⌥↑・⌥↓', '順番を入れ替える'], ['⌘Enter', 'チェックを付ける'], ['⌘Z・⇧⌘Z', '戻す・やり直す'], ['⌘C・⌘V', '文章としてコピー・枝として貼り付け'], ['項目の＋', '右は中に、下は次に足す'], ['ドラッグ', '順番を変える・別の枝へ移す（スマホは長押ししてから）'], ['何もない所をドラッグ', '囲んで、まとめて選ぶ'], ['⇧・⌘を押しながらクリック', '1つずつ、選ぶ項目を足す・外す'], ['スマホの「選ぶ」', '押して足す・外す、なぞって囲む、長押しでまとめて移す'], ['右クリック', 'その項目のメニューを出す'], ['右ボタンでドラッグ', '画面を動かす'], ['2本指・⌘＋スクロール', '動かす・拡大縮小']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('') + '</dl>');
+  const keys = () => dialog('キー操作', '<dl class="keys">' + [['Tab', '子を足す'], ['Enter', '下に足す（入力中は決定）'], ['そのまま入力', '文字を書き換える'], ['F2・空白・ダブルクリック', '続きから直す'], ['⇧Enter', '入力中に改行'], ['Delete', '消す'], ['矢印', '選ぶ項目を移る'], ['⌥↑・⌥↓', '順番を入れ替える'], ['⌘Enter', 'チェックを付ける'], ['⌘Z・⇧⌘Z', '戻す・やり直す'], ['⌘C・⌘V', '文章としてコピー・枝として貼り付け'], ['項目の＋', '右は中に、下は次に足す'], ['ドラッグ', '順番を変える・別の枝へ移す（スマホは長押ししてから）'], ['何もない所をドラッグ', '囲んで、まとめて選ぶ'], ['⇧・⌘を押しながらクリック', '1つずつ、選ぶ項目を足す・外す'], ['スマホの「選ぶ」', '押して足す・外す、なぞって囲む、長押しでまとめて移す'], ['リストの「選ぶ」', '押して足す・外す（⇧で間をまとめて）、左の点々でまとめて動かす'], ['右クリック', 'その項目のメニューを出す'], ['右ボタンでドラッグ', '画面を動かす'], ['2本指・⌘＋スクロール', '動かす・拡大縮小']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('') + '</dl>');
 
   // ---------- 入口 ----------
   async function route() {
