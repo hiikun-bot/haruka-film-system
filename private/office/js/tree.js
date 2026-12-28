@@ -104,7 +104,7 @@
   function share() {
     const { level } = show.to, title = $('#tr-t').textContent, c = X.snap(1200, 675), x = c.getContext('2d'), F = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif';
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.fillStyle = '#ffcb1f'; x.beginPath(); x.roundRect(490, 516, 220, 56, 28); x.fill(); x.fillStyle = '#22315a'; x.font = `800 34px ${F}`; x.fillText(`レベル ${level}`, 600, 546); x.font = `800 48px ${F}`; x.strokeStyle = '#14615d'; x.lineWidth = 12; x.strokeText(title, 600, 616); x.fillStyle = '#fff'; x.fillText(title, 600, 616);
-    photo = c; sharing = level; $('#ts-img').src = c.toDataURL('image/jpeg', .85); $('#ts-in').value = `みんなの木が、レベル${level}になりました🌱\n${title}`; stop(); $('#dl-share').showModal();
+    photo = c; sharing = level; $('#ts-img').src = c.toDataURL('image/jpeg', .85); $('#ts-in').value = `みんなの木が、レベル${level}になりました🌱\n${title}\n\nみんなで会話するほど、大きく育っていきます！`; stop(); $('#dl-share').showModal();
   }
   $('#tr-share').onclick = share;
   $('#dl-share form').onsubmit = async e => {

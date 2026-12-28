@@ -102,7 +102,7 @@
     x.drawImage(cv, 285, 62, 630, 455); v.r.setPixelRatio(pr); v.r.setSize(360, 260, false); v.c.zoom = 1; v.c.updateProjectionMatrix();
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.fillStyle = '#22315a'; x.beginPath(); x.roundRect(460, 26, 280, 62, 31); x.fill(); x.fillStyle = '#ffd86b'; x.font = `800 34px ${F}`; x.fillText('✨ レア ✨', 600, 59); x.font = `800 64px ${F}`; x.strokeStyle = '#fff'; x.lineWidth = 16; x.strokeText(ITEMS[k][0], 600, 560); x.fillStyle = '#22315a'; x.fillText(ITEMS[k][0], 600, 560); x.font = `700 30px ${F}`; x.lineWidth = 10; x.strokeText(ITEMS[k][1], 600, 625); x.fillText(ITEMS[k][1], 600, 625); return c;
   }
-  $('#dy-share').onclick = () => { photo = snap(got.item); showItem(got.item, false); $('#dr-img').src = photo.toDataURL('image/jpeg', .85); $('#dr-in').value = `✨レアアイテム「${ITEMS[got.item][0]}」が出ました！\n#レアが出た`; $('#dr-err').textContent = ''; sh.showModal(); };
+  $('#dy-share').onclick = () => { photo = snap(got.item); showItem(got.item, false); $('#dr-img').src = photo.toDataURL('image/jpeg', .85); $('#dr-in').value = `✨レアアイテム「${ITEMS[got.item][0]}」が出ました！\n\nこのオフィスは、みんなで会話するほど育っていきます🌱\nいっしょに育てていきましょう！\n#レアが出た`; $('#dr-err').textContent = ''; sh.showModal(); };
   sh.querySelector('form').onsubmit = async e => {
     e.preventDefault(); const b = $('#dr-go'), text = $('#dr-in').value.trim(); if (b.disabled || !text) return; b.disabled = true;
     try {
