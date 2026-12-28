@@ -14,7 +14,7 @@
 //   POST /csv                    { selections, lookback } → GMOあおぞら 一括振込 CSV（Shift_JIS・CRLF・ヘッダーなし）
 //                                 ※ 選択は POST の本文で送る（URL に個人・口座の情報を載せない）
 //   POST /csv-zip                { selections, lookback } → 1 人 1 ファイルの CSV を ZIP にまとめたもの
-//   POST /mark-paid              { selections, lookback, paid_date, memo, expected_count, expected_total }
+//   POST /mark-paid              { selections, lookback, paid_date, memo, expected_count, expected_total, accept_cautions }
 //                                 → payout_records に status=paid・paid_at=着金日・paid_via=manual・memo・ledger_snapshot を付ける。本人への連絡は送らない
 //   POST /bank-check             { selections, lookback, bank_text } → 銀行の「振込状況照会」との照合（二重払いの防止）
 //   ※ /csv・/csv-zip・/mark-paid は bank_text が必須（サーバーが毎回照合する。画面の結果は信用しない）。
@@ -106,6 +106,13 @@ router.get('/unpaid', ...guard, async (req, res) => {
   }
 });
 
+/** 画面で確認した件数・合計と、サーバーが今組み立てた内容が違うときの 409。同じなら null */
+function expectedMismatch(body, rows) {
+  const total = rows.reduce((s, x) => s + x.amount, 0);
+  if (Number(body?.expected_count) === rows.length && Number(body?.expected_total) === total) return null;
+  return { status: 409, body: { error: '確認した件数・合計と現在の内容が違います。一覧を読み込み直して、もう一度確かめてください', count: rows.length, total } };
+}
+
 /**
  * 銀行の記録（貼り付けた「振込状況照会」）と照合する。作ってはいけないときは { status, body } を返す。
  * 画面で照合ずみでも、CSV を作る直前にサーバーが毎回やり直す。
@@ -130,9 +137,9 @@ router.post('/bank-check', ...guard, async (req, res) => {
     const sel = resolveSelection(r, parsed);
     if (sel.problems.length) return res.status(409).json({ error: '選んだ内容が最新の状態と合いません。一覧を読み込み直してください', problems: sel.problems });
     const check = bankCheck.checkBeforeTransfer({ rows: sel.rows, entries: bank.entries, todayJst: r.today });
-    const newest = bank.entries.reduce((a, e) => (e.accepted_at > a ? e.accepted_at : a), '');
+    const accepted = bank.entries.map(e => e.accepted_at).sort();
     res.set('Cache-Control', 'no-store');
-    res.json({ ...check, bank_count: bank.total, bank_newest: newest || null, reserved_count: bank.entries.filter(e => e.active && e.reserved).length });
+    res.json({ ...check, bank_count: bank.total, bank_newest: accepted[accepted.length - 1] || null, bank_oldest: accepted[0] || null, reserved_count: bank.entries.filter(e => e.active && e.reserved).length });
   } catch (e) {
     console.error('[payout-prep/bank-check]', e.message);
     res.status(500).json({ error: `銀行の記録との照合に失敗しました: ${e.message}` });
@@ -147,7 +154,7 @@ router.post('/csv', ...guard, async (req, res) => {
     const r = await source.loadUnpaid({ lookbackMonths: req.body?.lookback });
     const sel = resolveSelection(r, parsed);
     if (sel.problems.length) return res.status(409).json({ error: '選んだ内容をそのまま CSV にできません。一覧を読み込み直してください', problems: sel.problems });
-    const blocked = transferGate(req.body, sel.rows, r.today);
+    const blocked = transferGate(req.body, sel.rows, r.today) || expectedMismatch(req.body, sel.rows);
     if (blocked) return res.status(blocked.status).json(blocked.body);
     const csv = prep.buildGmoCsv(sel.rows);
     console.log(`[payout-prep/csv] by user=${req.user?.id} count=${csv.count}`);
@@ -173,7 +180,7 @@ router.post('/csv-zip', ...guard, async (req, res) => {
     const r = await source.loadUnpaid({ lookbackMonths: req.body?.lookback });
     const sel = resolveSelection(r, parsed);
     if (sel.problems.length) return res.status(409).json({ error: '選んだ内容をそのまま CSV にできません。一覧を読み込み直してください', problems: sel.problems });
-    const blocked = transferGate(req.body, sel.rows, r.today);
+    const blocked = transferGate(req.body, sel.rows, r.today) || expectedMismatch(req.body, sel.rows);
     if (blocked) return res.status(blocked.status).json(blocked.body);
     const stamp = r.today.replace(/-/g, '');
     const files = prep.buildGmoCsvFiles(sel.rows);
@@ -279,11 +286,9 @@ router.post('/mark-paid', ...guard, async (req, res) => {
     const r = await source.loadUnpaid({ lookbackMonths: req.body?.lookback });
     const sel = resolveSelection(r, parsed);
     if (sel.problems.length) return res.status(409).json({ error: '選んだ内容が最新の状態と合いません。一覧を読み込み直してください', problems: sel.problems });
-    const total = sel.rows.reduce((s, x) => s + x.amount, 0);
-    // 画面で確認した件数・合計と、サーバーが今組み立てた内容が同じときだけ記録する（確認後に請求書が変わっていたら止める）
-    if (Number(req.body?.expected_count) !== sel.rows.length || Number(req.body?.expected_total) !== total) {
-      return res.status(409).json({ error: '確認した件数・合計と現在の内容が違います。一覧を読み込み直して、もう一度確かめてください', count: sel.rows.length, total });
-    }
+    // 確認後に請求書が変わっていたら止める
+    const changed = expectedMismatch(req.body, sel.rows);
+    if (changed) return res.status(changed.status).json(changed.body);
 
     // 銀行に「1 回ずつ・同じ金額・同じ振込日」で入っていることを確かめてから記録する（ADR 060 追補 2026-12-28）
     const bank = bankCheck.parseBankHistory(req.body?.bank_text);
@@ -295,8 +300,16 @@ router.post('/mark-paid', ...guard, async (req, res) => {
         problems: after.results.filter(x => !x.ok).map(x => `${x.display_name}: ${x.problems.join(' / ')}`),
       });
     }
+    // 二重かもしれないものは、人が見て確かめるまで記録しない
+    if (after.caution_count && req.body?.accept_cautions !== true) {
+      return res.status(409).json({
+        error: '確かめてほしい振込があります。まだ、だれも支払い済みにしていません',
+        needs_confirm: true,
+        problems: after.results.filter(x => x.cautions.length).map(x => `${x.display_name}: ${x.cautions.join(' / ')}`),
+      });
+    }
     const receiptOf = new Map(after.results.map(x => [x.user_id, x.receipt]));
-    const memoOf = (row) => prep.cleanMemo([memo, receiptOf.get(row.user_id)].filter(Boolean).join(' '));
+    const memoOf = (row) => prep.memoWithReceipt(memo, receiptOf.get(row.user_id));
 
     const recByKey = new Map((r.payoutRecords || []).map(x => [prep.recordKey(x.user_id, x.year, x.month), x]));
     const marked = [];
@@ -502,7 +515,7 @@ router.patch('/external/payments/:id', ...guard, async (req, res) => {
       const date = prep.validatePaidDate(body.paid_date, source.todayJst());
       if (!date.ok) return res.status(400).json({ error: date.error });
       patch = { status: 'paid', paid_at: prep.paidAtIso(date.value), updated_at: nowIso };
-      if ('memo' in body) patch.memo = prep.cleanMemo(body.memo) || null;
+      if (prep.cleanMemo(body.memo)) patch.memo = prep.cleanMemo(body.memo); // 空なら、前のメモを消さない
       onlyIf = 'unpaid';
     } else if (st === 'cancelled') { patch = { status: 'cancelled', updated_at: nowIso }; onlyIf = 'unpaid'; }
     else if (st === 'unpaid') { patch = { status: 'unpaid', paid_at: null, updated_at: nowIso }; }

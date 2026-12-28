@@ -46,6 +46,9 @@ describe('checkBeforeTransfer', () => {
     expect(r.results[0].level).toBe('stop');
     expect(c.blockersOf(r, c.parseConfirmations([{ user_id: 'u1', reason: '別の分です' }]))).toHaveLength(1);
   });
+  test('今日もう払った同じ金額は、手続済でも止める', () => {
+    expect(before([row()], [line({ status: '手続済', date: '2026/12/28' })]).results[0].level).toBe('stop');
+  });
   test('合算した額の 1 か月分だけが予約ずみでも止める', () => {
     expect(before([row({ amount: 104790, months: [{ amount: 5000 }, { amount: 99790 }] })], [line()]).results[0].level).toBe('stop');
   });
@@ -90,7 +93,18 @@ describe('checkAfterTransfer', () => {
     expect(after([row()], [line({ amount: '99,970' })]).results[0].problems.join()).toMatch(/金額が違います/);
     expect(after([row()], [line({ date: '2026/12/29' })]).ok).toBe(false);
     expect(after([row()], [line({ acct: '0012346' })]).results[0].problems.join()).toMatch(/口座番号が違います/);
-    expect(after([row()], [line(), line({ no: '000005', amount: '300' })]).results[0].problems.join()).toMatch(/ほかの振込も入っています/);
+  });
+  test('同じ日の別の金額・別の日の同じ金額は、確かめてもらう（止めはしない）', () => {
+    const other = after([row()], [line(), line({ no: '000005', amount: '300' })]);
+    expect(other).toMatchObject({ ok: true, caution_count: 1 });
+    expect(other.results[0].cautions.join()).toMatch(/ほかの振込も入っています/);
+    const twice = after([row()], [line(), line({ no: '000005', date: '2026/12/29' })]);
+    expect(twice).toMatchObject({ ok: true, caution_count: 1 });
+    expect(twice.results[0].cautions.join()).toMatch(/別の日にも、同じ金額/);
+  });
+  test('前の月末の同額（毎月の定額）と、取消ずみの同額は知らせない', () => {
+    expect(after([row()], [line(), line({ no: '000005', date: '2026/11/30', status: '手続済' })]).caution_count).toBe(0);
+    expect(after([row()], [line(), line({ no: '000005', date: '2026/12/29', status: '取消済' })]).caution_count).toBe(0);
   });
   test('だれも選んでいなければ OK と言わない', () => { expect(after([], [line()]).ok).toBe(false); });
 });

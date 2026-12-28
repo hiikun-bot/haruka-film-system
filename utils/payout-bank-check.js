@@ -14,6 +14,7 @@ const { normalizeBeneficiaryName, formatAccountNumber, maskAccountNumber } = req
 
 const MAX_TEXT = 500000;
 const SAME_AMOUNT_DAYS = 62;   // 手続済みの同額は、この日数以内なら「別の分か」を確かめてもらう
+const NEAR_DAYS = 20;          // 実行後の照合で、別の日の同額を「二重かもしれない」と知らせる範囲（月末ごとの定額払いは入らない）
 const PREVIOUS_LIMIT = 3;
 const REASON_MIN = 4;
 const REASON_MAX = 200;
@@ -107,7 +108,7 @@ function sharedAccounts(rows) {
 
 /**
  * 振込ファイルを作る前の照合。
- *   stop    … 作らせない（同じ相手・同じ金額の予約がすでにある／選んだ人どうしの口座が同じ）
+ *   stop    … 作らせない（同じ相手・同じ金額の予約か、今日の振込がすでにある／選んだ人どうしの口座が同じ）
  *   confirm … 理由を書けば作れる（別の金額の予約がある／最近、同じ金額を払っている／口座と名義の片方だけ一致）
  *   ok      … 問題なし（前回の支払いは参考に見せる）
  */
@@ -126,7 +127,7 @@ function checkBeforeTransfer({ rows, entries, todayJst }) {
       mine.push(e);
       const same = amounts.has(e.amount);
       const label = `${e.transfer_date} 振込・${yen(e.amount)}・${e.status}（受付 ${e.accepted_at} / ${e.receipt_no}）`;
-      const pending = e.reserved || e.transfer_date > todayJst;
+      const pending = e.reserved || e.transfer_date >= todayJst; // 今日の分は「手続済」でも、さっき払ったものとして止める
       if (pending && same) stops.push(`同じ金額の振込が、銀行にすでに入っています: ${label}`);
       else if (pending) confirms.push(`別の金額の振込が、銀行にすでに入っています: ${label}`);
       else if (same && daysBetween(e.transfer_date, todayJst) <= SAME_AMOUNT_DAYS) confirms.push(`同じ金額を最近払っています。別の分か確かめてください: ${label}`);
@@ -170,12 +171,15 @@ function blockersOf(check, confirmations) {
 
 /**
  * 銀行で実行したあとの照合。選んだ人が、指定した振込日に「1 回だけ・同じ金額」で入っているか。
- * @returns {{ ok: boolean, results: Array<object>, matched_count: number, matched_total: number }}
+ *   problems … 記録させない
+ *   cautions … 二重かもしれないので、見て確かめたときだけ記録できる（同じ日の別の金額／別の日の同じ金額）
+ * @returns {{ ok: boolean, results: Array<object>, matched_count: number, matched_total: number, caution_count: number }}
  */
 function checkAfterTransfer({ rows, entries, paidDate }) {
   const used = new Map();
   const results = (rows || []).map(row => {
     const problems = [];
+    const cautions = [];
     const near = (entries || []).filter(e => e.active && e.transfer_date === paidDate && matchPayee(row, e));
     const exact = near.filter(e => { const h = matchPayee(row, e); return h.same_account && h.same_name && e.amount === row.amount; });
     if (exact.length > 1) problems.push(`同じ振込が ${exact.length} 回入っています（受付番号 ${exact.map(e => e.receipt_no).join('・')}）。銀行の画面で、すぐに余分な予約を確かめてください`);
@@ -188,7 +192,13 @@ function checkAfterTransfer({ rows, entries, paidDate }) {
         if (!h.same_name) problems.push(`名義が違います（銀行の記録: ${e.name}）`);
       }
     } else if (near.length > exact.length) {
-      problems.push(`同じ日に、ほかの振込も入っています（${near.filter(e => !exact.includes(e)).map(e => yen(e.amount)).join('・')}）。二重でないか確かめてください`);
+      cautions.push(`同じ日に、ほかの振込も入っています（${near.filter(e => !exact.includes(e)).map(e => yen(e.amount)).join('・')}）`);
+    }
+    const amounts = amountsOf(row);
+    for (const e of entries || []) {
+      if (!e.active || e.transfer_date === paidDate || !amounts.has(e.amount) || !matchPayee(row, e)) continue;
+      if (!e.reserved && Math.abs(daysBetween(e.transfer_date, paidDate)) > NEAR_DAYS) continue;
+      cautions.push(`別の日にも、同じ金額の振込があります（${e.transfer_date}・${yen(e.amount)}・${e.status}・受付 ${e.accepted_at} / ${e.receipt_no}）`);
     }
     const hit = exact[0] || null;
     if (hit) {
@@ -197,12 +207,12 @@ function checkAfterTransfer({ rows, entries, paidDate }) {
     }
     return {
       user_id: row.user_id, display_name: row.display_name, amount: row.amount,
-      ok: problems.length === 0, problems: [...new Set(problems)],
+      ok: problems.length === 0, problems: [...new Set(problems)], cautions: [...new Set(cautions)],
       receipt: hit ? `受付 ${hit.accepted_at} / ${hit.receipt_no}` : null,
     };
   });
   const good = results.filter(r => r.ok);
-  return { ok: results.length > 0 && good.length === results.length, results, matched_count: good.length, matched_total: good.reduce((s, r) => s + r.amount, 0) };
+  return { ok: results.length > 0 && good.length === results.length, results, matched_count: good.length, matched_total: good.reduce((s, r) => s + r.amount, 0), caution_count: results.filter(r => r.cautions.length).length };
 }
 
 module.exports = {

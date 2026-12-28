@@ -117,7 +117,7 @@ test('GET /unpaid: 口座番号の全桁を返さない・口座不備の人は 
 });
 
 test('POST /csv: Shift_JIS・CRLF・ヘッダーなし・件数と合計のヘッダー', async () => {
-  const res = await post('/csv', { bank_text: bankText(), selections: [{ user_id: 'u1' }] });
+  const res = await post('/csv', { bank_text: bankText(), selections: [{ user_id: 'u1' }], expected_count: 1, expected_total: 104790 });
   expect(res.status).toBe(200);
   expect(res.headers.get('content-type')).toMatch(/Shift_JIS/i);
   expect(res.headers.get('x-payout-count')).toBe('1');
@@ -135,7 +135,7 @@ test('POST /csv: 口座不備の人を選ぶと 409（CSV を作らない）', a
 });
 
 test('POST /csv-zip: 1 人 1 ファイルの ZIP', async () => {
-  const res = await post('/csv-zip', { bank_text: bankText(), selections: [{ user_id: 'u1', months: ['2026-10'] }] });
+  const res = await post('/csv-zip', { bank_text: bankText(), selections: [{ user_id: 'u1', months: ['2026-10'] }], expected_count: 1, expected_total: 99790 });
   expect(res.status).toBe(200);
   expect(res.headers.get('content-type')).toBe('application/zip');
   expect(res.headers.get('x-payout-total')).toBe('99790');
@@ -173,7 +173,7 @@ test('POST /mark-paid: 既存行は update・無い月は insert。paid_at=着�
 });
 
 describe('銀行の記録との照合（二重払いの防止）', () => {
-  const sel = { selections: [{ user_id: 'u1', months: ['2026-10'] }] };
+  const sel = { selections: [{ user_id: 'u1', months: ['2026-10'] }], expected_count: 1, expected_total: 99790 };
   test.each(['/csv', '/csv-zip'])('POST %s: 銀行の記録が無い・全部そろっていないなら 400（作らない）', async (path) => {
     expect((await post(path, sel)).status).toBe(400);
     const res = await post(path, { ...sel, bank_text: bankText([], 5) });
@@ -189,6 +189,20 @@ describe('銀行の記録との照合（二重払いの防止）', () => {
     const bank_text = bankText([{ ...YAMADA, amount: 99790, date: '2026/11/20', status: '手続済' }]);
     expect((await post('/csv', { ...sel, bank_text })).status).toBe(409);
     expect((await post('/csv', { ...sel, bank_text, confirmations: [{ user_id: 'u1', reason: '10月分。前回は9月分' }] })).status).toBe(200);
+  });
+  test.each(['/csv', '/csv-zip'])('POST %s: 画面で確かめた合計と違えば 409（作らない）', async (path) => {
+    const res = await post(path, { ...sel, bank_text: bankText(), expected_total: 1 });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/件数・合計/);
+  });
+  test('POST /mark-paid: 別の日の同額は、確かめたときだけ記録する', async () => {
+    const ok = { ...YAMADA, amount: 99790 };
+    const body = { ...sel, bank_text: bankText([ok, { ...ok, date: '2026/12/29' }]), paid_date: '2026-12-30' };
+    const res = await post('/mark-paid', body);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ needs_confirm: true });
+    expect(mockDb.calls).toHaveLength(0);
+    expect((await post('/mark-paid', { ...body, accept_cautions: true })).status).toBe(200);
   });
   test('POST /bank-check: 結果を返す・口座番号の全桁を返さない・最高管理者だけ', async () => {
     const body = { ...sel, bank_text: bankText([{ ...YAMADA, amount: 99790 }]) };
@@ -256,14 +270,14 @@ describe('外部の支払先・振込用カナ名義', () => {
   });
 
   test('POST /csv: メンバーと外部の支払予定をまとめて 1 ファイル', async () => {
-    const res = await post('/csv', { bank_text: bankText(), selections: [{ user_id: 'u1', months: ['2026-10'] }], external_payment_ids: [PM1] });
+    const res = await post('/csv', { bank_text: bankText(), selections: [{ user_id: 'u1', months: ['2026-10'] }], external_payment_ids: [PM1], expected_count: 2, expected_total: 129790 });
     expect(res.status).toBe(200);
     const text = require('iconv-lite').decode(Buffer.from(await res.arrayBuffer()), 'Shift_JIS');
     expect(text.split('\r\n').filter(Boolean).sort()).toEqual(['0005,012,1,1234567,ｴ-,30000,,,', '0310,001,1,0012345,ﾔﾏﾀﾞ ﾀﾛｳ,99790,,,']);
   });
 
   test('POST /csv: 外部だけでもよい・形式違いの id は 400', async () => {
-    expect((await post('/csv', { bank_text: bankText(), external_payment_ids: [PM1] })).status).toBe(200);
+    expect((await post('/csv', { bank_text: bankText(), external_payment_ids: [PM1], expected_count: 1, expected_total: 30000 })).status).toBe(200);
     expect((await post('/csv', { external_payment_ids: ['x'] })).status).toBe(400);
   });
 
@@ -290,6 +304,9 @@ describe('外部の支払先・振込用カナ名義', () => {
   test('PATCH /external/payments/:id: 1 件だけ支払済み（土日祝は 400）・取消は未払いのときだけ', async () => {
     const patch = (body) => fetch(`${base}/external/payments/${PM1}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'x-test-user': 'admin1', 'x-test-super': '1' }, body: JSON.stringify(body) });
     expect((await patch({ status: 'paid', paid_date: '2026-12-31' })).status).toBe(400);
+    // 受付番号が空なら、前のメモを消さない
+    expect((await patch({ status: 'paid', paid_date: '2026-12-30', memo: '' })).status).toBe(200);
+    expect(mockDb.calls[0].payload).not.toHaveProperty('memo');
     expect((await patch({ status: 'cancelled' })).status).toBe(200);
     const c = mockDb.calls.find(x => x.table === 'external_payments');
     expect(c.filters).toEqual(expect.arrayContaining([['eq', 'status', 'unpaid']]));

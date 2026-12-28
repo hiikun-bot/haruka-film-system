@@ -67,6 +67,17 @@ describe('buildUnpaidRows（未払い分の突き合わせと合算）', () => {
     expect(r.rows[0].months[0].payout_record_id).toBe('r10');
   });
 
+  test('支払い済みの月に、あとから承認された分があれば知らせる（同額・額の記録なしは知らせない）', () => {
+    const at = (invoice_amount) => build({
+      invoices: [inv({ id: 1, month: 10, payout_amount: 30000 }), inv({ id: 2, month: 10, payout_amount: 5000, invoice_number: 'INV-2' })],
+      payoutRecords: [{ id: 'r10', user_id: 'u1', year: 2026, month: 10, status: 'paid', invoice_amount }],
+    });
+    expect(at(30000).rows).toHaveLength(0);
+    expect(at(30000).summary.paid_short).toMatchObject([{ user_id: 'u1', key: '2026-10', diff: 5000 }]);
+    expect(at(35000).summary.paid_short).toEqual([]);
+    expect(at(null).summary.paid_short).toEqual([]);
+  });
+
   test('承認待ちだけの月は対象外（件数だけ）・クライアント請求書や却下は無視', () => {
     const r = build({
       invoices: [
@@ -232,6 +243,10 @@ describe('支払い記録（buildPaidPatch）', () => {
   test('同じメモは二重に足さない', () => {
     expect(prep.mergeMemo('受付 123', '受付 123')).toBe('受付 123');
     expect(prep.mergeMemo(null, '')).toBeNull();
+    // 長いメモでも受付番号は残る
+    const long = prep.memoWithReceipt('あ'.repeat(200), '受付 2026-12-30 10:00:00 / 000001');
+    expect(long).toHaveLength(200);
+    expect(long).toMatch(/000001$/);
   });
 });
 

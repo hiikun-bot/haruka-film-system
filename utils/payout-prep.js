@@ -97,13 +97,19 @@ function buildUnpaidRows({ invoices, payoutRecords, users, blockedKeys, todayJst
 
   const rows = [];
   let pendingInvoiceCount = 0;
+  const paidShort = []; // 支払い済みの月なのに、承認済みの請求書の合計が払った額より多い（払ったあとに承認された分がある）
   for (const [userId, months] of byUser) {
     const user = userById.get(userId) || null;
     const outMonths = [];
     let pendingOnly = 0;
     for (const g of [...months.values()].sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month))) {
       const rec = recByKey.get(recordKey(userId, g.year, g.month)) || null;
-      if (rec && String(rec.status) === 'paid') continue;            // この月は支払い済み
+      if (rec && String(rec.status) === 'paid') {                    // この月は支払い済み
+        const approved = Math.round(g.approved.reduce((s, inv) => s + plan.invoicePayout(inv).amount, 0));
+        const diff = rec.invoice_amount == null ? 0 : approved - Number(rec.invoice_amount);
+        if (diff > 0) paidShort.push({ user_id: userId, display_name: plan.displayNameOf(user), key: ymKey(g.year, g.month), year: g.year, month: g.month, diff });
+        continue;
+      }
       if (!g.approved.length) { pendingOnly += g.pending.length; continue; } // 承認待ちだけの月は対象外（件数だけ知らせる）
       const key = ymKey(g.year, g.month);
       const warnings = [];
@@ -140,7 +146,7 @@ function buildUnpaidRows({ invoices, payoutRecords, users, blockedKeys, todayJst
     return String(a.user_id) < String(b.user_id) ? -1 : 1;
   });
 
-  return { rows, summary: summarize(rows, { pendingInvoiceCount, lookbackMonths: clampLookback(lookbackMonths) }) };
+  return { rows, summary: summarize(rows, { pendingInvoiceCount, paidShort, lookbackMonths: clampLookback(lookbackMonths) }) };
 }
 
 function buildRow({ userId, user, months, now }) {
@@ -203,6 +209,7 @@ function summarize(rows, extra = {}) {
     blocked_people: rows.length - payable.length,
     invoice_count: rows.reduce((s, r) => s + r.invoice_count, 0),
     pending_invoice_count: extra.pendingInvoiceCount || 0,
+    paid_short: extra.paidShort || [],
     lookback_months: extra.lookbackMonths || DEFAULT_LOOKBACK_MONTHS,
   };
 }
@@ -354,6 +361,13 @@ function isoToJstYmd(iso) {
 
 function cleanMemo(v) {
   return String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').trim().slice(0, MEMO_MAX);
+}
+
+/** メモ＋受付番号。長すぎるときはメモの方を短くして、受付番号は必ず残す */
+function memoWithReceipt(memo, receipt) {
+  const tail = cleanMemo(receipt);
+  if (!tail) return cleanMemo(memo);
+  return [cleanMemo(memo).slice(0, Math.max(0, MEMO_MAX - tail.length - 1)).trim(), tail].filter(Boolean).join(' ');
 }
 
 /** 既存のメモを消さずに受付番号などを足す */
@@ -705,6 +719,7 @@ module.exports = {
   paidAtIso,
   isoToJstYmd,
   cleanMemo,
+  memoWithReceipt,
   mergeMemo,
   buildPaidPatch,
   buildNotifyText,

@@ -32,7 +32,9 @@
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const extra = Array.isArray(data.problems) && data.problems.length ? '\n' + data.problems.join('\n') : '';
-      throw new Error((data.error || '処理に失敗しました') + extra);
+      const err = new Error((data.error || '処理に失敗しました') + extra);
+      err.needsConfirm = data.needs_confirm === true;
+      throw err;
     }
     return data;
   }
@@ -204,6 +206,7 @@
       sum.innerHTML = `${yen(s.people)}人（払える人 ${yen(s.payable_people)}人・${yen(s.payable_amount)}円）`
         + (s.blocked_people ? ` ／ <span style="color:#C0392B;font-weight:700">⛔ 口座の不備などで払えない人 ${yen(s.blocked_people)}人</span>` : '')
         + (s.pending_invoice_count ? ` ／ 承認待ちの請求書 ${yen(s.pending_invoice_count)}件は対象外` : '')
+        + ((s.paid_short || []).length ? `<div style="color:#8a6d3b;margin-top:4px">⚠ 支払い済みの月で、承認済みの請求書の方が多い人（払ったあとに承認された分があるかもしれません）: ${s.paid_short.map(x => `${esc(x.display_name)} ${x.month}月分 +${yen(x.diff)}円`).join('、')}</div>` : '')
         + (extRows().length ? ` ／ 外部の支払先 ${yen(extRows().length)}件（${yen(extRows().reduce((a, r) => a + r.amount, 0))}円・選んだものだけ払います）` : '');
     }
     const csv = el('pp-csv-bar');
@@ -368,7 +371,7 @@
     }
     const total = list.reduce((s, x) => s + x.amount, 0);
     const names = list.map(x => `・${x.row.display_name} ${yen(x.amount)}円（${x.row.bank ? x.row.bank.account_number_last4 : ''}）${out.results.some(r => String(r.user_id) === String(x.row.user_id) && r.first_time) ? ' ★はじめて' : ''}`).join('\n');
-    if (!confirm(`この内容で振込ファイルを作ります。\n\n${names}\n\n${list.length}件・合計 ${yen(total)}円\n\n銀行の確認画面でも、件数と合計が同じか確かめてください。`)) return null;
+    if (!confirm(`この内容で振込ファイルを作ります。\n\n${names}\n\n${list.length}件・合計 ${yen(total)}円\n\n照合した銀行の記録: ${yen(out.bank_count)}件（受付 ${out.bank_oldest || '—'} 〜 ${out.bank_newest || '—'}）\nこの期間より前と、あとに入れた振込は見ていません。古いコピーなら、キャンセルして貼り直してください。\n\n銀行の確認画面でも、件数と合計が同じか確かめてください。`)) return null;
     return confirmations;
   }
 
@@ -378,7 +381,7 @@
     if (!confirmations) return null;
     const res = await window.apiFetch(api() + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...toBody(list), lookback: S.lookback, bank_text: S.bankText, confirmations }),
+      body: JSON.stringify({ ...toBody(list), lookback: S.lookback, bank_text: S.bankText, confirmations, expected_count: list.length, expected_total: list.reduce((s, x) => s + x.amount, 0) }),
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -459,10 +462,17 @@
       const total = list.reduce((s, x) => s + x.amount, 0);
       const msg = `${list.length}人・合計 ${yen(total)}円 を「支払い済み」として記録します。\n着金日: ${paidDate}\nメモ: ${memo || '（なし）'}\n\n貼り付けた銀行の記録と照合し、全員が合ったときだけ記録します。本人への連絡は送りません。`;
       if (!confirm(msg)) return;
-      const out = await call('/mark-paid', {
+      const body = {
         ...toBody(list), lookback: S.lookback, paid_date: paidDate, memo, bank_text: S.bankText,
         expected_count: list.length, expected_total: total,
-      });
+      };
+      let out;
+      try { out = await call('/mark-paid', body); }
+      catch (e) {
+        if (!e.needsConfirm) throw e;
+        if (!confirm(`${e.message}\n\n二重の振込でないことを確かめましたか？\nOK＝このまま記録する ／ キャンセル＝記録しない（余分な予約なら、銀行の画面で取り消してください）`)) return;
+        out = await call('/mark-paid', { ...body, accept_cautions: true });
+      }
       const parts = [`${out.marked.length}人を支払い済みにしました`];
       if (out.skipped.length) parts.push(`すでに支払い済みだった月 ${out.skipped.length}件`);
       if (out.errors.length) parts.push(`失敗 ${out.errors.length}件`);
