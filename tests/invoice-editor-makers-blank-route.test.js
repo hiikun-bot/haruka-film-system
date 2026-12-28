@@ -123,6 +123,25 @@ describe('制作した人（makers）', () => {
     expect(byId(found.body, 'c1').makers).toEqual(['いち（編集 一郎）']);
   });
 
+  test('候補一覧: 自分の制作分のD費だけが残った作品と、HFS外の行で請求済みの作品には unchecked_reason が付く', async () => {
+    const inv = { id: 'inv0', status: 'approved', issuer_id: 'u1', year: 2026, month: 10 };
+    const billed = { inv, 'inv.issuer_id': 'u1', 'inv.status': 'approved', invoice_id: 'inv0' };
+    mockDb.creatives = [
+      creative('own-0001', [{ user_id: 'u1', role: 'editor' }]),
+      creative('hand-0001', [{ user_id: 'e1', role: 'editor' }]),
+      creative('open-0001', [{ user_id: 'e1', role: 'editor' }]),
+    ];
+    mockDb.invoice_items = [
+      item('b1', 'own-0001', 'base_fee', billed),
+      item('b2', null, null, { ...billed, creative_label: 'hand-0001 ディレクション費', manual_reason: '一覧に無かった' }),
+    ];
+    const r = await call('/invoice-editor/candidates?year=2026&month=12');
+    expect(r.status).toBe(200);
+    expect(byId(r.body, 'own-0001').unchecked_reason).toContain('ご自身が制作');
+    expect(byId(r.body, 'hand-0001').unchecked_reason).toContain('10月分');
+    expect(byId(r.body, 'open-0001').unchecked_reason).toBe('');
+  });
+
   test('名前が読めないときは null（「担当の登録なし」と誤って出さない）。画面は開ける', async () => {
     mockDb.__failing.add('users');
     const r = await call('/invoice-editor/inv1');

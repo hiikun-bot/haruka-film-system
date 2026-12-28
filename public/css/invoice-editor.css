@@ -66,6 +66,7 @@
 .ie-thumb-play { position: absolute; inset: auto 3px 2px auto; font-size: 9px; color: #fff; background: rgba(0, 0, 0, .55); border-radius: 3px; padding: 0 3px; line-height: 14px; }
 /* D費 / P費 の行: だれが作った作品か（ADR 046 追補 2026-12-27） */
 .ie-makers { margin-top: 2px; font-size: 11px; line-height: 1.5; color: var(--text, #1a6b68); white-space: normal; word-break: break-word; }
+.ie-c-why { margin-top: 2px; font-size: 11px; line-height: 1.5; color: #92400E; white-space: normal; }
 .ie-c-disabled .ie-makers { color: #9CA3AF; }
 .ie-origin { margin-top: 3px; line-height: 1; }
 .ie-origin:empty { display: none; }

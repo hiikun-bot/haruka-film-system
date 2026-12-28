@@ -21403,6 +21403,28 @@ async function ieLoadBilledKeys(issuerId, creativeIds, excludeInvoiceId) {
 }
 
 /**
+ * 本人の提出済み・承認済み請求書の「HFS外の行」（候補一覧で、手で足して請求済みのものを見分ける・ADR 046 追補 2026-12-28）。
+ * 知らせるためだけに使うので、読めなくても一覧は開く（空で返す）。
+ * @returns {Promise<Array<{ text: string, month: number }>>}
+ */
+async function ieLoadBilledManualLines(issuerId, fromYm) {
+  try {
+    const { data, error } = await supabase.from('invoice_items')
+      .select('creative_id, cost_type, label, creative_label, inv:invoices!inner(id, status, issuer_id, year, month)')
+      .is('creative_id', null)
+      .eq('inv.issuer_id', issuerId)
+      .gte('inv.year', Number(String(fromYm).slice(0, 4)))
+      .in('inv.status', IE.BILLED_STATUSES);
+    if (error) throw new Error(error.message);
+    return (data || []).filter(r => r.inv && IE.isManualLine(r) && IE.ymOf(r.inv.year, r.inv.month) >= fromYm)
+      .map(r => ({ text: [r.creative_label, r.label].filter(Boolean).join(' '), month: r.inv.month }));
+  } catch (e) {
+    console.warn('[invoice-editor] HFS外の行を読めませんでした（照合しません）:', e.message);
+    return [];
+  }
+}
+
+/**
  * 参考単価（本人のその役割の単価・resolveCreativeRoleCost。/invoices/preview-items と同じ解決）。
  * @returns {Promise<Map<string, number>>} billedKey → 単価
  */
@@ -21731,8 +21753,9 @@ router.get('/invoice-editor/candidates', requireAuth, async (req, res) => {
       if (kind) classified.push({ c, kind });
     }
     const billable = classified.filter(x => x.kind !== 'undelivered');
-    const [billedKeys, { designationsByCreative }, makersByCreative] = await Promise.all([
+    const [billedKeys, manualLines, { designationsByCreative }, makersByCreative] = await Promise.all([
       ieLoadBilledKeys(uid, billable.map(x => x.c.id), null),
+      ieLoadBilledManualLines(uid, exclusiveFrom),
       ieResolvePricing(classified.map(x => x.c), uid),
       ieLoadMakers(classified.map(x => x.c)),
     ]);
@@ -21753,6 +21776,8 @@ router.get('/invoice-editor/candidates', requireAuth, async (req, res) => {
         billing_date: kind === 'undelivered' ? null : IE.billingDateOf(c, c.projects),
         roles,
         makers: ieMakersOf(makersByCreative, c.id, roles),
+        // 空でなければ、画面ははじめにチェックを付けず、この理由を出す
+        unchecked_reason: kind === 'undelivered' ? '' : IE.uncheckedReason(c, uid, roles, manualLines),
         // サムネ ON のときだけ。押すと選ぶ前に最新版を大きく見られる（似た名前の取り違え防止）
         ...(withThumbs ? ieMediaView(c) : { thumb_file_id: null, media_drive_file_id: null, media_is_video: false }),
       });
