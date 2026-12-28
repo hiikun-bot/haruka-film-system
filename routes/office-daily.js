@@ -1,7 +1,7 @@
 // routes/office-daily.js — 🏢 机に毎日ひとつ届く（ADR 079）。routes/office.js から組み込む
 //   GET  /daily       … 今日の分が届いているか・集めた小物・HFP（本人の分だけ。管理者にも見せない）
 //   POST /daily/open  … 今日の分を開ける（1 日 1 回・日本時間の 0 時に次が届く）
-const { randomInt } = require('crypto');
+const crypto = require('crypto');
 const supabase = require('../supabase');
 const U = require('../utils/office');
 const D = require('../utils/office-daily');
@@ -15,12 +15,12 @@ module.exports = function officeDaily(router, { wrap, ok, gate }) {
 
   router.post('/daily/open', gate('daily'), wrap(async (req, res, me) => {
     const day = today(); const rows = await mine(me);
-    const row = { day, item: D.pickItem(D.countItems(rows), randomInt), hfp: D.HFP };
+    const row = { day, ...D.draw(D.countItems(rows), (n) => crypto.randomInt(n)) };
     // 1 日 1 回は、表の主キー（人と日）が守る。2 つの画面から同時に押しても、入るのは 1 つだけ
     const { error } = rows.some((r) => r.day === day) ? { error: { code: '23505' } } : await supabase.from('office_daily').insert({ user_id: me, ...row });
     if (error?.code === '23505') return res.status(409).json({ error: '今日のひとつは、もう開けました。次は明日、届きます' });
     if (error) throw error;
-    res.json({ item: row.item, got: row.hfp, ...D.toShelf([...rows, row], day) });
+    res.json({ item: row.item, got: row.hfp, rare: D.RARES.includes(row.item), ...D.toShelf([...rows, row], day) });
   }));
 
   /** ホームの 1 行用。ここが読めなくても、未読の数は止めない */
