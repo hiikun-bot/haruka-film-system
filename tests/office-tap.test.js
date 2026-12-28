@@ -38,6 +38,11 @@ test('席をはずしている人には端末へ送り、もどってきたら�
   now += 50000; await at(A); expect((await at(B, { x: 1.5 })).taps).toMatchObject([{ from: A.id, late: true }]);
   expect((await at(A)).noticed).toMatchObject([{ to: B.id }]); expect((await at(C)).noticed).toEqual([]);
 });
+test('離席中の人は、画面が開いていても端末へ送る。目をさますまで「気づきました」は返らない', async () => {
+  await at(A); await at(B, { x: 1.5, st: 'rest' }); expect(await tap(A, B)).toMatchObject({ sent: 'push' });
+  now += 4000; expect((await at(B, { x: 1.5, st: 'rest' })).taps).toMatchObject([{ from: A.id }]); expect((await at(A)).noticed).toEqual([]);
+  expect((await at(B, { x: 1.5 })).taps).toHaveLength(1); expect((await at(A)).noticed).toMatchObject([{ to: B.id }]);
+});
 test('お知らせを受け取る端末がなければ、そう返す', async () => {
   mockPush.mockResolvedValue(0); await at(A); await at(B, { bg: true }); expect(await tap(A, B)).toMatchObject({ sent: 'tab' });
 });

@@ -36,7 +36,7 @@ test('知らない印は「会議もOK」に直す', () => {
 });
 test('チャットだけOK・作業中の人は、会議に呼べない。会議もOKの人は呼べる', async () => {
   await at(A);
-  for (const st of ['chat', 'quiet', 'work']) {
+  for (const st of ['chat', 'quiet', 'work', 'rest']) {
     await at(B, { st }); expect((await seen(A, B.id)).st).toBe(st);
     const r = await call(A, '/calls', { to: [B.id], zone: 'meet' }); expect(r.status).toBe(409); expect(r.error).toContain('まずはチャット');
   }
@@ -48,6 +48,10 @@ test('別のタブを見ている人は席に残り、お知らせは端末に�
   now += U.ONLINE_MS + 1000; expect((await seen(A, B.id)).st).toBe('away'); expect(await seen(A, B.id)).not.toHaveProperty('bg');
   await call(A, '/messages', { to: B.id, body: 'あとで見てください' }); expect(mockPush.mock.calls.at(-1)[0]).toEqual([B.id]);
   now += U.HIDE_MS; expect(await seen(A, B.id)).toBeUndefined();
+});
+test('離席中の人は、画面を開いたままでも、個別チャットのお知らせが端末に届く。別のタブに移っても「離席中」のまま', async () => {
+  await at(B, { st: 'rest' }); await at(A); await call(A, '/messages', { to: B.id, body: 'あとで見てください' }); expect(mockPush.mock.calls.at(-1)[0]).toEqual([B.id]);
+  now += 6000; await at(B, { st: 'rest', bg: true }); expect((await seen(A, B.id)).st).toBe('rest');
 });
 test('もう1つの画面で見ているときは、裏の画面からの知らせで「席をはずし中」にしない', async () => {
   await at(B); now += 1000; await at(B, { bg: true }); expect((await seen(A, B.id)).st).toBe('open');
