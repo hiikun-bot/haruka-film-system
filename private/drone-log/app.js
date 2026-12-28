@@ -129,7 +129,8 @@
     $('air').innerHTML = `<div class="air-row"><select id="pick" aria-label="機体">${aircraft.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.data.name)}${x.mine ? '' : '（共有）'}</option>`).join('')}</select>
       ${a.mine ? '<button class="btn small" id="a-edit">機体の情報</button>' : ''}<button class="btn small" id="a-new">機体を足す</button></div>
       <dl class="facts"><div><dt>総飛行時間</dt><dd>${D.hm(D.totalMinutes(a, all))}</dd></div><div><dt>今日の点検</dt><dd>${checked ? '記録ずみ' : 'まだ'}</dd></div>
-      <div><dt>許可の期限</dt><dd>${permits[0] ? `${jdate(permits[0].data.until)}（あと${D.daysLeft(permits[0].data.until, t)}日）` : '登録なし'}</dd></div></dl>`;
+      <div><dt>許可の期限</dt><dd>${permits[0] ? `${jdate(permits[0].data.until)}（あと${D.daysLeft(permits[0].data.until, t)}日）` : '登録なし'}</dd></div></dl>
+      ${a.data.note ? `<details class="specs"><summary>機体のスペックとメモ</summary><p>${esc(a.data.note)}</p></details>` : ''}`;
     $('pick').onchange = e => { cur = e.target.value; draw(); };
     if ($('a-edit')) $('a-edit').onclick = () => aircraftForm(a);
     $('a-new').onclick = () => aircraftForm();
@@ -200,7 +201,7 @@
       <div class="two">${inp('base_h', '時間', Math.floor(base / 60), 'type="number" min="0" inputmode="numeric"')}${inp('base_m', '分', base % 60, 'type="number" min="0" max="59" inputmode="numeric"')}</div>
       <h3>型式認証・機体認証（受けているときだけ）</h3>
       <div class="two">${inp('type_cert_no', '型式認証書番号', d.type_cert_no)}${inp('body_cert_class', '機体認証の区分', d.body_cert_class)}${inp('body_cert_no', '機体認証書番号', d.body_cert_no)}${inp('body_cert_until', '機体認証の期限', d.body_cert_until, 'type="date"')}</div>
-      ${area('note', 'メモ', d.note)}
+      ${area('note', 'スペックとメモ（重さ・飛行時間・カメラなど。日誌の画面で開いて読めます）', d.note)}
       <div class="chips"><label><input type="checkbox" name="shared" ${a && a.shared ? 'checked' : ''}>ほかのメンバーも見る・記録を足せるようにする</label></div>
       <p class="hint">オフのあいだは、あなただけに見えます。オンにすると、ログインしたメンバー全員に見えます（技能証明の番号は見えません）。</p>`,
     async () => {
