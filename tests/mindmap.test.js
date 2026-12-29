@@ -12,6 +12,7 @@ beforeAll(async () => {
   app.use(express.json({ limit: '15mb' }));
   app.use((req, res, next) => { req.user = user; req.isAuthenticated = () => !!user; next(); });
   app.use('/api/haruka/mindmaps', require('../routes/mindmap'));
+  app.use('/api/mindmap-link', require('../routes/mindmap').link);
   await new Promise(r => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}/api/haruka/mindmaps`;
 });
@@ -162,6 +163,48 @@ describe('API', () => {
     expect((await call('PUT', '/' + m.id, { rev: 1, title: 'x' })).status).toBe(404);
     await call('POST', `/${m.id}/restore`);
     expect((await call('GET', '/' + m.id)).status).toBe(200);
+  });
+  describe('会議用マップとつなぐ鍵', () => {
+    const link = async (method, key, body) => {
+      const r = await fetch(base.replace('/haruka/mindmaps', '/mindmap-link'), { method, headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: body && JSON.stringify(body) });
+      return { status: r.status, body: await r.json() };
+    };
+    test('本人だけが鍵を作れる。鍵そのものは保存せず、一覧や中身にも出さない', async () => {
+      const m = await make();
+      user = KEN; expect((await call('POST', `/${m.id}/link`)).status).toBe(404); expect((await call('DELETE', `/${m.id}/link`)).status).toBe(404);
+      user = null; expect((await call('POST', `/${m.id}/link`)).status).toBe(401);
+      user = HANA; await call('PUT', `/${m.id}`, { rev: 1, shared: true });
+      user = KEN; expect((await call('POST', `/${m.id}/link`)).status).toBe(404); // 公開中でも、ほかの人は作れない
+      user = HANA; const { key } = (await call('POST', `/${m.id}/link`)).body;
+      expect(key).toMatch(/^[\w-]{43}$/);
+      expect(JSON.stringify(db.mindmaps)).not.toContain(key);
+      expect(JSON.stringify([(await call('GET')).body, (await call('GET', `/${m.id}`)).body])).not.toMatch(/link_hash|link_until/);
+    });
+    test('鍵で読めて書けるのは、その1枚の題名と中身だけ', async () => {
+      const m = await make(); const other = await make({ title: '別' });
+      const { key } = (await call('POST', `/${m.id}/link`)).body;
+      user = null;
+      expect((await link('GET', key)).body).toEqual({ id: m.id, title: '面談', data: m.data, rev: 1 });
+      const t = tree(); t.c.push({ id: 'n', t: '会議で増えた枝', c: [] });
+      expect(await link('PUT', key, { rev: 1, title: '面談2', data: t, id: other.id, shared: true, is_template: true, owner_id: KEN.id, meeting_url: 'https://example.com' })).toEqual({ status: 200, body: { rev: 2 } });
+      const row = db.mindmaps.find(x => x.id === m.id);
+      expect(row).toMatchObject({ title: '面談2', rev: 2, shared: false, is_template: false, owner_id: HANA.id, meeting_url: null });
+      expect(row.data.c[1].t).toBe('会議で増えた枝');
+      expect(db.mindmaps.find(x => x.id === other.id)).toMatchObject({ title: '別', rev: 1 });
+      expect((await link('PUT', key, { rev: 1, title: '古い', data: tree() })).status).toBe(409);
+      expect((await link('PUT', key, { rev: 2, title: '中身なし' })).status).toBe(400);
+      expect(row.title).toBe('面談2');
+    });
+    test('鍵なし・違う鍵・期限切れ・作り直し・外したあと・消したマップは 401', async () => {
+      const m = await make(); const mk = async () => (await call('POST', `/${m.id}/link`)).body.key;
+      for (const k of [null, 'x', 'A'.repeat(43)]) expect((await link('GET', k)).status).toBe(401);
+      const a = await mk(), b = await mk();
+      expect((await link('GET', a)).status).toBe(401); expect((await link('GET', b)).status).toBe(200);
+      const row = db.mindmaps.find(x => x.id === m.id);
+      row.link_until = new Date(Date.now() - 1000).toISOString(); expect((await link('GET', b)).status).toBe(401); expect((await link('PUT', b, { rev: 1, data: tree() })).status).toBe(401);
+      const c = await mk(); await call('DELETE', `/${m.id}/link`); expect((await link('GET', c)).status).toBe(401);
+      const d = await mk(); await call('DELETE', `/${m.id}`); expect((await link('GET', d)).status).toBe(401);
+    });
   });
   test('おかしな入力は 400、番号でない id は 404', async () => {
     for (const b of [{}, { title: 'x' }, { data: [] }, { data: tree(), slides_url: 'javascript:alert(1)' }, { data: tree(), meeting_at: 'きのう' }]) expect((await call('POST', '', b)).status).toBe(400);

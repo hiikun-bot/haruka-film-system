@@ -361,6 +361,8 @@ app.use('/api/haruka/drone-gakka', require('./routes/drone-gakka'));
 app.use('/api/haruka/office', require('./routes/office'));
 // 🧠 マインドマップ（ADR 070）。本人だけ。公開したものだけ、ほかの人が見る・写すことができる
 app.use('/api/haruka/mindmaps', require('./routes/mindmap'));
+// 本人が選んだ1枚だけを、鍵で読み書きする入口（ハルカトークの「マップ」から使う）
+app.use('/api/mindmap-link', require('./routes/mindmap').link);
 // 🚁 飛行日誌・飛行申請（ADR 076）。機体の持ち主だけ。共有した機体だけ、ほかの人が見る・記録を足すことができる
 app.use('/api/haruka/drone-log', require('./routes/drone-log'));
 
@@ -507,6 +509,8 @@ app.use('/office', requireAuth, express.static(path.join(__dirname, 'private/off
 // 🧠 マインドマップ（ADR 070）。ログインした人だけに配信する別ページ。木の計算はサーバーと同じ utils/mindmap.js を使う
 app.get('/mindmap', (req, res, next) => (req.originalUrl.split('?')[0] === '/mindmap' ? res.redirect('/mindmap/' + req.originalUrl.slice('/mindmap'.length)) : next()));
 app.get('/mindmap/core.js', requireAuth, (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'utils/mindmap.js')); });
+// 会議で使うマップを1枚選ぶ窓（ハルカトークの「マップ」から開く）。ログインのあと戻れるように /mindmap/ のままにする
+app.get('/mindmap/', (req, res, next) => (req.query.link === '1' ? requireAuth(req, res, () => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'private/mindmap/link.html')); }) : next()));
 app.use('/mindmap', requireAuth, express.static(path.join(__dirname, 'private/mindmap'), {
   setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
 }));

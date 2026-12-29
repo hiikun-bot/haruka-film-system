@@ -4485,6 +4485,13 @@ CREATE TABLE IF NOT EXISTS mindmaps (
 CREATE INDEX IF NOT EXISTS idx_mindmaps_owner ON mindmaps (owner_id, updated_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mindmaps_shared ON mindmaps (updated_at DESC) WHERE shared AND deleted_at IS NULL;
 
+ALTER TABLE mindmaps ADD COLUMN IF NOT EXISTS link_hash TEXT;
+ALTER TABLE mindmaps ADD COLUMN IF NOT EXISTS link_until TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mindmaps_link ON mindmaps (link_hash) WHERE link_hash IS NOT NULL;
+
+COMMENT ON COLUMN mindmaps.link_hash IS '会議用マップとつなぐ鍵の SHA-256。鍵そのものは保存しない';
+COMMENT ON COLUMN mindmaps.link_until IS '鍵の期限。過ぎたら使えない';
+
 ALTER TABLE mindmaps ENABLE ROW LEVEL SECURITY;
 
 COMMENT ON TABLE mindmaps IS 'マインドマップ（ADR 070）。本人だけが読み書き。shared=true のときだけ、ログインした人が見る・写すことができる';

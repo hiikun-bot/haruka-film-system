@@ -11,10 +11,17 @@
 //   POST   /:id/copy      … 自分用に写す（公開中のものも可）。チェックは外れる
 //   DELETE /:id           … 削除（deleted_at を入れるだけ）
 //   POST   /:id/restore   … 削除を取り消す
+//   POST   /:id/link      … 会議用マップ（本人のMac）とつなぐ鍵を作る。1枚に1つ・7日で切れる。作り直すと前の鍵は使えない
+//   DELETE /:id/link      … つなぐのをやめる（鍵を捨てる）
+//
+// mount: app.use('/api/mindmap-link', router.link)。ログインの代わりに鍵（Authorization: Bearer）で、その1枚だけを読み書きする。
+//   GET /                 … { id, title, data, rev }
+//   PUT /                 … { rev, title, data }。変えられるのは題名と中身だけ（公開・会議のリンクは変えられない）
 //
 // 権限: 面談・面接の内容が入るので、本人だけが見られるのが既定。admin も例外にしない（ADR 032 と同じ考え方）。
 //   書き込みは必ず .eq('owner_id', req.user.id)。本人が shared=true にしたものだけ、ログインした人が「見る・写す」をできる。
 // =============================================================
+const crypto = require('crypto');
 const express = require('express');
 const supabase = require('../supabase');
 const { requireAuth } = require('../auth');
@@ -41,7 +48,7 @@ function fail(res, e) {
   console.error('[mindmap]', e && (e.message || e));
   return res.status(500).json({ error: 'マインドマップの処理に失敗しました。少し待ってからもう一度お試しください' });
 }
-const wrap = (fn) => (req, res) => fn(req, res).catch(e => fail(res, e));
+const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(e => fail(res, e));
 
 /** 送られてきた項目だけを検査して、保存する形にする。おかしければ { error } */
 function readBody(b) {
@@ -135,6 +142,53 @@ router.put('/:id', wrap(async (req, res) => {
   res.status(409).json({ error: 'ほかの画面で更新されています', rev: cur.rev });
 }));
 
+// ---------- 会議用マップ（本人のMac）とつなぐ ----------
+const LINK_DAYS = 7;
+const hashKey = (k) => crypto.createHash('sha256').update(k).digest('hex');
+const setLink = (make) => wrap(async (req, res) => {
+  const { row, body } = make();
+  const { data, error } = await supabase.from('mindmaps').update(row)
+    .eq('id', req.params.id).eq('owner_id', req.user.id).is('deleted_at', null).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) return res.status(404).json(NOT_FOUND);
+  res.set('Cache-Control', 'no-store').json(body);
+});
+router.post('/:id/link', setLink(() => {
+  const key = crypto.randomBytes(32).toString('base64url');
+  const until = new Date(Date.now() + LINK_DAYS * 86400000).toISOString();
+  return { row: { link_hash: hashKey(key), link_until: until }, body: { key, until } };
+}));
+router.delete('/:id/link', setLink(() => ({ row: { link_hash: null, link_until: null }, body: { ok: true } })));
+
+const link = express.Router();
+const LINK_ENDED = { error: 'つなぐ期限が切れているか、つながりが外れています。もう一度マップを選んでください' };
+link.use(wrap(async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const m = /^Bearer ([\w-]{43})$/.exec(req.get('authorization') || '');
+  if (!m) return res.status(401).json(LINK_ENDED);
+  const { data, error } = await supabase.from('mindmaps').select('id, title, data, rev, link_until')
+    .eq('link_hash', hashKey(m[1])).is('deleted_at', null).maybeSingle();
+  if (error) throw error;
+  if (!data || !data.link_until || new Date(data.link_until) <= new Date()) return res.status(401).json(LINK_ENDED);
+  req.linkHash = hashKey(m[1]);
+  req.linked = data;
+  next();
+}));
+link.get('/', (req, res) => { const { id, title, data, rev } = req.linked; res.json({ id, title, data, rev }); });
+link.put('/', wrap(async (req, res) => {
+  const b = req.body || {};
+  if (!Number.isInteger(b.rev)) return res.status(400).json({ error: '保存に必要な情報が足りません' });
+  const { row, error } = readBody({ title: b.title, data: b.data });
+  if (error || !row.data) return res.status(400).json({ error: error || 'マップの中身がありません' });
+  const { data, error: e } = await supabase.from('mindmaps')
+    .update({ ...row, rev: b.rev + 1, updated_at: new Date().toISOString() })
+    .eq('id', req.linked.id).eq('link_hash', req.linkHash).eq('rev', b.rev).is('deleted_at', null)
+    .select('rev').maybeSingle();
+  if (e) throw e;
+  if (!data) return res.status(409).json({ error: 'ほかの画面で更新されています' });
+  res.json(data);
+}));
+
 router.post('/:id/copy', wrap(async (req, res) => {
   const src = await findVisible(req.params.id, req.user.id);
   if (!src) return res.status(404).json(NOT_FOUND);
@@ -168,4 +222,5 @@ const setDeleted = (value) => wrap(async (req, res) => {
 router.delete('/:id', setDeleted(() => new Date().toISOString()));
 router.post('/:id/restore', setDeleted(() => null));
 
+router.link = link;
 module.exports = router;
