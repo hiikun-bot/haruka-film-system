@@ -66,6 +66,33 @@ describe('木の計算', () => {
     expect(src.c.map(n => n.hl)).toEqual(['y', 'p', 'b', undefined, undefined, undefined]);
     expect(M.copyTree(src).c.map(n => n.hl).slice(0, 3)).toEqual(['y', 'p', 'b']);
   });
+  test('一部のマーカー：引く・重ねる・消す・全体になる', () => {
+    const n = { t: '参加費は3000円くらい', c: [] };
+    M.paint(n, 4, 9, 'y'); expect(n.hr).toEqual([[4, 9, 'y']]);
+    expect(M.segments(n)).toEqual([['参加費は', ''], ['3000円', 'y'], ['くらい', '']]);
+    M.paint(n, 0, 6, 'p'); expect(n.hr).toEqual([[0, 6, 'p'], [6, 9, 'y']]);
+    M.paint(n, 2, 4, ''); expect(n.hr).toEqual([[0, 2, 'p'], [4, 6, 'p'], [6, 9, 'y']]);
+    M.paint(n, 0, 12, 'b'); expect(n).toEqual({ t: '参加費は3000円くらい', hl: 'b', c: [] });
+    M.paint(n, 0, 4, ''); expect(n.hl).toBeUndefined(); expect(n.hr).toEqual([[4, 12, 'b']]);
+    M.paint(n, 0, 12, ''); expect(n).not.toHaveProperty('hr');
+  });
+  test('一部のマーカーは、文字を直しても同じ言葉に付いたまま', () => {
+    const go = (t, to, a = 4, b = 9) => { const n = { t, hr: [[a, b, 'y']] }; M.setText(n, to); return M.segments(n).filter(x => x[1]).map(x => x[0]).join('|'); };
+    expect(go('参加費は3000円くらい', '1人の参加費は3000円くらい')).toBe('3000円');   // 前に足す
+    expect(go('参加費は3000円くらい', '参加費は3000円くらいです')).toBe('3000円');     // 後ろに足す
+    expect(go('参加費は3000円くらい', '参加費は3500円くらい')).toBe('3500円');         // 中を直す
+    expect(go('参加費は3000円くらい', '参加費は約3000円くらい')).toBe('3000円');       // すぐ前に足す
+    expect(go('参加費は3000円くらい', '参加費はくらい')).toBe('');                     // 言葉ごと消す
+    expect(go('参加費は3000円くらい', '参加費は無料くらい')).toBe('無料');             // 言葉ごと替える
+    expect(go('  あいう', 'あいう', 2, 4)).toBe('あい');                               // 前の空白を取る
+  });
+  test('一部のマーカーのおかしな形は落とす', () => {
+    const hr = x => M.sanitizeTree({ t: 'あいうえお', c: [], hr: x }).hr;
+    expect(hr([[3, 99, 'y'], [0, 2, 'p'], [1, 3, 'b']])).toEqual([[0, 2, 'p'], [2, 3, 'b'], [3, 5, 'y']]);
+    for (const x of [null, 'a', {}, [[0, 1]], [[1, 1, 'y']], [[2, 1, 'y']], [[0, 1, 'red']], [['0', 1, 'y']], [[0.5, 1, 'y']], [[7, 9, 'y']]]) expect(hr(x)).toBeUndefined();
+    expect(M.sanitizeTree({ t: 'あ'.repeat(400), c: [], hr: Array.from({ length: 200 }, (_, i) => [i * 2, i * 2 + 1, 'y']) }).hr).toHaveLength(50);
+    expect(M.sanitizeTree({ t: 'あい', c: [], hl: 'y', hr: [[0, 1, 'p']] })).not.toHaveProperty('hr');
+  });
   test('進み具合は中心を数えない', () => expect(M.progress(tree())).toEqual({ done: 1, total: 2 }));
   test('配置：重ならず、たたんだ枝の下は置かない', () => {
     const t = M.builtinTree('interview'); const sizes = {}; M.each(t, n => { sizes[n.id] = { w: 120, h: 34 }; });
