@@ -95,6 +95,13 @@ body::before{content:'';position:fixed;inset:0;background:url('HARUKAFILM背景.
 .nav-unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 5px;margin-left:5px;border-radius:9px;background:#EF4444;color:#fff;font-size:10.5px;font-weight:700;line-height:1;text-shadow:none;vertical-align:middle;box-shadow:0 0 0 1.5px rgba(255,255,255,.85)}
 .nav-unread-badge[hidden]{display:none}
 .nav-drawer-btn .nav-unread-badge{margin-left:auto}
+/* 🏢 オフィスへ1回で入るボタン（ADR 080 追補） */
+.office-quick{position:relative;z-index:1;flex-shrink:0;display:inline-flex;align-items:center;gap:5px;height:32px;margin:0 8px 0 16px;padding:0 13px;border-radius:16px;background:#fff;color:#1a6b68;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2);transition:background .15s,box-shadow .15s}
+.office-quick:hover{background:var(--em-pale);box-shadow:0 3px 12px rgba(0,0,0,.28)}
+.office-quick:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.office-quick .nav-unread-badge{margin-left:1px}
+@media(max-width:1000px){.office-quick{margin-left:10px;padding:0 10px}.office-quick-t{display:none}}
+.nav-drawer-btn.nav-drawer-office,.nav-drawer-btn.nav-drawer-office:hover{background:var(--em-dark);color:#fff;font-weight:700}
 .header-right{display:flex;align-items:center;gap:8px;z-index:1;flex-shrink:0}
 .header-user{display:flex;align-items:center;gap:8px}
 .user-av{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,0.22);border:1px solid rgba(255,255,255,0.55);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,0.4);overflow:hidden;cursor:pointer;flex-shrink:0}
@@ -2053,6 +2060,10 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
   /* --- ヘッダー / ナビ --- */
   .ham-btn{display:flex}
   .header-nav{display:none}
+  /* 文字は隠して 🏢 だけにする。未読は右上に重ねる */
+  .office-quick{width:36px;height:36px;margin:0 4px 0 auto;padding:0;justify-content:center;border-radius:50%;font-size:18px}
+  .office-quick-t{display:none}
+  .office-quick .nav-unread-badge{position:absolute;top:-4px;right:-5px;margin:0}
   .hfs-header{height:60px;padding:0 14px}
   .logo-main{font-size:18px;letter-spacing:0.08em}
   .logo-sub,.logo-line{display:none}
@@ -2449,7 +2460,10 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 /* スマホ縦向き (<=420px) - さらに詰める */
 @media(max-width:420px){
   .hfs-header{padding:0 10px}
-  .logo-main{font-size:16px}
+  .logo-main{font-size:14px;letter-spacing:.04em}
+  /* 🏢 が増えた分、右端の顔写真が画面の外へ出ないように詰める */
+  .header-right,.header-user{gap:3px}
+  .header-user .bell-button{min-width:36px;width:36px;padding-left:0;padding-right:0}
   .page{padding:8px}
   .summary-grid{grid-template-columns:1fr 1fr;gap:6px}
   .dash-greeting{font-size:16px}
@@ -4374,9 +4388,11 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <div class="logo-line"></div>
     <div class="logo-sub" id="ws-logo-sub">光を当てる、あなたのストーリーに</div>
   </div>
+  <!-- 🏢 オフィスへ1回で入るボタン（全ロール）。メニューの外に置き、画面が狭くても「その他 ▾」へ移さない（ADR 080 追補） -->
+  <a class="office-quick" href="/office/" title="バーチャルオフィスに入る" aria-label="バーチャルオフィスに入る"><span aria-hidden="true">🏢</span><span class="office-quick-t">オフィス</span><span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></a>
   <div class="header-nav">
     <!-- 並びは「毎日使う3つ ＋ 大項目 ▾（中に中項目の見出しと小項目）」。新しい画面は、必ずどれかの大項目の中に足す（ADR 080）。
-         マイゴール・マインドマップ・思い出・オフィス・ドローン・営業・契約手続きは全ロール（requireAuth のみ）。display:none の項目は applyRoleBasedUI() が出し分ける -->
+         マイゴール・マインドマップ・思い出・ドローン・営業・契約手続きは全ロール（requireAuth のみ）。display:none の項目は applyRoleBasedUI() が出し分ける -->
     <button class="nav-btn active" data-page="dashboard" onclick="showPage('dashboard',this)">ホーム</button>
     <button class="nav-btn" data-page="creatives" onclick="showPage('creatives',this)">クリエイティブ</button>
     <button class="nav-btn" data-page="projects" onclick="showPage('projects',this)">案件</button>
@@ -4402,7 +4418,6 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
         <div class="nav-sec">
           <div class="nav-sec-t">交流</div>
           <button class="nav-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
-          <button class="nav-btn" type="button" data-nav-link="office" onclick="location.href='/office/'" title="3Dのバーチャルオフィス。自分のキャラを選んで入る">🏢 オフィス<span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></button>
           <button class="nav-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出</button>
         </div>
       </div>
@@ -4592,6 +4607,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
       <button class="nav-drawer-x" onclick="closeNavDrawer()">✕</button>
     </div>
     <!-- PC のヘッダーと同じ分け方（ADR 080） -->
+    <button class="nav-drawer-btn nav-drawer-office" type="button" onclick="location.href='/office/'">🏢 バーチャルオフィス<span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></button>
     <button class="nav-drawer-btn active" data-page="dashboard" onclick="showPage('dashboard',this)">🏠 ホーム</button>
     <button class="nav-drawer-btn" data-page="creatives" onclick="showPage('creatives',this)">🎬 クリエイティブ</button>
     <button class="nav-drawer-btn" data-page="projects" onclick="showPage('projects',this)">📁 案件</button>
@@ -4617,7 +4633,6 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
         <div class="nav-sec">
           <div class="nav-sec-t">交流</div>
           <button class="nav-drawer-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
-          <button class="nav-drawer-btn" type="button" onclick="location.href='/office/'">🏢 バーチャルオフィス<span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></button>
           <button class="nav-drawer-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出アルバム</button>
         </div>
       </div>
