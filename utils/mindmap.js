@@ -1,7 +1,7 @@
 // 🧠 マインドマップの木の検査・テンプレート・文章との変換・配置（純関数・ADR 070）。
 // サーバーとブラウザ（/mindmap/core.js）で同じものを使う。
 //
-// ノードの形: { id, t: 文字, note?: 手元メモ, link?: URL, done?: true, fold?: true, hl?: マーカーの色 y/p/b, c: [子ノード] }
+// ノードの形: { id, t: 文字, note?: 手元メモ, link?: URL, done?: true, fold?: true, hl?: 全体のマーカーの色 y/p/b, hr?: 一部のマーカー [[始め, 終わり, 色]…], bg?: 背景の色 y/o/p/v/b/g, c: [子ノード] }
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.MindmapCore = factory();
@@ -25,6 +25,47 @@
     try { const u = new URL(s); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : ''; } catch (_) { return ''; }
   }
 
+  // ---------- マーカー ----------
+  const HL = ['y', 'p', 'b'], BG = ['y', 'o', 'p', 'v', 'b', 'g'], MAX_MARKS = 50;
+  /** 一部のマーカーを、並び順・重なりなし・文字の範囲内にそろえる。おかしなものは落とす */
+  function cleanMarks(list, len) {
+    const out = [];
+    const ok = (Array.isArray(list) ? list : []).filter(r => Array.isArray(r) && Number.isInteger(r[0]) && Number.isInteger(r[1]) && HL.includes(r[2]));
+    for (const [a, b, k] of ok.map(r => [Math.max(0, r[0]), Math.min(len, r[1]), r[2]]).sort((x, y) => x[0] - y[0])) {
+      const last = out[out.length - 1], s = last ? Math.max(a, last[1]) : a;
+      if (s >= b) continue;
+      if (last && last[1] === s && last[2] === k) last[1] = b; else if (out.length < MAX_MARKS) out.push([s, b, k]);
+    }
+    return out;
+  }
+  /** 項目のマーカーを [[始め, 終わり, 色]…] で返す（全体のマーカーも同じ形） */
+  const marksOf = n => (n.hl ? (n.t ? [[0, n.t.length, n.hl]] : []) : cleanMarks(n.hr, n.t.length));
+  /** s〜e 文字目に色 k を引く。k が空なら消す。全部が同じ色になったら、全体のマーカーにする */
+  function paint(n, s, e, k) {
+    const keep = marksOf(n).flatMap(([a, b, c]) => [[a, Math.min(b, s), c], [Math.max(a, e), b, c]]).filter(r => r[0] < r[1]);
+    const hr = cleanMarks(k ? keep.concat([[s, e, k]]) : keep, n.t.length);
+    delete n.hl; delete n.hr;
+    if (hr.length === 1 && hr[0][0] === 0 && hr[0][1] === n.t.length) n.hl = hr[0][2]; else if (hr.length) n.hr = hr;
+  }
+  /** 文字を替える。一部のマーカーは、同じ言葉に付いたままになるように動かす */
+  function setText(n, t) {
+    const o = n.t; n.t = t;
+    if (!n.hr || o === t) return;
+    let p = 0, q = 0; const m = Math.min(o.length, t.length);
+    while (p < m && o[p] === t[p]) p++;
+    while (q < m - p && o[o.length - 1 - q] === t[t.length - 1 - q]) q++;
+    const end = o.length - q, to = t.length - q, by = t.length - o.length;      // o の p〜end が、t の p〜to に替わった
+    const hr = cleanMarks(n.hr.map(([a, b, k]) => [a >= end ? a + by : a <= p ? a : to, b <= p ? b : b >= end ? b + by : p, k]), t.length);
+    if (hr.length) n.hr = hr; else delete n.hr;
+  }
+  /** 文字を、マーカーの切れ目で分ける → [[文字, 色か '']…] */
+  function segments(n) {
+    const out = []; let at = 0;
+    for (const [a, b, k] of marksOf(n)) { if (a > at) out.push([n.t.slice(at, a), '']); out.push([n.t.slice(a, b), k]); at = b; }
+    if (at < n.t.length) out.push([n.t.slice(at), '']);
+    return out;
+  }
+
   /** 送られてきた木を検査し、決まった項目だけの木を返す。形がおかしい・大きすぎるときは null */
   function sanitizeTree(input) {
     const seen = new Set();
@@ -41,7 +82,9 @@
       if (link) out.link = link;
       if (n.done === true) out.done = true;
       if (n.fold === true) out.fold = true;
-      if (['y', 'p', 'b'].includes(n.hl)) out.hl = n.hl;
+      if (BG.includes(n.bg)) out.bg = n.bg;
+      if (HL.includes(n.hl)) out.hl = n.hl;
+      else { const hr = cleanMarks(n.hr, out.t.length); if (hr.length) out.hr = hr; }
       for (const c of Array.isArray(n.c) ? n.c : []) {
         const x = walk(c, depth + 1);
         if (!x) return null;
@@ -215,5 +258,5 @@
     return [when, person, String(name || '').trim()].filter(Boolean).join(' ').slice(0, MAX_TITLE) || 'マインドマップ';
   }
 
-  return { MAX_NODES, MAX_TEXT, MAX_NOTE, MAX_TITLE, newId, node, safeUrl, sanitizeTree, clone, each, copyTree, progress, fromOutline, toOutline, layout, builtinList, builtinTree, meetingTitle };
+  return { MAX_NODES, MAX_TEXT, MAX_NOTE, MAX_TITLE, newId, node, safeUrl, sanitizeTree, marksOf, paint, setText, segments, clone, each, copyTree, progress, fromOutline, toOutline, layout, builtinList, builtinTree, meetingTitle };
 });

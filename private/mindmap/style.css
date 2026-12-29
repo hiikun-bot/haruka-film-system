@@ -300,7 +300,6 @@ input,textarea{font-size:16px!important}
 .hl{background:#FFE45C;color:var(--ink);padding:1px 4px;margin:0 -4px;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .hl.p{background:#FFB3C9}
 .hl.b{background:#A8D5FF}
-.n.editing .hl{background:none}
 #menu .marks{display:flex;align-items:center;gap:2px;padding:0 4px 0 12px;font-size:13px}
 #menu .marks span{flex:1;white-space:nowrap;margin-right:8px}
 #menu .marks button{width:44px;padding:0;flex:none;display:grid;place-items:center}
@@ -308,3 +307,27 @@ input,textarea{font-size:16px!important}
 #menu .marks .p::before{background:#FFB3C9}
 #menu .marks .b::before{background:#A8D5FF}
 #menu .marks [aria-pressed=true]::before{border:3px solid var(--abyss)}
+/* 文字の一部のマーカー。編集中も、入力欄の下に色が見える */
+.hl.pt{padding:1px 0;margin:0;border-radius:2px}
+.n.editing .hl{color:transparent}
+#hlbar{position:fixed;z-index:19;display:flex;gap:2px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px #0f3d3a30;padding:4px;touch-action:none}
+#hlbar[hidden]{display:none}
+#hlbar button{width:44px;height:44px;padding:0;border:0;border-radius:8px;background:none;display:grid;place-items:center;cursor:pointer}
+#hlbar button:hover{background:var(--mist)}
+#hlbar button::before{content:'';width:22px;height:22px;border-radius:50%;background:#FFE45C;border:1.5px solid #0f3d3a59}
+#hlbar .p::before{background:#FFB3C9}
+#hlbar .b::before{background:#A8D5FF}
+#hlbar [aria-pressed=true]::before{border:3px solid var(--abyss)}
+#hlbar .none::before,#menu .marks .none::before{background:linear-gradient(45deg,transparent 45%,#B3261E 45% 55%,transparent 55%) #fff}
+/* 背景の塗りつぶし。同じ色のマーカーも見えるように、マーカーより淡くする */
+.f-y{--f:#FFF4C2;--fb:#D9B23C}
+.f-o{--f:#FFE2C6;--fb:#E09A55}
+.f-p{--f:#FFE0E8;--fb:#E08AA3}
+.f-v{--f:#E9DFFA;--fb:#A78BDB}
+.f-b{--f:#DCEDFF;--fb:#76AEE0}
+.f-g{--f:#D9F2DC;--fb:#74B982}
+.n.fill.fill.fill{background:var(--f);border:1.5px solid var(--fb);border-radius:9px;color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.row.fill.fill.fill{background:var(--f);color:var(--ink);border-radius:8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#menu .fills button{width:34px}
+#menu .fills button::before{width:20px;height:20px;border-radius:5px;background:var(--f);border-color:var(--fb)}
+#menu .fills [aria-pressed=true]::before{border-color:var(--abyss)}
