@@ -435,8 +435,13 @@
   $('#cast-add').onsubmit = e => { e.preventDefault(); const v = $('#cast-name').value.trim(); if (!v) return; if (cast.some(m => m.name === v)) return toast(`${v}さんは、もう一覧にいます`); cast.push({ name: v, pick: '', why: '追加したメンバー', ok: false }); $('#cast-name').value = ''; saveCast(); castRows.lastChild.scrollIntoView({ block: 'nearest' }); };
   $('#cast-copy').onclick = async () => { const s = cast.map(m => { const c = CHARS.find(x => x.id === m.pick); return `${san(m.name)}：${c ? `${c.animal}「${c.name}」（${c.role}）${m.ok ? '' : ' ※案'}` : '未定'}`; }).join('\n'); try { await navigator.clipboard.writeText(s); toast('割り当てをコピーしました'); } catch { toast('コピーできませんでした。もう一度押してください'); } };
 
-  const showAll = () => { $('#all').setAttribute('aria-pressed', view.all); $('#all span').textContent = view.all ? '近くで見る' : '全体を見る'; };
-  $('#all').onclick = () => { view.all = !view.all; showAll(); }; $('#call').onclick = gather;
+  const showAll = () => { $('#all').setAttribute('aria-pressed', view.all); $('#all span').textContent = view.all ? '近くで見る' : '全体を見る'; $('#more-btn').classList.toggle('on', view.all); };
+  /* 上のボタン：せまい画面では、たまにしか使わないものを「⋯」に入れて、1段にする */
+  { const btn = $('#more-btn'), box = $('#more'), head = btn.parentElement, kids = [...head.children], mid = matchMedia('(max-width:1240px)'), tiny = matchMedia('(max-width:1100px)');
+    const open = v => { box.hidden = !v; btn.setAttribute('aria-expanded', v); };
+    const lay = () => { open(false); for (const k of kids) ((mid.matches && k.matches('#all,#pick-btn,#cast-btn')) || (tiny.matches && k.matches('.time,#gauge')) ? box : head).append(k); }; mid.addEventListener('change', lay); tiny.addEventListener('change', lay); lay();
+    btn.onclick = () => open(box.hidden); box.addEventListener('click', e => { if (e.target.closest('button:not(#sky)')) open(false); }); addEventListener('pointerdown', e => { if (!e.target.closest('#more,#more-btn')) open(false); }, true); addEventListener('keydown', e => { if (e.key === 'Escape') open(false); }); }
+  $('#all').onclick = () => { view.all = !view.all; showAll(); if (view.all && $('#more').contains($('#all'))) toast('もどるときは、「⋯」の「近くで見る」を押してください'); }; $('#call').onclick = gather;
   let toastT; function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
   let told_ = 0; const act = k => { if (!me.air) me.path = []; const to = !talk && everyone().filter(f => f !== me && dist(f, me) < 16 && !closed(P(f).x, P(f).z)).sort((a, b) => dist(a, me) - dist(b, me))[0]; if (to) turn(me, P(to).x, P(to).z); react(me, k); /* いちばん近くの仲間のほうを向く */ if (window.officeChat && Date.now() - told_ > 1200) { told_ = Date.now(); officeChat.sync().catch(() => { /* 次の回に伝わる */ }); } folk.forEach(f => { if (f !== me && !f.path.length && dist(f, me) < 5) setTimeout(() => { turn(f, P(me).x, P(me).z); react(f, k, true); f.wait = Math.max(f.wait, 3); }, 350 + Math.random() * 500); }); };
   $('#acts').onclick = e => { const b = e.target.closest('button'); if (b) act(b.dataset.a); };

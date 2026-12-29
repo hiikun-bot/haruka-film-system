@@ -20,7 +20,7 @@
     { n: 4, on: 'letter', t: 'おみやげも置けます', p: 'コーヒーやお花に、ひとことをそえて置けます。いまは「やめる」で閉じましょう。', at: '#dl-write [data-close]', done: () => !$('#dl-write').open },
     { n: 4, t: 'お知らせを受け取ろう', p: 'メッセージが来たときに、この端末へ知らせます。届く種類は「お知らせの設定」で、いつでも選べます。', at: '#ch-push', next: '次へ', back: 5 },
     { n: 5, t: 'チャットを閉じよう', p: '「閉じる」を押してください。', at: '#ch-x', done: () => !shown('#chat') },
-    { id: 'call', n: 5, t: '会議に呼ぼう', p: '「会議に呼ぶ」を押してみましょう。', at: '#call', done: () => $('#dl-call').open },
+    { id: 'call', n: 5, t: '会議に呼ぼう', p: '「相手を選んで呼ぶ」を押してみましょう。', at: '#call', done: () => $('#dl-call').open },
     { n: 5, t: '集まる場所を決めるだけ', p: '呼ぶ人と部屋を選ぶと、相手にお知らせが出ます。いまは「やめる」で閉じましょう。', at: '#dl-call [data-close]', done: () => !$('#dl-call').open },
     { id: 'suite', n: 6, t: '鍵つきの部屋もあります', p: 'ひとりで集中したいときや、少人数で相談したいときに使えます。「仲間と部屋」を押してみましょう。', at: '#who-btn', done: () => shown('#list') },
     { n: 6, t: '「鍵つきの部屋」を選ぼう', p: '押すと、12室の空き具合が出ます。', at: `#rooms button[data-i="${ZONES.findIndex(z => z.id === 'suite')}"]`, done: () => $('#dl-suite').open, back: 'suite', wait: 15000 },

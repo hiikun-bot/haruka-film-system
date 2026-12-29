@@ -26,7 +26,7 @@
     const c = o.c, ids = Object.keys(c.who).filter(i => c.who[i] === 'join'), all = c.open ? ids : [...new Set([c.from, ...ids])], me = c.who[Q.me()] === 'join' || (!c.open && c.from === Q.me()), key = JSON.stringify([c.note, !!c.url, c.shut, all, me]); if (c.url) o.tag.href = c.url; else o.tag.removeAttribute('href'); if (key === o.key) return; // 入場券はときどき変わるので、行き先だけ差しかえる
     o.key = key; o.me = me;
     const names = all.length > 3 ? `${all.slice(0, 2).map(name).join('・')}ほか${all.length - 2}人` : all.map(name).join('・');
-    o.tag.replaceChildren(el('i', '', c.shut ? '🔐' : '☝️'), el('b', '', c.shut ? 'ロック中' : me ? '参加中' : c.open ? 'この指とまれ！' : '会議に呼ばれています'), el('span', 'bc-note', c.note ? `「${c.note}」` : ''), el('span', 'bc-who', all.length ? `${names}が参加中` : 'いちばんのりで待ってみませんか？'), el('span', 'bc-far', c.shut ? `${c.room}・ロック中` : me ? `${c.room}・${all.length}人で参加中` : `${c.room}・${c.open ? 'この指とまれ！' : '会議中'}${all.length ? ` ${all.length}人` : ''}`), el('em', '', c.shut ? '押してノック' : me ? 'もう一度ひらく' : c.url ? '押して参加' : '押して集まる'));
+    o.tag.replaceChildren(el('i', '', c.shut ? '🔐' : '☝️'), el('b', '', c.shut ? 'ロック中' : me ? '参加中' : c.open ? 'だれでもどうぞ！' : '会議に呼ばれています'), el('span', 'bc-note', c.note ? `「${c.note}」` : ''), el('span', 'bc-who', all.length ? `${names}が参加中` : 'いちばんのりで待ってみませんか？'), el('span', 'bc-far', c.shut ? `${c.room}・ロック中` : me ? `${c.room}・${all.length}人で参加中` : `${c.room}・${c.open ? 'だれでもどうぞ！' : '会議中'}${all.length ? ` ${all.length}人` : ''}`), el('em', '', c.shut ? '押してノック' : me ? 'もう一度ひらく' : c.url ? '押して参加' : '押して集まる'));
     o.tag.className = (c.shut ? 'shut' : '') + (me ? ' in' : ''); o.tag.setAttribute('aria-label', `${c.room}。${c.shut ? 'ロック中です。押すとノックできます' : `${all.length ? `${names}が参加中。` : ''}押すと参加します`}`); 
   }
   // 通話は、押したその場で開く（あとから開くと、ブラウザに止められる）。札はリンクなので、そのまま開く
@@ -38,12 +38,12 @@
     for (const [id, o] of up) if (!list.some(c => c.id === id)) { drop(o); up.delete(id); }
     for (const c of list) {
       let o = up.get(c.id); if (!o) { o = { ...build(c.zone), tag: el('a') }; o.tag.target = '_blank'; o.tag.rel = 'noopener'; o.tag.setAttribute('role', 'button'); o.tag.tabIndex = 0; o.tag.onclick = e => { e.stopPropagation(); enter(up.get(c.id), false); }; o.tag.onkeydown = e => { if (!o.tag.href && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); enter(o, false); } e.stopPropagation(); };
-        layer.append(o.tag); up.set(c.id, o); if (first || calm) o.t = 9; else if (c.open && c.from !== Q.me()) O.toast(`☝️ ${name(c.from)}が${c.room}で「この指とまれ！」`); }
+        layer.append(o.tag); up.set(c.id, o); if (first || calm) o.t = 9; else if (c.open && c.from !== Q.me()) O.toast(`☝️ ${name(c.from)}が${c.room}で、だれでも参加できる会議をひらきました`); }
       o.c = c; paint(o);
     } first = false;
   }
   function tick(dt) {
-    const W = innerWidth, H = innerHeight, small = W < 820, top = up.size ? Math.max(small ? 126 : 84, ...['#day', '#mail'].map(s => ($(s)?.getBoundingClientRect().bottom || 0) + 8)) : 0, /* 上に出ている知らせの下に置く */ bottom = H - (small ? 134 : 100); let row = 0;
+    const W = innerWidth, H = innerHeight, small = W < 820, top = up.size ? Math.max(small ? 74 : 84, ...['#day', '#mail'].map(s => ($(s)?.getBoundingClientRect().bottom || 0) + 8)) : 0, /* 上に出ている知らせの下に置く */ bottom = H - (small ? 134 : 100); let row = 0;
     for (const o of up.values()) {
       o.t += dt; const k = elastic(o.t / 1.3); o.hand.scale.setScalar(1.25 * Math.max(.001, k)); const lock = !!o.c.shut; o.beam.visible = o.stars.visible = !lock; o.beam.material.opacity = .4 * Math.min(1, o.t / .5) * (calm ? 1 : .85 + Math.sin(o.t * 2.4) * .15);
       if (!calm) { o.hand.position.y = BASE + Math.abs(Math.sin(o.t * 2.2)) * .22; o.hand.rotation.y = Math.sin(o.t * 1.1) * .45; o.stars.rotation.y = o.t * .8; }
