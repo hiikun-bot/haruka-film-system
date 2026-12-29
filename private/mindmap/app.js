@@ -328,7 +328,7 @@
         el.style.setProperty('--branch', colors[0]); el.style.setProperty('--branch-pale', colors[1]); el._colors = colors;
       }
       const isEd = editing && editing.id === n.id;
-      const cls = ['n', 'd' + Math.min(d, 2), (n.id === sel || picked().has(n.id)) && 'sel', n.done && 'done', !n.t && 'empty', n.fold && 'folded', isEd && 'editing'].filter(Boolean).join(' ');
+      const cls = ['n', 'd' + Math.min(d, 2), (n.id === sel || picked().has(n.id)) && 'sel', n.done && 'done', !n.t && 'empty', n.bg && 'fill f-' + n.bg, n.fold && 'folded', isEd && 'editing'].filter(Boolean).join(' ');
       if (el.className !== cls) el.className = cls;
       const text = n.t || (isEd ? '\u200b' : '（文字なし）');
       const html = `<span class="tx">${n.t ? inked(n) : esc(text)}${/\n$/.test(text) ? '\u200b' : ''}</span>`
@@ -374,7 +374,7 @@
       const text = listEdit && listEdit.id === n.id
         ? `<textarea class="rt" rows="1" maxlength="${M.MAX_TEXT}" aria-label="項目の文字">${esc(n.t)}</textarea>`
         : `<span class="rt">${n.t ? inked(n) : '（文字なし）'}</span>`;
-      rows.push(`<div class="row l${d}${n.done ? ' done' : ''}${on.has(n.id) ? ' on' : ''}" data-id="${esc(n.id)}" data-d="${d}" style="${colorStyle(n.id)};--indent:${Math.min(d - 1, 8)}">${ro() ? '' : '<span class="grip" title="つかんで動かす" aria-hidden="true"></span>'}${picking ? `<button class="pk" aria-pressed="${on.has(n.id)}" aria-label="${esc(n.t || '（文字なし）')}を選ぶ"></button>` : ''}<input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}">${text}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}${ro() ? '' : `<button data-plus title="${d === 1 ? 'この中に足す' : 'この下に足す'}" aria-label="${d === 1 ? 'この中に足す' : 'この下に足す'}">＋</button>`}</div>`);
+      rows.push(`<div class="row l${d}${n.done ? ' done' : ''}${on.has(n.id) ? ' on' : ''}${n.bg ? ' fill f-' + n.bg : ''}" data-id="${esc(n.id)}" data-d="${d}" style="${colorStyle(n.id)};--indent:${Math.min(d - 1, 8)}">${ro() ? '' : '<span class="grip" title="つかんで動かす" aria-hidden="true"></span>'}${picking ? `<button class="pk" aria-pressed="${on.has(n.id)}" aria-label="${esc(n.t || '（文字なし）')}を選ぶ"></button>` : ''}<input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}">${text}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}${ro() ? '' : `<button data-plus title="${d === 1 ? 'この中に足す' : 'この下に足す'}" aria-label="${d === 1 ? 'この中に足す' : 'この下に足す'}">＋</button>`}</div>`);
     });
     $('list').innerHTML = `<div class="li-in"><div class="li-head"><h2>${esc(doc.data.t)}</h2>${ro() || picking || !doc.data.c.length ? '' : '<button class="btn small line" data-pick>選ぶ</button>'}</div>${rows.join('')}${ro() ? '' : '<button class="btn small line" data-top>＋ 見出しを足す</button>'}</div>`;
     const ta = $('list').querySelector('textarea');
@@ -587,6 +587,18 @@
     swatches(row, one, all.some(n => n.hl || n.hr), k => { $('menu').hidden = true; setMark(k); focusEd(); });
     return row;
   }
+  /** メニューの中の「背景 ■ ■ …」 */
+  function fillRow(tail) {
+    const row = document.createElement('div'), name = document.createElement('span'), all = chosen().map(i => find(i).n);
+    row.className = 'marks fills'; name.textContent = '背景' + (tail || ''); row.append(name);
+    const one = all.length && all[0].bg && all.every(n => n.bg === all[0].bg) ? all[0].bg : '';
+    swatches(row, one, all.some(n => n.bg), k => { $('menu').hidden = true; setFill(k); focusEd(); }, false, true);
+    return row;
+  }
+  function setFill(k) {
+    const ns = chosen().map(id => find(id).n); if (ro() || !ns.length) return;
+    mark(); ns.forEach(n => { if (k) n.bg = k; else delete n.bg; }); changed(); draw();
+  }
   function setMark(k) {
     const ns = chosen().map(id => find(id).n); if (ro() || !ns.length) return;
     mark(); ns.forEach(n => { delete n.hr; if (k) n.hl = k; else delete n.hl; }); changed(); draw();
@@ -605,6 +617,7 @@
       w && all.length && [(all.every(i => i.done) ? 'チェックを外す' : 'チェック') + tail, then(toggleDone)],
       w && all.length && markRow(tail),
       w && all.length === 1 && !many && n.t && ['一部だけに引く', startPart],
+      w && all.length && fillRow(tail),
       ['コピー' + tail, then(() => navigator.clipboard.writeText(outline()).then(() => toast('文章としてコピーしました'), () => toast('コピーできませんでした')))],
       w && all.length && ['消す' + tail, then(remove), 'bad'],
     ]);
@@ -615,10 +628,12 @@
   // 文字を直しているときに、なぞって選ぶと、そばに色が出る（#hlbar）
   let part = null;               // { id, s, e, box }
   /** 色のボタン（黄・ピンク・青、引いてあれば「消す」も） */
-  function swatches(row, on, any, fn, now) {
-    for (const [k, label] of [['y', '黄'], ['p', 'ピンク'], ['b', '青'], any && ['', '']].filter(Boolean)) {
+  const INKS = [['y', '黄'], ['p', 'ピンク'], ['b', '青']], FILLS = [['y', '黄'], ['o', 'オレンジ'], ['p', 'ピンク'], ['v', '紫'], ['b', '青'], ['g', '緑']];
+  function swatches(row, on, any, fn, now, fill) {
+    const what = fill ? '背景' : 'マーカー';
+    for (const [k, label] of [...(fill ? FILLS : INKS), any && ['', '']].filter(Boolean)) {
       const b = document.createElement('button'), same = k && on === k;
-      b.type = 'button'; b.className = k || 'none'; b.title = !k ? 'マーカーを消す' : same ? `${label}のマーカーを消す` : `${label}のマーカーを引く`;
+      b.type = 'button'; b.className = !k ? 'none' : fill ? 'f-' + k : k; b.title = !k ? `${what}を消す` : same ? `${label}の${what}を消す` : fill ? `背景を${label}にする` : `${label}のマーカーを引く`;
       b.setAttribute('aria-label', b.title); if (k) b.setAttribute('aria-pressed', !!same);
       const go = () => fn(same ? '' : k);
       if (now) { b.onpointerdown = e => { e.preventDefault(); if (!e.button) go(); }; b.onclick = e => { if (!e.detail) go(); }; }   // 押した瞬間に引く（入力欄の選択が外れる前に）
@@ -773,7 +788,7 @@
   const acts = {
     pick: togglePicking,
     child: () => add('child'), sibling: () => add('sibling'), edit: () => startEdit(), note: () => openSide(), done: toggleDone,
-    mark: () => (chosen().length ? menu(document.querySelector('[data-act=mark]'), [markRow(picked().size ? `（${picked().size}個）` : ''), !picked().size && !picking && find(sel).n.t && ['一部だけに引く', startPart]]) : toast('マーカーを引く項目を選んでください')),
+    mark: () => (chosen().length ? menu(document.querySelector('[data-act=mark]'), [markRow(picked().size ? `（${picked().size}個）` : ''), !picked().size && !picking && find(sel).n.t && ['一部だけに引く', startPart], fillRow(picked().size ? `（${picked().size}個）` : '')]) : toast('色を付ける項目を選んでください')),
     up: () => move(-1), down: () => move(1), del: remove, undo: () => step(undo, redo), redo: () => step(redo, undo),
   };
   // 押したときに入力欄の焦点を奪わない（文字を打っている途中でも続けて使える）

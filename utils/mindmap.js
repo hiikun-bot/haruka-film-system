@@ -1,7 +1,7 @@
 // 🧠 マインドマップの木の検査・テンプレート・文章との変換・配置（純関数・ADR 070）。
 // サーバーとブラウザ（/mindmap/core.js）で同じものを使う。
 //
-// ノードの形: { id, t: 文字, note?: 手元メモ, link?: URL, done?: true, fold?: true, hl?: 全体のマーカーの色 y/p/b, hr?: 一部のマーカー [[始め, 終わり, 色]…], c: [子ノード] }
+// ノードの形: { id, t: 文字, note?: 手元メモ, link?: URL, done?: true, fold?: true, hl?: 全体のマーカーの色 y/p/b, hr?: 一部のマーカー [[始め, 終わり, 色]…], bg?: 背景の色 y/o/p/v/b/g, c: [子ノード] }
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.MindmapCore = factory();
@@ -26,7 +26,7 @@
   }
 
   // ---------- マーカー ----------
-  const HL = ['y', 'p', 'b'], MAX_MARKS = 50;
+  const HL = ['y', 'p', 'b'], BG = ['y', 'o', 'p', 'v', 'b', 'g'], MAX_MARKS = 50;
   /** 一部のマーカーを、並び順・重なりなし・文字の範囲内にそろえる。おかしなものは落とす */
   function cleanMarks(list, len) {
     const out = [];
@@ -82,6 +82,7 @@
       if (link) out.link = link;
       if (n.done === true) out.done = true;
       if (n.fold === true) out.fold = true;
+      if (BG.includes(n.bg)) out.bg = n.bg;
       if (HL.includes(n.hl)) out.hl = n.hl;
       else { const hr = cleanMarks(n.hr, out.t.length); if (hr.length) out.hr = hr; }
       for (const c of Array.isArray(n.c) ? n.c : []) {

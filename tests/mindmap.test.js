@@ -93,6 +93,11 @@ describe('木の計算', () => {
     expect(M.sanitizeTree({ t: 'あ'.repeat(400), c: [], hr: Array.from({ length: 200 }, (_, i) => [i * 2, i * 2 + 1, 'y']) }).hr).toHaveLength(50);
     expect(M.sanitizeTree({ t: 'あい', c: [], hl: 'y', hr: [[0, 1, 'p']] })).not.toHaveProperty('hr');
   });
+  test('背景の色は決まった6色だけを通し、コピーしても残る', () => {
+    const src = M.sanitizeTree({ t: '中心', c: ['y', 'o', 'p', 'v', 'b', 'g', 'red', 'y onclick', 1].map(bg => ({ t: '枝', bg, hr: [[0, 1, 'y']], c: [] })) });
+    expect(src.c.map(n => n.bg)).toEqual(['y', 'o', 'p', 'v', 'b', 'g', undefined, undefined, undefined]);
+    expect(M.copyTree(src).c[1]).toMatchObject({ bg: 'o', hr: [[0, 1, 'y']] });
+  });
   test('進み具合は中心を数えない', () => expect(M.progress(tree())).toEqual({ done: 1, total: 2 }));
   test('配置：重ならず、たたんだ枝の下は置かない', () => {
     const t = M.builtinTree('interview'); const sizes = {}; M.each(t, n => { sizes[n.id] = { w: 120, h: 34 }; });

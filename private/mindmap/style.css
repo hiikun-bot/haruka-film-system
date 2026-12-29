@@ -319,3 +319,15 @@ input,textarea{font-size:16px!important}
 #hlbar .b::before{background:#A8D5FF}
 #hlbar [aria-pressed=true]::before{border:3px solid var(--abyss)}
 #hlbar .none::before,#menu .marks .none::before{background:linear-gradient(45deg,transparent 45%,#B3261E 45% 55%,transparent 55%) #fff}
+/* 背景の塗りつぶし。同じ色のマーカーも見えるように、マーカーより淡くする */
+.f-y{--f:#FFF4C2;--fb:#D9B23C}
+.f-o{--f:#FFE2C6;--fb:#E09A55}
+.f-p{--f:#FFE0E8;--fb:#E08AA3}
+.f-v{--f:#E9DFFA;--fb:#A78BDB}
+.f-b{--f:#DCEDFF;--fb:#76AEE0}
+.f-g{--f:#D9F2DC;--fb:#74B982}
+.n.fill.fill.fill{background:var(--f);border:1.5px solid var(--fb);border-radius:9px;color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.row.fill.fill.fill{background:var(--f);color:var(--ink);border-radius:8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#menu .fills button{width:34px}
+#menu .fills button::before{width:20px;height:20px;border-radius:5px;background:var(--f);border-color:var(--fb)}
+#menu .fills [aria-pressed=true]::before{border-color:var(--abyss)}
