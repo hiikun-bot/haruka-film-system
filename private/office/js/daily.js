@@ -1,5 +1,5 @@
-/* 机に毎日ひとつ届く：HFS の中（/office/）だけ（ADR 079）。1日1回、箱を開けると小物とHFPがもらえ、自分の席の棚に並ぶ。
-   休んでも減らない。続けた日数・順位は出さず、棚は本人の画面だけに出る */
+/* 机に毎日ひとつ届く：HFS の中（/office/）だけ（ADR 079）。1日1回、箱を開けると小物とHFPがもらえ、わたしの棚に並ぶ。
+   小物は、左下の自分の札の「🎁 棚」から見る（オフィスの中には置かない）。休んでも減らない。続けた日数・順位は出さず、棚は本人の画面だけに出る */
 (() => {
   const Q = window.officeChat, O = window.__office; if (!Q || !O) return;
   const $ = s => document.querySelector(s), X = O.stage, dlg = $('#dl-daily'), cv = $('#dy-cv'), btn = $('#day'), calm = matchMedia('(prefers-reduced-motion:reduce)').matches, P2 = Math.PI / 2;
@@ -42,25 +42,8 @@
   const EVERY = Object.keys(ITEMS), KEYS = EVERY.slice(0, 24), RARE = EVERY.slice(24), bagOf = k => { const b = new Bag(); ITEMS[k][2](b); return b; };
   let data = null, day = '', got = null;
 
-  /* ---- 席の棚：3段に8つずつと、いちばん上にレアの金色の段。届いている日は、上に箱がうかぶ ---- */
+  /* ---- 届く箱 ---- */
   const crate = (b, lid) => lid ? b.add(G.box, 0xffd86b, [0, 0, 0], r0, [.86, .2, .86]).add(G.box, R, [0, .005, 0], r0, [.2, .21, .88]).add(G.box, R, [0, .005, 0], r0, [.88, .21, .2]).add(ring(.13, .05), R, [-.14, .2, 0], [0, 0, .5]).add(ring(.13, .05), R, [.14, .2, 0], [0, 0, -.5]).add(G.ball, R, [0, .13, 0], r0, .08) : b.add(G.box, Y, [0, .3, 0], r0, [.78, .6, .78]).add(G.box, R, [0, .3, 0], r0, [.19, .605, .79]).add(G.box, R, [0, .3, 0], r0, [.79, .605, .19]).add(STAR, W, [0, .3, .4], r0, [.12, .12, .06]);
-  const box = (() => { const b = new Bag(); crate(b); b.base.makeTranslation(0, .68, 0); crate(b, true); const m = b.mesh(X.mat); m.scale.setScalar(.62); m.visible = false; X.scene.add(m); return m; })();
-  let shelf = null, spot = null, spotOf = '', wall = null;
-  // 席のまわりで、棚がすっぽり入る空きを、近い順にさがす（うしろが壁や家具なら、なお良い）。両わきがふさがった所は、部屋の入口や通り道なので置かない
-  function place(home) {
-    const free = (x, z) => { for (const a of [-1.35, -.7, 0, .7, 1.35]) for (const c of [-.55, .1, .75]) if (Nav.hit(x + a, z + c, .12)) return false; const gap = (s, c) => { for (let a = 1.5; a < 5; a += .3) if (Nav.hit(x + s * a, z + c, .1)) return a; return 9; }; if ([-.5, 0, .6].some(c => gap(-1, c) + gap(1, c) < 6.4)) return false; const near = (a, c, dx, dz) => Math.abs(a - x) < dx && Math.abs(c - z) < dz; return !SEATS.some(s => near(s.x, s.z, 1.9, 1.35) || (s.hop && near(...s.hop, 1.7, 1))) && !MEET.seats.some(s => near(s[0], s[1], 2, 1.5)) && !ZONES.some(q => near(...q.at, 2.2, 1.6) || near(...q.view, 2.2, 1.6)) && !O.folk.some(f => near(...f.d.home, 1.9, 1.3)); };
-    let best = null; for (let i = -14; i <= 14; i++) for (let j = -14; j <= 14; j++) { const x = home[0] + i * .4, z = home[1] + j * .4, d = Math.hypot(i, j) * .4; if (d < 1.7 || d > 5.6 || !free(x, z)) continue; const v = d + (Nav.hit(x, z - 1.05, .2) ? 0 : 1.3); if (!best || v < best[2]) best = [x, z, v]; }
-    return best ?? [home[0], home[1] - 1.9];
-  }
-  function drawShelf() {
-    const home = O.folk.find(f => f.d.id === O.state().char)?.d.home; if (shelf) { X.scene.remove(shelf); shelf.geometry.dispose(); shelf = null; } box.visible = false; if (!home || !data) return;
-    const key = home.join(); if (key !== spotOf) { if (wall) Nav.solids.splice(Nav.solids.indexOf(wall), 1); spot = place(home); spotOf = key; Nav.block(spot[0], spot[1], 2.7, 1.3); wall = Nav.solids.at(-1); Nav.bake(); } // 仲間が棚を通り抜けないように、歩けない場所にする
-    const b = new Bag(), M4 = new THREE.Matrix4(); for (let s = 0; s < 4; s++) { const h = .3 + s * .36, z = .48 - s * .32; b.add(G.box, [0xc98f58, 0xb97f4a, 0xa9703e, 0x8a5630][s], [0, h / 2, z], r0, [2.66, h, .32]).add(G.box, s === 3 ? 0xffc93c : W, [0, h + .012, z], r0, [2.7, .03, .34]); }
-    EVERY.forEach((k, i) => { if (!data.items[k]) return; const top = i >= 24, s = top ? 3 : i / 8 | 0, q = top ? .37 : .29; b.base.copy(M4.makeTranslation(top ? -1.05 + (i - 24) * .42 : -1.12 + i % 8 * .32, .33 + s * .36, .48 - s * .32)).scale(new THREE.Vector3(q, q, q)); ITEMS[k][2](b); }); b.base.identity();
-    shelf = b.mesh(X.mat); shelf.position.set(spot[0], 0, spot[1]); X.scene.add(shelf); box.visible = data.waiting;
-  }
-  X.ticks.push(() => { if (box.visible && spot) { const t = performance.now() / 1000; box.position.set(spot[0], 2.1 + (calm ? 0 : Math.sin(t * 2) * .09), spot[1] - .5); box.rotation.y = calm ? .4 : t * .7; } });
-  X.taps.push(ray => { if (dlg.open || !(box.visible && ray.intersectObject(box).length || shelf && ray.intersectObject(shelf).length)) return false; open(); return true; });
 
   /* ---- 開ける画面 ---- */
   let view = null, raf = 0; const pics = {};
@@ -112,18 +95,17 @@
   };
 
   /* ---- 届いたか ---- */
-  const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }), row = Object.assign(document.createElement('button'), { textContent: '🎁 わたしの棚', hidden: true });
-  function paint() { btn.hidden = !data?.waiting; row.hidden = !data; drawShelf(); }
+  const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }), mine = $('#shelf-btn'), row = Object.assign(document.createElement('button'), { textContent: '🎁 わたしの棚', hidden: true });
+  function paint() { btn.hidden = !data?.waiting; row.hidden = mine.hidden = !data; }
   async function load() { const d = today(); try { data = await Q.api('/daily'); day = d; paint(); return true; } catch (e) { if (e.status === 410 || e.status === 503) day = d; return false; } }
-  btn.onclick = open; row.onclick = e => { e.stopPropagation(); $('#list-x').click(); open(); }; $('#rooms').append(row);
-  let look = '', tried = 0; const wish = new URLSearchParams(location.search).get('daily'); if (wish) history.replaceState(null, '', location.pathname); let first = !!wish;
+  btn.onclick = mine.onclick = open; row.onclick = e => { e.stopPropagation(); $('#list-x').click(); open(); }; $('#rooms').append(row);
+  let tried = 0; const wish = new URLSearchParams(location.search).get('daily'); if (wish) history.replaceState(null, '', location.pathname); let first = !!wish;
   setInterval(() => {
     if (document.hidden || !Q.entered() || !Q.has('daily') || O.picking()) return;
     if (day !== today() && !dlg.open && Date.now() - tried > 30000) { tried = Date.now(); load(); return; }   // 日付が変わったら、次の分を取りに行く
-    const c = O.state().char; if (data && c !== look) { look = c; drawShelf(); }
     if (first && data && !document.querySelector('dialog[open]') && $('#guide').hidden) { first = false; open(); }
   }, 1000);
   // スマホで上のボタンが3段になったときに重ならないよう、下の端を伝える（おみやげのボタンも同じ）
   const under = () => document.body.style.setProperty('--under', Math.ceil($('#who-btn').getBoundingClientRect().bottom + 8) + 'px'); new ResizeObserver(under).observe($('#who-btn').parentElement); addEventListener('resize', under); under();
-  window.officeDaily = { data: () => data, open, keys: () => EVERY, spot: () => spot, place, pic };
+  window.officeDaily = { data: () => data, open, keys: () => EVERY, pic };
 })();
