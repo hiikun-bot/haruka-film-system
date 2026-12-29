@@ -86,7 +86,7 @@ test('オフィスにいない人へは Chatwork の個別で知らせる。話�
   await at(A); await at(B); const go = () => call(A, '/calls', { to: [B.id, C.id], zone: 'meet', note: '内緒の相談' });
   const c = (await go()).calls[0]; expect(mockNotify).toHaveBeenCalledTimes(1);
   const [u, text, opts] = mockNotify.mock.calls[0]; expect(u.id).toBe(C.id); expect(opts).toEqual({ privateOnly: true, noForward: true });
-  expect(text.chatwork).toContain('https://hfs.example.test/office/'); expect(text.chatwork).not.toMatch(/内緒の相談|workers\.dev/); expect(text.chatwork).not.toMatch(/。[^\n]/);
+  expect(text.chatwork.split('\n')).toContain('https://hfs.example.test/office/?go=meet'); expect(text.chatwork).not.toMatch(/内緒の相談|workers\.dev/); expect(text.chatwork).not.toMatch(/。[^\n]/);
   await call(A, `/calls/${c.id}`, { answer: 'end' }); await go(); expect(mockNotify).toHaveBeenCalledTimes(1);
 });
 test('いない人への手紙は Chatwork でも知らせる。中身は書かず、1日1回まで。いる人へは送らない', async () => {

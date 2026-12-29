@@ -4,6 +4,8 @@ const ITEMS = { letter: '手紙', coffee: 'コーヒー', donut: 'ドーナツ',
 const POINTS = { hello: 1, letter: 2, thanks: 2, ask: 4, answer: 4, meet: 4, quest: 4 };
 const LEVELS = [0, 5, 15, 30, 50];   // レベル 1〜5 に必要な点。下がることはない
 const ZONES = { meet: '作戦会議室', cafe: 'ひらめきカフェ', edit: '編集スタジオ' };
+/** 会議の案内に書くリンク。開くと、その部屋の会議に入る（画面側は private/office/js/play.js の go） */
+const roomPath = (zone) => `/office/?go=${zone}`;
 const CALL_MS = 15 * 60 * 1000;
 const LIVE_MS = 30 * 60 * 1000;      // 参加中の人の画面から、これだけ何も届かなければ「抜けた」とみなす
 const MAX_MS = 4 * 3600 * 1000;      // 終わりにするのを忘れても、ここで消える
@@ -48,4 +50,4 @@ function isAnswer(rows, me) {
   return false;
 }
 
-module.exports = { PING_MS, LETTER_PING_MS, callText, letterText, ITEMS, POINTS, LEVELS, ZONES, CALL_MS, LIVE_MS, MAX_MS, isLive, levelOf, pair, cleanLetter, cleanRoomUrl, isAnswer };
+module.exports = { roomPath, PING_MS, LETTER_PING_MS, callText, letterText, ITEMS, POINTS, LEVELS, ZONES, CALL_MS, LIVE_MS, MAX_MS, isLive, levelOf, pair, cleanLetter, cleanRoomUrl, isAnswer };

@@ -104,8 +104,8 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
    *  夜 22 時〜朝 8 時は送らない・同じ人へは 10 分に 1 回まで・届かないときも管理者へは転送しない。話の中身と通話 URL は書かない */
   async function summon(user, c, to) {
     const who = U.withSan(U.callName(user)); const room = P.ZONES[c.zone];
-    push.pushTo(to.filter((id) => !isOnline(id)), { title: `${who}が会議に呼んでいます`, body: `${room}${c.note ? `「${c.note}」` : ''}`, tag: 'office-call', url: '/office/' });
-    await reach('call', P.PING_MS, to, null, (rows, url) => sendCall(user, rows, room, url));   // 本人の名前 → 全体チャット → 今までどおり（ADR 075）
+    push.pushTo(to.filter((id) => !isOnline(id)), { title: `${who}が会議に呼んでいます`, body: `${room}${c.note ? `「${c.note}」` : ''}`, tag: 'office-call', url: P.roomPath(c.zone) });
+    await reach('call', P.PING_MS, to, null, (rows) => sendCall(user, rows, room, U.appBase() + P.roomPath(c.zone)));   // 本人の名前 → 全体チャット → 今までどおり（ADR 075）
   }
   /** オフィスにいない人へ、Chatwork（なければ Slack）の個別で知らせる。all を渡すと、送り方をまるごと任せる。key は「同じ知らせ」を見分ける名前 */
   async function reach(kind, gap, to, text, all, key = kind) {
@@ -117,7 +117,7 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     try {
       const rows = ok(await supabase.from('users').select('id, full_name, nickname, chatwork_dm_id, chatwork_direct_room_id, slack_dm_id').in('id', await N.wanting(far, kind)).eq('is_active', true));
       if (!rows.length) return;
-      if (all) return await all(rows, `${base}/office/`);
+      if (all) return await all(rows);
       for (const u of rows) {
         const body = text(U.withSan(U.callName(u)), `${base}/office/`);
         const r = await notifyMember(u, { chatwork: body, slack: body }, { privateOnly: true, noForward: true });

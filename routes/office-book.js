@@ -21,7 +21,7 @@ module.exports = function officeBook(router, { wrap, ok, gate, members, openCall
   const coming = async () => ok(await supabase.from('office_bookings').select(COLS).gt('ends_at', iso(Date.now())).limit(500)).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   const live = async () => (await coming()).filter((b) => !b.cancelled_at);
   const going = (b) => b.invitees.filter((id) => !b.declined.includes(id));
-  const toView = (b) => ({ id: b.id, host: b.host_id, zone: b.zone, room: P.ZONES[b.zone], note: b.note, start: b.starts_at, end: b.ends_at, when: K.when(b.starts_at, b.ends_at), to: b.invitees, no: b.declined, cal: K.calUrl(b, P.ZONES[b.zone], `${U.appBase()}/office/`) });
+  const toView = (b) => ({ id: b.id, host: b.host_id, zone: b.zone, room: P.ZONES[b.zone], note: b.note, start: b.starts_at, end: b.ends_at, when: K.when(b.starts_at, b.ends_at), to: b.invitees, no: b.declined, cal: K.calUrl(b, P.ZONES[b.zone], U.appBase() + P.roomPath(b.zone)) });
   const mine = async (me) => ({ bookings: (await live()).filter((b) => b.host_id === me || b.invitees.includes(me)).map(toView) });
 
   let line = Promise.resolve();   // 同じ部屋・同じ時間の予約が同時に来ても重ならないよう、1 つずつ順番に
@@ -84,14 +84,14 @@ module.exports = function officeBook(router, { wrap, ok, gate, members, openCall
   const people = async (ids) => (ids.length ? ok(await supabase.from('users').select(PEOPLE).in('id', ids).eq('is_active', true)) : []);
   /** 予約した・とりやめた：本人の名前で個別 → 全体チャット（ひとことは書かない）→ システムの名前で個別（ADR 075 と同じ順番） */
   async function tellAll(b, ids, title, text) {
-    const room = P.ZONES[b.zone]; const url = `${U.appBase()}/office/`; const host = (await people([b.host_id]))[0]; if (!host || !ids.length) return;
+    const room = P.ZONES[b.zone]; const url = U.appBase() + P.roomPath(b.zone); const host = (await people([b.host_id]))[0]; if (!host || !ids.length) return;
     push.pushTo(ids, { title: `${U.withSan(U.callName(host))}${title}`, body: `${K.when(b.starts_at, b.ends_at)}　${room}`, tag: `office-book-${b.id}`, url: '/office/?book=1' });
     const rows = await reachable(ids); if (rows.length) await sendCall(host, rows, room, url, (to, from, open) => text(to, from, b, room, url, open));
   }
   const reachable = async (ids) => (U.appBase().startsWith('https://') && await F.isOpen('ping') ? people(await N.wanting(ids, 'book')) : []);
   async function remind(b) {
-    const room = P.ZONES[b.zone]; const url = `${U.appBase()}/office/`; const ids = [b.host_id, ...going(b)];
-    push.pushTo(ids, { title: 'もうすぐ、会議の時間です', body: `${K.when(b.starts_at, b.ends_at)}　${room}`, tag: `office-book-${b.id}`, url: '/office/?book=1' });
+    const room = P.ZONES[b.zone]; const url = U.appBase() + P.roomPath(b.zone); const ids = [b.host_id, ...going(b)];
+    push.pushTo(ids, { title: 'もうすぐ、会議の時間です', body: `${K.when(b.starts_at, b.ends_at)}　${room}`, tag: `office-book-${b.id}`, url: P.roomPath(b.zone) });
     for (const u of await reachable(ids)) { const body = K.remindText(U.withSan(U.callName(u)), b, room, url); const r = await notifyMember(u, { chatwork: body, slack: body }, { privateOnly: true, noForward: true }); if (!r.ok) console.warn('[office] お知らせが届きませんでした', r.reason); }
   }
   async function step(b) {
@@ -104,7 +104,7 @@ module.exports = function officeBook(router, { wrap, ok, gate, members, openCall
     if (day && !b.told_at && await claim(b, 'told_at')) { fresh = true; await tellAll(b, going(b), 'が、会議の予約をしました', K.bookText); }
     // 始まる直前に予約したときは、いま知らせたばかりなので、10 分前の知らせは出さない
     if (!b.reminded_at && start - now <= K.REMIND_MS && start > now && await claim(b, 'reminded_at') && day && !fresh) await remind(b);
-    if (!b.started_at && start <= now) { const c = openCall(b, going(b)); if (!c.error && await claim(b, 'started_at') && day) push.pushTo([b.host_id, ...going(b)], { title: '会議の時間になりました', body: P.ZONES[b.zone], tag: `office-book-${b.id}`, url: '/office/' }); }
+    if (!b.started_at && start <= now) { const c = openCall(b, going(b)); if (!c.error && await claim(b, 'started_at') && day) push.pushTo([b.host_id, ...going(b)], { title: '会議の時間になりました', body: P.ZONES[b.zone], tag: `office-book-${b.id}`, url: P.roomPath(b.zone) }); }
   }
   let busy = null;
   function tick() {   // 動いている途中に頼まれたら、終わってからもう一度だけ見る

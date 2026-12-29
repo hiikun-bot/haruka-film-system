@@ -82,6 +82,25 @@
     else { c.url ? link('参加する', answer(c, 'join')) : btn('参加する', answer(c, 'join'), true); btn('あとで', answer(c, 'later')); }
   }
 
+  /* 会議の案内のリンク（/office/?go=部屋）：開いた人は、その部屋の会議に入る（ADR 086）。まだ早い予約なら一覧を出す */
+  async function goTo(z) {
+    if (!zones[z]) return; const me = Q.me(), live = () => calls.find(x => x.zone === z && (x.from === me || x.who[me]));
+    if (live()) { window.officePlay.enter(calls, live().id); return; }
+    if (Q.has('book')) try {
+      const b = (await Q.api('/book')).bookings.find(x => x.zone === z);
+      if (b && Date.parse(b.start) - Date.now() > 15 * 60000) { window.officeBook?.open(); O.toast(`${b.room}に入れるのは、始まる15分前からです`); return; }
+      if (b) { const d = await Q.api('/book/' + b.id, { act: 'go' }); window.officePlay.enter(d.calls, d.call); return; }
+    } catch (e) { O.toast(e.message); return; }
+    Q.close(); O.goZone(z); O.toast(`${zones[z]}へ向かいます。会議は、もう終わっているかもしれません`);
+  }
+  const box = v => { try { if (v === undefined) return sessionStorage.getItem('hvo-go'); v ? sessionStorage.setItem('hvo-go', v) : sessionStorage.removeItem('hvo-go'); } catch { return null; } }; // キャラを作って画面が開き直しても、忘れない
+  let going = 0;
+  function goLater(z) { // キャラを選びおわり、入り方も決まって、ほかの画面が閉じてから
+    clearInterval(going); let calm = 0; box(z); going = setInterval(() => { calm = Q.me() && Q.entered() && !O.picking() && !document.querySelector('dialog[open]') ? calm + 1 : 0; if (calm < 3) return; clearInterval(going); box(''); goTo(z); }, 400);
+  }
+  const wish = new URLSearchParams(location.search).get('go'); if (wish) history.replaceState(null, '', location.pathname); if (wish || box()) goLater(wish || box());
+  navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'office-chat' && e.data.go) goLater(e.data.go); }); // もう開いているときに、端末のお知らせを押した
+
   window.officePlay = {
     invite, write, zones: () => zones, chips, picked, enter: (list, id) => { ring(list); const c = list.find(x => x.id === id); if (!c) return; if (c.from === Q.me() || c.who[Q.me()] === 'join') { Q.close(); O.goZone(c.zone); } else answer(c, 'join')(); }, busyZone: z => calls.some(c => c.zone === z), join: c => answer(c, 'join')(), again,
     init(d) { bonds = d.bonds ?? {}; letters = d.letters ?? []; zones = d.zones ?? {}; $('#ct-letter').hidden = !Q.has('letter'); mail(); photos(); $('#call span').textContent = '会議に呼ぶ'; $('#call').removeAttribute('aria-pressed'); $('#call').onclick = () => invite(); },
