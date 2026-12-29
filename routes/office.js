@@ -23,7 +23,7 @@ const { requireAuth, isSuperAdminUser } = require('../auth');
 const U = require('../utils/office');
 const push = require('../utils/office-push');
 const N = require('../utils/office-notify');
-const { isAnswer, ZONES } = require('../utils/office-play');
+const { isAnswer, ZONES, PUBLIC, SIZES } = require('../utils/office-play');
 const { ROOMS, NEAR, REACH, MAX_TALK } = require('../utils/office-talk');
 const F = require('../utils/office-features');
 
@@ -55,7 +55,7 @@ const wrap = (fn) => async (req, res) => {
 /** 閉じた機能の API を止める（ADR 074）。画面で隠すだけでなく、古い画面から押されても動かない */
 const gate = (key) => async (req, res, next) => { try { if (await F.isOpen(key)) return next(); } catch (e) { return next(e); } return res.status(410).json({ error: 'この機能は、いまお休みしています', closed: key }); };
 const members = async () => ok(await supabase.from('users').select('id, full_name, nickname').eq('is_active', true));
-const play = require('./office-play')(router, { wrap, ok, gate, isOnline: watching, isHere, noCall, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone), reserved: (zone, me) => book.reserved(zone, me) });   // 置き手紙・なかよし度・会議（ADR 066）
+const play = require('./office-play')(router, { wrap, ok, gate, isOnline: watching, isHere, noCall, members, barred: (me, zone) => talk.barred(me, zone), keepLock: (me) => talk.keep(me), locked: (zone) => talk.locked(zone), inside: (zone) => talk.inside(zone), reserved: (zone, me) => book.reserved(zone, me) });   // 置き手紙・なかよし度・会議（ADR 066）
 const talk = require('./office-talk')(router, { wrap, gate, online, isOnline, called: play.called, roomUrls: play.roomUrls });   // 近くで話す・部屋のロック（ADR 067）
 const quest = require('./office-quest')(router, { wrap, ok, gate, isOnline: watching, members, bond: play.bond, reach: play.reach, unlockAll: talk.unlockAll });   // クエストボード・機能のスイッチ（ADR 074）
 const book = require('./office-book')(router, { wrap, ok, gate, members, openCall: play.openCall, callsFor: play.callsFor });   // 会議の予約（ADR 086）
@@ -86,7 +86,7 @@ router.get('/state', wrap(async (req, res, me) => {
   // 「こんなキャラがほしい」の届け先（最高管理者）。判定に使うメールと役割は、画面へ返さない
   const maker = ok(await supabase.from('users').select('id, full_name, nickname, email, role').eq('is_active', true).eq('role', 'admin')).find((u) => isSuperAdminUser(u));
   res.json({
-    helper: maker && maker.id !== me ? { id: maker.id, name: U.callName(maker) } : null, me, last, closed, boss: isSuperAdminUser(req.user), unread: counts, push_key: keys.public_key, reactions: msg.TYPES, bonds, letters, zones: ZONES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
+    helper: maker && maker.id !== me ? { id: maker.id, name: U.callName(maker) } : null, me, last, closed, boss: isSuperAdminUser(req.user), unread: counts, push_key: keys.public_key, reactions: msg.TYPES, bonds, letters, zones: ZONES, places: PUBLIC, sizes: SIZES, talk: { rooms: ROOMS, near: NEAR, reach: REACH, max: MAX_TALK },
     members: users.map((u) => ({ id: u.id, name: U.callName(u), real: U.realName(u), char: by.get(u.id)?.char_id || null, code: by.get(u.id)?.char_code || '' })),
   });
 }));

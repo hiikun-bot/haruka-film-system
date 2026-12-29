@@ -106,6 +106,8 @@ module.exports = function officeTalk(router, { wrap, gate, online, isOnline, cal
     /** ロックの機能を閉じたとき：いまのロックも全部はずす */
     unlockAll() { locks.clear(); knocks.clear(); tellAll(); },
     locked: (zone) => locks.has(zone),
+    /** いま、その部屋にいる人 */
+    inside: (zone) => [...online].filter(([id, p]) => isOnline(id) && T.inRoom(zone, p)).map(([id]) => id),
     /** 近くにいるか。離れていれば、まわりに見せない個別チャットとして送る */
     close: (a, b) => isOnline(a) && isOnline(b) && T.canTalk(online.get(a), online.get(b)),
     say(m) {

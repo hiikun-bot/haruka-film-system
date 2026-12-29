@@ -83,6 +83,18 @@ test('会議に呼ぶ：呼ばれていない人には見えず、15分で消え
   expect((await call(A, '/calls', { to: [], zone: 'cafe' })).status).toBe(400); expect((await call(A, '/calls', { to: [B.id], zone: 'constructor' })).status).toBe(400);
   clock.mockReturnValue(Date.now() + P.CALL_MS + 1); expect((await call(A, '/sync', { ...pos, after: 0 })).calls).toEqual([]);
 });
+test('個室：人数で選ぶと空いている部屋が割り当てられ、定員・だれでも・使用中を守る（ADR 087）', async () => {
+  const at = (who, x, z) => call(who, '/sync', { ...pos, x, z, after: 0 }); const end = (id) => call(A, `/calls/${id}`, { answer: 'end' });
+  await at(A, 1, 2); await at(B, 1, 2); await at(C, 1, 2);
+  expect((await call(A, '/calls', { open: true, zone: 'duo' })).status).toBe(400); expect((await call(A, '/calls', { to: [B.id, C.id], zone: 'duo' })).error).toContain('2人まで'); for (const zone of ['solo', 'solo1']) expect((await call(A, '/calls', { to: [B.id], zone })).status).toBe(400);
+  await at(C, 43, -21.5);   // 関係のない人が 2人部屋A にいる
+  const c = (await call(A, '/calls', { to: [B.id], zone: 'duo' })).calls[0]; expect(c).toMatchObject({ zone: 'duo2', room: '2人部屋B' });
+  expect((await call(A, `/calls/${c.id}`, { answer: 'invite', to: [C.id] })).error).toContain('2人まで'); expect((await at(C, 43, -21.5)).calls).toEqual([]);
+  const d = (await call(C, '/calls', { to: [B.id], zone: 'duo' })).calls[0]; expect(d.zone).toBe('duo1'); await call(C, `/calls/${d.id}`, { answer: 'end' }); await end(c.id);
+  await at(C, 1, 2); await at(A, 43, 8.5); const e = (await call(A, '/calls', { to: [B.id], zone: 'duo' })).calls[0]; expect(e.zone).toBe('duo3');   // 自分がいる部屋を先に
+  await call(A, '/lock', { zone: 'duo3', on: true }); expect((await at(B, 1, 2)).locks).toEqual([{ zone: 'duo3', open: true }]); expect((await at(C, 1, 2)).locks).toEqual([{ zone: 'duo3', open: false }]); await end(e.id); await call(A, '/lock', { zone: 'duo3', on: false });
+  await at(A, 1, 2); await at(C, 32, 2); const q = (await call(A, '/calls', { to: [B.id], zone: 'quad' })).calls[0]; expect(q.zone).toBe('quad2'); expect((await call(C, '/calls', { to: [B.id], zone: 'quad2' })).status).toBe(409); await end(q.id); await at(C, 1, 2);
+});
 test('レベルの境目と、通話URLの形', () => {
   expect([0, 4, 5, 14, 15, 30, 49, 50, 999].map((n) => P.levelOf(n).level)).toEqual([1, 1, 2, 2, 3, 4, 4, 5, 5]);
   expect(P.levelOf(4).left).toBe(1); expect(P.levelOf(50).left).toBe(0);

@@ -41,19 +41,20 @@ module.exports = function officeBook(router, { wrap, ok, gate, members, openCall
   router.get('/book', gate('book'), wrap(async (req, res, me) => res.json(await mine(me))));
 
   router.post('/book', gate('book'), wrap(async (req, res, me) => {
-    const { at, min, zone } = req.body; const now = Date.now(); const note = req.body.note ? U.cleanBody(req.body.note) : ''; const open = req.body.open === true;
+    const { at, min } = req.body; const rooms = P.roomsFor(req.body.zone); const now = Date.now(); const note = req.body.note ? U.cleanBody(req.body.note) : ''; const open = req.body.open === true;
     const all = new Set((await members()).map((u) => u.id));
     const to = Array.isArray(req.body.to) ? [...new Set(req.body.to)].filter((id) => id !== me && all.has(id)) : [];
-    if (!Object.hasOwn(P.ZONES, String(zone)) || (!open && !to.length) || to.length > K.MAX_WHO || note === null || note.length > 60) return res.status(400).json({ error: '呼ぶ人と部屋を選んでください（20人まで・ひとことは60文字まで）' });
-    if (open && !(await F.isOpen('finger'))) return res.status(410).json({ error: '「だれでも呼ぶ」は、いまお休みしています' });
+    if (!rooms.length || (!open && !to.length) || to.length > K.MAX_WHO || note === null || note.length > 60) return res.status(400).json({ error: '誘う人と部屋を選んでください（20人まで・ひとことは60文字まで）' });
+    const issue = P.roomIssue(rooms, to.length + 1, open); if (issue) return res.status(400).json({ error: issue });
+    if (open && !(await F.isOpen('finger'))) return res.status(410).json({ error: '「みんなを誘う」は、いまお休みしています' });
     const t = K.checkTime(at, min, now); if (t.error) return res.status(400).json({ error: t.error });
     // 呼ぶ人なしの「だれでも」は、予約した本人だけを入れておく（表の決まりで空にできない。読むときに外す）
-    const row = { host_id: me, zone, open, note: note.replace(/\s*\n\s*/g, ' '), starts_at: iso(t.start), ends_at: iso(t.end), invitees: to.length ? to : [me], declined: [] };
+    const row = { host_id: me, zone: rooms[0], open, note: note.replace(/\s*\n\s*/g, ' '), starts_at: iso(t.start), ends_at: iso(t.end), invitees: to.length ? to : [me], declined: [] };
     const bad = await inTurn(async () => {
       const list = await live();
       if (list.filter((b) => b.host_id === me).length >= K.MAX_OPEN) return `予約できるのは、1人${K.MAX_OPEN}件までです`;
-      const hit = list.find((b) => b.zone === zone && K.overlaps(b, row));
-      if (hit) return `${P.ZONES[zone]}は、${K.when(hit.starts_at, hit.ends_at)}に予約が入っています。別の時刻か部屋を選んでください`;
+      const hitOf = (z) => list.find((b) => b.zone === z && K.overlaps(b, row)); const zone = rooms.find((z) => !hitOf(z)) || rooms[0]; row.zone = zone; const hit = hitOf(zone);   // 個室は、その時間に空いている部屋にする
+      if (hit) return rooms.length > 1 ? `${P.capOf(zone)}人部屋は、その時間は全部予約が入っています。別の時刻か部屋を選んでください` : `${P.ZONES[zone]}は、${K.when(hit.starts_at, hit.ends_at)}に予約が入っています。別の時刻か部屋を選んでください`;
       ok(await supabase.from('office_bookings').insert(row)); return null;
     });
     if (bad) return res.status(409).json({ error: bad });

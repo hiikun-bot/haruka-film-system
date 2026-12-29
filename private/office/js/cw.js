@@ -4,12 +4,12 @@
   const Q = window.officeChat, O = window.__office; if (!Q || !O) return;
   const $ = s => document.querySelector(s), URL_ = id => id ? 'https://www.chatwork.com/#!rid' + id : '';
   const back = new URLSearchParams(location.search).get('chatwork'); if (back) history.replaceState(null, '', location.pathname);
-  const SAY = { connected: 'Chatworkとつながりました！会議に呼ぶと、あなたの名前で届きます', denied: 'Chatworkとは、つないでいません', other: 'HFSに登録しているChatworkと、別のアカウントでした。ログインし直してから、もう一度お試しください', off: 'Chatworkとつなぐ準備が、まだできていません', retry: 'つなげませんでした。もう一度お試しください' };
+  const SAY = { connected: 'Chatworkとつながりました！ビデオ通話に誘うと、あなたの名前で届きます', denied: 'Chatworkとは、つないでいません', other: 'HFSに登録しているChatworkと、別のアカウントでした。ログインし直してから、もう一度お試しください', off: 'Chatworkとつなぐ準備が、まだできていません', retry: 'つなげませんでした。もう一度お試しください' };
   let d = null;
   const err = t => { $('#cw-err').textContent = t; };
   function paint() {
     const on = d.connected; $('#cw-btn').hidden = !d.ready || !Q.has('ping'); $('#cw-btn').textContent = on ? '💬 Chatwork：つながっています' : '💬 Chatworkとつなぐ';
-    $('#cw-lead').textContent = on ? '会議に呼ぶと、オフィスにいない人へ、あなたの名前で個別に届きます。' : 'つなぐと、会議に呼んだとき、オフィスにいない人へ、あなたの名前で個別に届きます。';
+    $('#cw-lead').textContent = on ? 'ビデオ通話に誘うと、オフィスにいない人へ、あなたの名前で個別に届きます。' : 'つなぐと、ビデオ通話に誘ったとき、オフィスにいない人へ、あなたの名前で個別に届きます。';
     $('#cw-go').hidden = on; $('#cw-off').hidden = !on; $('#cl-cw').textContent = !d.ready ? '' : on ? 'あなたの名前で届きます。' : 'あなたの名前で送るには、「仲間と部屋」の「Chatworkとつなぐ」を押してください。';
     $('#of-cw').hidden = d.room === undefined; if (d.room !== undefined) { $('#of-room').value = URL_(d.room); $('#of-room-s').textContent = d.room ? '個別に送れない人は、この部屋に宛先つきで出します。' : 'いまは出しません（今までどおり、個別にだけ送ります）。'; }
   }
