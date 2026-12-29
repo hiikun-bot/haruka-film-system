@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>会議で使うマップを選ぶ｜HARUKA FILM</title>
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<style>
+.pick{max-width:640px;margin:0 auto;padding:24px 20px 60px}.pick h1{font-size:20px;margin:0 0 6px}.pick>p{margin:0 0 16px;color:var(--slate);font-size:13px;line-height:1.8}
+.pick #q{width:100%;box-sizing:border-box;background:#fff}#rows{display:grid;gap:8px;margin-top:8px}
+#rows button{all:unset;box-sizing:border-box;cursor:pointer;display:block;width:100%;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+#rows button:hover,#rows button:focus-visible{border-color:var(--deep);background:var(--mist)}#rows b{display:block;overflow-wrap:anywhere}#rows span{font-size:12px;color:var(--slate)}
+</style>
+</head>
+<body>
+<main class="pick">
+  <h1>会議で使うマップを選ぶ</h1>
+  <p id="msg" role="status">選んだ1枚だけを、このMacの会議用マップにつなぎます。会議中に増えた枝も、このマップに保存されます。</p>
+  <input id="q" type="search" placeholder="題名でさがす" aria-label="題名でさがす">
+  <div id="rows"></div>
+</main>
+<script src="link.js"></script>
+</body>
+</html>
