@@ -1,7 +1,7 @@
 // office_* テーブルだけの、メモリ上の見本 DB（supabase-js の使っている書き方だけをまねる）
 const { randomUUID } = require('crypto');
 module.exports = function fakeDb(users) {
-  const T = { users, office_profiles: [], office_messages: [], office_message_images: [], office_message_reactions: [], office_reads: [], office_push_subscriptions: [], office_push_keys: [], office_letters: [], office_bonds: [], office_bond_log: [], office_rooms: [], office_quests: [], office_quest_helpers: [], office_daily: [], system_settings: [], user_oauth_tokens: [] };
+  const T = { users, office_profiles: [], office_messages: [], office_message_images: [], office_message_reactions: [], office_reads: [], office_push_subscriptions: [], office_push_keys: [], office_letters: [], office_bonds: [], office_bond_log: [], office_rooms: [], office_quests: [], office_quest_helpers: [], office_bookings: [], office_daily: [], system_settings: [], user_oauth_tokens: [] };
   const KEY = { office_profiles: ['user_id'], office_reads: ['user_id', 'peer'], office_push_subscriptions: ['endpoint'], office_push_keys: ['id'], office_rooms: ['zone'], office_quest_helpers: ['quest_id', 'user_id'], office_daily: ['user_id', 'day'], office_message_images: ['message_id'], office_message_reactions: ['message_id', 'user_id', 'type'], system_settings: ['key'], user_oauth_tokens: ['user_id', 'provider', 'scope_key'] };
   let id = 0;
   // 'a.is.null,and(b.eq.1,c.eq.2)' を条件の関数にする
@@ -21,7 +21,7 @@ module.exports = function fakeDb(users) {
         const old = KEY[t] && T[t].find((r) => KEY[t].every((k) => r[k] === arg[k]));
         if (old && act === 'insert') return { data: null, error: { code: '23505', message: 'duplicate' } };
         if (old) { if (!opt?.ignoreDuplicates) Object.assign(old, arg); return { data: [old], error: null }; }
-        const row = { ...arg, ...(['office_messages', 'office_letters', 'office_quests'].includes(t) ? { id: ++id, created_at: new Date(Date.now()).toISOString() } : {}) }; T[t].push(row);
+        const row = { ...arg, ...(['office_messages', 'office_letters', 'office_quests', 'office_bookings'].includes(t) ? { id: ++id, created_at: new Date(Date.now()).toISOString() } : {}) }; T[t].push(row);
         return { data: one ? pick(row) : [pick(row)], error: null };
       }
       let rows = T[t].filter((r) => f.every((g) => g(r)));

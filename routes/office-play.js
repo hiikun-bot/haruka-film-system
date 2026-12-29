@@ -24,7 +24,7 @@ const tickets = new Map(); // `会議の id:user_id` → {url, ticket, at} ま�
 const pinged = new Map();  // `種類:user_id` → 最後に Chatwork で知らせた時刻（同じ人へ続けて送らない）
 let rooms = null; let roomsAt = 0;
 
-module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere, noCall, members, barred, keepLock, locked }) {
+module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere, noCall, members, barred, keepLock, locked, reserved }) {
   /** なかよし度を足す。失敗しても、手紙やチャットそのものは止めない */
   async function bond(user, peer, kind) {
     if (!(await F.isOpen('bond'))) return;
@@ -136,6 +136,8 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     await callsFor(me);   // 期限切れを片づける
     if ([...calls.values()].some((c) => c.zone === zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いま使われています。別の部屋を選んでください` });
     if (barred(me, zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いまロック中です。別の部屋を選んでください` });
+    const held = await reserved(zone, me); if (held) return res.status(409).json({ error: `${P.ZONES[zone]}は、${held}に予約が入っています。別の部屋を選んでください` });
+    if ([...calls.values()].some((c) => c.zone === zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いま使われています。別の部屋を選んでください` });   // 予約を見ているあいだに、だれかがひらいたとき
     if ([...calls.values()].some((c) => c.from === me)) return res.status(409).json({ error: 'ほかの会議に呼んでいる途中です。先にそちらを終わりにしてください' });
     const c = { id: randomUUID(), from: me, zone, note, at: now, open, who: open ? { [me]: 'join' } : Object.fromEntries(to.map((id) => [id, 'wait'])), seen: { [me]: now } };
     if (open) quit(me);
@@ -195,5 +197,15 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
   /** その部屋の会議に呼ばれているか（ロック中でも入ってよい人） */
   const called = (me, zone) => [...calls.values()].some((c) => c.zone === zone && P.isLive(c, Date.now()) && (c.from === me || !!c.who[me]));
 
-  return { bond, reach, levels, letters, callsFor, called, inCall, leave, roomUrls };
+  /** 予約した会議をひらく（ADR 086）。もうひらいていれば、それを返す。だれが先に来ても、呼んだ人は予約した人 */
+  function openCall(b, to, me) {
+    const now = Date.now(); for (const c of calls.values()) if (!P.isLive(c, now)) calls.delete(c.id);
+    const was = [...calls.values()].find((c) => c.booking === b.id);
+    if (was) { if (me && me !== b.host_id && !was.who[me]) was.who[me] = 'wait'; return was; }
+    if ([...calls.values()].some((c) => c.zone === b.zone)) return { error: `${P.ZONES[b.zone]}は、まだ前の会議で使われています。終わるまで、少し待ってください` };
+    const c = { id: randomUUID(), booking: b.id, from: b.host_id, zone: b.zone, note: b.note, at: now, open: false, who: Object.fromEntries([...new Set([...to, ...(me && me !== b.host_id ? [me] : [])])].map((id) => [id, 'wait'])), seen: { [b.host_id]: now } };
+    calls.set(c.id, c); return c;
+  }
+
+  return { openCall, bond, reach, levels, letters, callsFor, called, inCall, leave, roomUrls };
 };

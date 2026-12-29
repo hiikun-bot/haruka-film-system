@@ -16,6 +16,8 @@ function callName(u) {
   const full = String((u && u.full_name) || '').trim();
   return nick || full.split(/[\s　]+/)[0] || 'メンバー';
 }
+/** あだ名があるときの本名（名前でさがす・「あだ名（本名）」と出すため）。あだ名が無い・同じときは空 */
+function realName(u) { const full = String((u && u.full_name) || '').trim(); return String((u && u.nickname) || '').trim() && full !== callName(u) ? full : ''; }
 const withSan = (n) => (/(さん|ちゃん|くん)$/.test(n) ? n : n + 'さん');
 
 /** 本文。前後の空白を落とし、空・長すぎは null */
@@ -74,4 +76,4 @@ function appBase(env = process.env) {
   return host ? `https://${host}` : '';
 }
 
-module.exports = { appBase, MAX_BODY, ONLINE_MS, HIDE_MS, isUuid, callName, withSan, cleanBody, cleanState, jst, canAnnounce, countUnread, cleanSubscription };
+module.exports = { realName, appBase, MAX_BODY, ONLINE_MS, HIDE_MS, isUuid, callName, withSan, cleanBody, cleanState, jst, canAnnounce, countUnread, cleanSubscription };

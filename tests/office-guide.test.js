@@ -10,7 +10,7 @@ const html = read('public/guide-office.html');
 const text = html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, '');
 
 // 機能のスイッチごとに、ガイドに必ず出てくる言葉。機能を足したら、ガイドに書いてから、ここにも足す
-const WORDS = { quest: 'クエストボード', letter: '置き手紙', screen: '作品スクリーン', tree: 'みんなの木', finger: 'この指とまれ', lock: 'ロックをかける', bond: 'なかよし度', care: '応援係', tap: '肩をたたく', invite: '場所つきのURL', daily: '机に毎日ひとつ届く', window: 'オフィスの窓', ask: 'ちょっと聞く', ping: 'Chatwork' };
+const WORDS = { quest: 'クエストボード', letter: '置き手紙', screen: '作品スクリーン', tree: 'みんなの木', finger: 'この指とまれ', lock: 'ロックをかける', bond: 'なかよし度', care: '応援係', tap: '肩をたたく', invite: '場所つきのURL', daily: '机に毎日ひとつ届く', window: 'オフィスの窓', book: '会議の予約', ask: 'ちょっと聞く', ping: 'Chatwork' };
 
 test('歩いて行ける部屋・鍵つきの部屋が、全部ガイドに書いてある', () => {
   const src = read('private/office/js/office.js');
