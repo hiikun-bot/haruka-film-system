@@ -47,7 +47,9 @@
   }
   function menu(anchor, items) {
     const m = $('menu'); m.innerHTML = '';
-    for (const [label, fn, cls] of items.filter(Boolean)) {
+    for (const item of items.filter(Boolean)) {
+      if (item instanceof Element) { m.append(item); continue; }
+      const [label, fn, cls] = item;
       const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
       b.onclick = () => { m.hidden = true; fn(); }; m.append(b);
     }
@@ -55,7 +57,7 @@
     const r = anchor.getBoundingClientRect();
     m.style.top = Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8) + 'px';
     m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
-    m.firstChild.focus();
+    m.querySelector('button').focus();
   }
   document.addEventListener('pointerdown', e => { if (!$('menu').contains(e.target)) $('menu').hidden = true; }, true);
 
@@ -311,7 +313,7 @@
     document.querySelector('[data-act=undo]').disabled = !undo.length;
     document.querySelector('[data-act=redo]').disabled = !redo.length;
     const cnt = picking ? chosen().length : 0;
-    for (const a of ['done', 'up', 'down', 'del']) document.querySelector(`[data-act=${a}]`).disabled = picking && !cnt;
+    for (const a of ['done', 'mark', 'up', 'down', 'del']) document.querySelector(`[data-act=${a}]`).disabled = picking && !cnt;
     $('t-n').textContent = `${cnt}個`;
     if (view === 'list') return drawList();
     const live = new Set();
@@ -329,7 +331,7 @@
       const cls = ['n', 'd' + Math.min(d, 2), (n.id === sel || picked().has(n.id)) && 'sel', n.done && 'done', !n.t && 'empty', n.fold && 'folded', isEd && 'editing'].filter(Boolean).join(' ');
       if (el.className !== cls) el.className = cls;
       const text = n.t || (isEd ? '\u200b' : '（文字なし）');
-      const html = `<span class="tx">${esc(text)}${/\n$/.test(text) ? '\u200b' : ''}</span>`
+      const html = `<span class="tx${n.hl ? ' hl ' + n.hl : ''}">${esc(text)}${/\n$/.test(text) ? '\u200b' : ''}</span>`
         + (n.note || n.link ? `<span class="mk">${n.note ? '<span>メモ</span>' : ''}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener" title="${esc(n.link)}">リンク</a>` : ''}</span>` : '')
         + (n.c.length && d ? `<button class="fold" tabindex="-1" aria-label="${n.fold ? 'ひらく' : 'たたむ'}">${n.fold ? n.c.length : '−'}</button>` : '')
         + (ro() ? '' : `<button class="plus in${n.c.length && d ? ' far' : ''}" data-add="child" tabindex="-1" title="この中に足す" aria-label="この中に足す">＋</button>${d ? '<button class="plus next" data-add="sibling" tabindex="-1" title="この下に足す" aria-label="この下に足す">＋</button>' : ''}`);
@@ -371,7 +373,7 @@
       if (!p) return;
       const text = listEdit && listEdit.id === n.id
         ? `<textarea class="rt" rows="1" maxlength="${M.MAX_TEXT}" aria-label="項目の文字">${esc(n.t)}</textarea>`
-        : `<span class="rt">${esc(n.t || '（文字なし）')}</span>`;
+        : `<span class="rt">${n.hl ? `<span class="hl ${n.hl}">` : ''}${esc(n.t || '（文字なし）')}${n.hl ? '</span>' : ''}</span>`;
       rows.push(`<div class="row l${d}${n.done ? ' done' : ''}${on.has(n.id) ? ' on' : ''}" data-id="${esc(n.id)}" data-d="${d}" style="${colorStyle(n.id)};--indent:${Math.min(d - 1, 8)}">${ro() ? '' : '<span class="grip" title="つかんで動かす" aria-hidden="true"></span>'}${picking ? `<button class="pk" aria-pressed="${on.has(n.id)}" aria-label="${esc(n.t || '（文字なし）')}を選ぶ"></button>` : ''}<input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}">${text}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}${ro() ? '' : `<button data-plus title="${d === 1 ? 'この中に足す' : 'この下に足す'}" aria-label="${d === 1 ? 'この中に足す' : 'この下に足す'}">＋</button>`}</div>`);
     });
     $('list').innerHTML = `<div class="li-in"><div class="li-head"><h2>${esc(doc.data.t)}</h2>${ro() || picking || !doc.data.c.length ? '' : '<button class="btn small line" data-pick>選ぶ</button>'}</div>${rows.join('')}${ro() ? '' : '<button class="btn small line" data-top>＋ 見出しを足す</button>'}</div>`;
@@ -577,6 +579,23 @@
 
   /** 選んでいる項目を文章にする */
   const outline = () => (picked().size ? M.toOutline({ t: '', c: chosen(true).map(id => find(id).n) }).replace(/^\n/, '') : M.toOutline(find(sel).n));
+  /** メニューの中の「マーカー ● ● ●」。引いてある色をもう一度押すと消える */
+  function markRow(tail) {
+    const row = document.createElement('div'), name = document.createElement('span'), all = chosen().map(i => find(i).n);
+    row.className = 'marks'; name.textContent = 'マーカー' + tail; row.append(name);
+    for (const [k, label] of [['y', '黄'], ['p', 'ピンク'], ['b', '青']]) {
+      const b = document.createElement('button'), on = all.length > 0 && all.every(n => n.hl === k);
+      b.className = k; b.title = on ? `${label}のマーカーを消す` : `${label}のマーカーを引く`;
+      b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', on);
+      b.onclick = () => { $('menu').hidden = true; setMark(on ? '' : k); focusEd(); };
+      row.append(b);
+    }
+    return row;
+  }
+  function setMark(k) {
+    const ns = chosen().map(id => find(id).n); if (ro() || !ns.length) return;
+    mark(); ns.forEach(n => { if (k) n.hl = k; else delete n.hl; }); changed(); draw();
+  }
   /** 右クリックのメニュー。まとめて選んだ項目の上なら、全部に効くものだけを出す */
   function nodeMenu(id, x, y) {
     if (!find(id)) return;
@@ -589,6 +608,7 @@
       w && !many && ['文字を直す', () => startEdit()],
       !many && (w || n.note || n.link) && ['メモ・リンク', openSide],
       w && all.length && [(all.every(i => i.done) ? 'チェックを外す' : 'チェック') + tail, then(toggleDone)],
+      w && all.length && markRow(tail),
       ['コピー' + tail, then(() => navigator.clipboard.writeText(outline()).then(() => toast('文章としてコピーしました'), () => toast('コピーできませんでした')))],
       w && all.length && ['消す' + tail, then(remove), 'bad'],
     ]);
@@ -709,6 +729,7 @@
   const acts = {
     pick: togglePicking,
     child: () => add('child'), sibling: () => add('sibling'), edit: () => startEdit(), note: () => openSide(), done: toggleDone,
+    mark: () => (chosen().length ? menu(document.querySelector('[data-act=mark]'), [markRow(picked().size ? `（${picked().size}個）` : '')]) : toast('マーカーを引く項目を選んでください')),
     up: () => move(-1), down: () => move(1), del: remove, undo: () => step(undo, redo), redo: () => step(redo, undo),
   };
   // 押したときに入力欄の焦点を奪わない（文字を打っている途中でも続けて使える）
@@ -716,7 +737,7 @@
   $('tools').onclick = e => {
     const a = e.target.closest('[data-act]')?.dataset.act; if (!a) return;
     if (a !== 'edit') commit();
-    acts[a](); if (a !== 'note') focusEd();
+    acts[a](); if (a !== 'note' && a !== 'mark') focusEd();
   };
 
   document.addEventListener('keydown', e => {
