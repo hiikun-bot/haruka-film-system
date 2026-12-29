@@ -167,6 +167,21 @@ describe('API', () => {
     expect(r.status).toBe(200); expect(r.body.slice(0, 5).toString()).toBe('%PDF-');
     expect((await call('/bad/pdf')).status).toBe(404);
   });
+  test('PDF: 振込先は、明細が何行でも2ページに割れない', async () => {
+    const PDFDocument = require('pdfkit'); const { renderClientDocumentPdf } = require('../utils/client-document-pdf');
+    const bank = ['見本銀行 見本支店', '普通 0000000', 'カ）ミホン']; const text = PDFDocument.prototype.text; let at = {}; let page = 0;
+    const add = PDFDocument.prototype.addPage;
+    PDFDocument.prototype.addPage = function (...a) { page++; return add.apply(this, a); };
+    PDFDocument.prototype.text = function (t, ...a) { if (['振込先', ...bank].includes(t)) at[t] = page; return text.call(this, t, ...a); };
+    try {
+      for (let n = 1; n <= 40; n++) {
+        at = {}; page = 0;
+        const items = Array.from({ length: n }, (_, i) => ({ name: `品目${i}`, quantity: 1, unit: '式', unit_price: 1000, tax_rate: 10 })); const t = C.computeTotals(items);
+        await renderClientDocumentPdf({ kind: 'invoice', number: '20260131-1', client_name: '見本商事', issue_date: '2026-01-31', due_date: '2026-02-28', items, ...t, issuer: { name: '見本', bank_text: bank.join('\n') } });
+        expect(Object.keys(at)).toHaveLength(4); expect(new Set(Object.values(at)).size).toBe(1);
+      }
+    } finally { PDFDocument.prototype.text = text; PDFDocument.prototype.addPage = add; }
+  });
 });
 
 describe('統計', () => {

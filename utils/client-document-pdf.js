@@ -20,7 +20,7 @@ async function renderClientDocumentPdf(d) {
   const chunks = []; doc.on('data', c => chunks.push(c));
   const done = new Promise((res, rej) => { doc.on('end', () => res(Buffer.concat(chunks))); doc.on('error', rej); });
   doc.registerFont('jp', FONT_REGULAR); doc.registerFont('jpb', FONT_BOLD);
-  const L = 46; const W = doc.page.width - 92; const R = L + W; const BOTTOM = doc.page.height - 60;
+  const L = 46; const W = doc.page.width - 92; const R = L + W; const BOTTOM = doc.page.height - 60; const BLOCK_BOTTOM = doc.page.height - 44; // 最後のかたまりは下の余白ぎりぎりまで使う
   let y = 44;
   const font = (o) => doc.font(o.bold ? 'jpb' : 'jp').fontSize(o.size || 9.5).fillColor(o.color || INK);
   const height = (s, w, o = {}) => { font(o); return doc.heightOfString(String(s || ' '), { width: w }); };
@@ -90,8 +90,13 @@ async function renderClientDocumentPdf(d) {
   if (reduced) { space(16); put('※は軽減税率（8%）の対象です', L, y, W, { size: 8.5 }); y += 16; }
   const block = (h, s) => {
     if (!s) return;
-    y += 12; space(34); put(h, L, y, W, { bold: true, color: '#0a7f80' }); y += 17;
-    for (const line of String(s).split('\n')) { const lh = height(line, W, { size: 9 }); space(lh); put(line, L, y, W, { size: 9 }); y += lh + 1; }
+    // 振込先や備考が途中で切れて、口座番号だけ次のページに落ちないよう、1ページに入る長さならまとめて送る
+    const lines = String(s).split('\n').map(line => [line, height(line, W, { size: 9 })]);
+    const all = 17 + lines.reduce((n, [, lh]) => n + lh + 1, 0);
+    y += 12;
+    if (y + all > BLOCK_BOTTOM) space(50 + all <= BLOCK_BOTTOM ? doc.page.height : 34);
+    put(h, L, y, W, { bold: true, color: '#0a7f80' }); y += 17;
+    for (const [line, lh] of lines) { if (y + lh > BLOCK_BOTTOM) space(doc.page.height); put(line, L, y, W, { size: 9 }); y += lh + 1; }
   };
   if (d.kind === 'invoice') block('振込先', iss.bank_text);
   block('備考', d.note);
