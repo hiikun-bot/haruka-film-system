@@ -7,8 +7,11 @@
   const box = $('#tb'), log = $('#tb-log'), input = $('#tb-in'), lockBtn = $('#lock-btn'), name = id => Q.san(Q.nameOf(id));
   const QUICK = ['👍', 'なるほど！', 'ありがとう！', 'あとで返しますね'];
   let cfg = null, peer = null, lines = [], heard = null, quiet = 0, locks = [], last = 0, busy = false, noteKey = '';
-  const seen = new Set(), room = () => { const [x, z] = O.pos(); return Object.keys(cfg?.rooms ?? {}).find(k => { const b = cfg.rooms[k].box; return x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3]; }) ?? null; };
+  const seen = new Set(), room = ([x, z] = O.pos()) => Object.keys(cfg?.rooms ?? {}).find(k => { const b = cfg.rooms[k].box; return x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3]; }) ?? null;
   const lockOf = z => locks.find(l => l.zone === z), free = () => $('#chat').hidden && !document.querySelector('dialog[open]') && !O.picking() && !O.talking() && !window.officeGuide?.pending();
+
+  // 話せる近さ：そばにいるか、同じ部屋の中（作戦会議室は、向かいの席でも話せる）。サーバーの close と同じ決まり
+  const reachable = id => O.far(id) <= cfg.reach || (!!room() && room() === room(O.spot(id) ?? [NaN, NaN])); let later = null;
 
   function draw() { // 直近だけを、LINE のように左右に並べる
     const rows = peer ? lines : heard?.rows ?? [];
@@ -20,7 +23,7 @@
   }
   function show(on) { box.hidden = !on; document.body.classList.toggle('chatting', on); }
   async function open(id, focus = true) {
-    if (!cfg || O.far(id) > cfg.reach) { close(); Q.open(id); return; }
+    if (!cfg || !reachable(id)) { close(); Q.open(id); return; }
     Q.close(); if (peer !== id) { lines = []; input.value = ''; } peer = id; heard = null; noteKey = ''; box.classList.remove('listen'); $('#tb-title').textContent = name(id); show(true); O.buddy(id, focus); draw(); note(); if (focus && matchMedia('(pointer:fine)').matches) input.focus();
     try { // きょう話した続きが分かるように、30分以内のやりとりだけ出す
       const d = await Q.api('/messages?peer=' + id); if (peer !== id) return; const had = new Set(lines.map(m => m.id));
@@ -105,7 +108,7 @@
     for (const t of d.talks ?? []) {
       if (seen.has(t.id)) continue; seen.add(t.id); if (t.from === me) continue; last = Date.now();
       O.speak(t.from, t.body ?? '🔒 …', t.body == null);
-      if (t.to === me) { O.face(t.from); if (!peer && free() && !O.hush()) open(t.from, false); if (peer === t.from) add({ id: t.id, from: t.from, body: t.body }); }
+      if (t.to === me) { O.face(t.from); if (!peer && !O.hush()) { if (free()) open(t.from, false); else if ($('#chat').hidden) later = { id: t.from, at: Date.now() }; } if (peer === t.from) add({ id: t.id, from: t.from, body: t.body }); }
       else if (t.body != null && !peer && !O.hush() && Date.now() > quiet && free()) { // 通りかかった人にも、ふたりの会話が見える
         const pair = [t.from, t.to].sort().join(); if (heard?.pair !== pair) heard = { pair, rows: [] }; heard.rows.push({ id: t.id, from: t.from, body: t.body }); heard.at = Date.now();
         $('#tb-title').textContent = `💬 ${name(t.from)}と${name(t.to)}`; $('#tb-join').textContent = '話しかける'; $('#tb-note').textContent = '近くの話し声が聞こえています'; noteKey = ''; box.classList.add('listen'); show(true); draw();
@@ -113,7 +116,8 @@
     }
   }
   setInterval(() => {
-    if (!cfg || document.hidden) return; suites(); drawLock(); if (peer) { note(); if (O.far(peer) > cfg.reach) { O.toast(`${name(peer)}から離れたので、会話をとじました`); close(); } else if (!$('#chat').hidden || O.picking()) close(); }
+    if (!cfg || document.hidden) return; suites(); drawLock(); if (peer) { note(); if (!reachable(peer)) { O.toast(`${name(peer)}から離れたので、会話をとじました`); close(); } else if (!$('#chat').hidden || O.picking()) close(); }
+    if (later && (peer || !$('#chat').hidden || Date.now() - later.at > 120000)) later = null; else if (later && free() && reachable(later.id)) { const { id } = later; later = null; open(id, false); } // 確認画面などを閉じたら、話しかけられた会話をひらく
     if (heard && (Date.now() - heard.at > 20000 || !free() || !heard.pair.split(',').some(id => O.far(id) <= cfg.near + 2))) close();
   }, 500);
 

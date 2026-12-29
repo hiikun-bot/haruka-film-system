@@ -30,13 +30,13 @@ const overlaps = (a, b) => Date.parse(a.starts_at) < Date.parse(b.ends_at) && Da
 /** Google カレンダーに登録するリンク */
 function calUrl(b, room, url) {
   const f = (t) => wall(t).toISOString().slice(0, 19).replace(/[-:]/g, '');
-  return `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: 'TEMPLATE', text: `HARUKA FILM 会議（${room}）`, dates: `${f(b.starts_at)}/${f(b.ends_at)}`, ctz: 'Asia/Tokyo', details: `${b.note ? `${b.note}\n` : ''}バーチャルオフィスの「${room}」に集まります。\n時間になったら、ここから入ってください。\n${url}`, location: url })}`;
+  return `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: 'TEMPLATE', text: `HARUKA FILM 会議（${room}）`, dates: `${f(b.starts_at)}/${f(b.ends_at)}`, ctz: 'Asia/Tokyo', details: `${b.note ? `${b.note}\n` : ''}バーチャルオフィスの「${room}」に集まります。\n時間になったら、ここから「${room}」に入ってください。\n${url}`, location: url })}`;
 }
 /** 送る文。from が空なら、予約した本人の名前で届く文。1 行に 1 文。open=true は全体チャット用で、ひとことを書かない */
-const say = (to, head, b, room, tail, open) => `${to}\n${head}\n\n日時：${when(b.starts_at, b.ends_at)}\n場所：バーチャルオフィスの「${room}」${b.note && !open ? `\n内容：${b.note}` : ''}\n\n${tail}`;
+const say = (to, head, b, room, tail, open) => `${to}\n${head}\n\n日時：${when(b.starts_at, b.ends_at)}\n場所：バーチャルオフィスの「${room}」${b.open ? '\n参加：☝️ だれでもOK' : ''}${b.note && !open ? `\n内容：${b.note}` : ''}\n\n${tail}`;
 const SENT = '\n（バーチャルオフィスから送っています）';
-const bookText = (to, from, b, room, url, open) => say(to, from ? `${from}が、会議の予約をしました！` : '会議の予約をしました！', b, room, `時間になったら、ここから入ってください。\n${url}\n\n📅 カレンダー登録：${calUrl(open ? { ...b, note: '' } : b, room, url)}\n\nむずかしいときは、オフィスの「会議の予約」から知らせてください😊${from ? '' : SENT}`, open);
+const bookText = (to, from, b, room, url, open) => say(to, from ? `${from}が、会議の予約をしました！` : '会議の予約をしました！', b, room, `時間になったら、ここから「${room}」に入ってください。\n${url}\n\n📅 カレンダー登録：${calUrl(open ? { ...b, note: '' } : b, room, url)}\n\nむずかしいときは、オフィスの「会議の予約」から知らせてください😊${from ? '' : SENT}`, open);
 const cancelText = (to, from, b, room, open) => say(to, from ? `${from}が予約した会議は、とりやめになりました。` : '予約していた会議を、とりやめにします。', b, room, 'カレンダーに登録していたら、消しておいてください🙏' + (from ? '' : SENT), open);
-const remindText = (to, b, room, url) => say(to, 'もうすぐ、会議の時間です！', b, room, `ここから入ってください。\n${url}`, false);
+const remindText = (to, b, room, url) => say(to, 'もうすぐ、会議の時間です！', b, room, `ここから「${room}」に入ってください。\n${url}`, false);
 
 module.exports = { MINUTES, DAYS, MAX_OPEN, MAX_WHO, REMIND_MS, HOLD_MS, parseAt, checkTime, hm, when, overlaps, calUrl, bookText, cancelText, remindText };

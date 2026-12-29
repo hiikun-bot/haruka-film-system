@@ -142,3 +142,7 @@ test('鍵つきの部屋：1人部屋に鍵をかけると、ほかの人はノ�
   await at(A, ...DUO); await call(A, '/lock', { zone: 'duo1', on: true });
   expect((await call(B, '/knock', { zone: 'duo1', on: true })).knock).toMatchObject({ zone: 'duo1', state: 'wait' });
 });
+test('作戦会議室の向かいの席（9より遠い）でも、同じ部屋の中なら吹き出しで話せる。部屋の外の遠い人とは話せない', async () => {
+  await at(A, 0, -21.5); await at(B, 0, -8.9); expect((await talk(A, B)).near).toBe(true); expect((await at(B, 0, -8.9)).talks).toHaveLength(1);
+  await at(C, 0, 5); expect((await talk(A, C)).near).toBe(false); await at(C, ...YARD); await at(B, 8, 21); expect((await talk(C, B)).near).toBe(false);
+});

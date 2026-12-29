@@ -104,8 +104,8 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
    *  夜 22 時〜朝 8 時は送らない・同じ人へは 10 分に 1 回まで・届かないときも管理者へは転送しない。話の中身と通話 URL は書かない */
   async function summon(user, c, to) {
     const who = U.withSan(U.callName(user)); const room = P.ZONES[c.zone];
-    push.pushTo(to.filter((id) => !isOnline(id)), { title: `${who}が会議に呼んでいます`, body: `${room}${c.note ? `「${c.note}」` : ''}`, tag: 'office-call', url: '/office/' });
-    await reach('call', P.PING_MS, to, null, (rows, url) => sendCall(user, rows, room, url));   // 本人の名前 → 全体チャット → 今までどおり（ADR 075）
+    push.pushTo(to.filter((id) => !isOnline(id)), { title: `${who}が会議に呼んでいます`, body: `${room}${c.note ? `「${c.note}」` : ''}`, tag: 'office-call', url: P.roomPath(c.zone) });
+    await reach('call', P.PING_MS, to, null, (rows) => sendCall(user, rows, room, U.appBase() + P.roomPath(c.zone)));   // 本人の名前 → 全体チャット → 今までどおり（ADR 075）
   }
   /** オフィスにいない人へ、Chatwork（なければ Slack）の個別で知らせる。all を渡すと、送り方をまるごと任せる。key は「同じ知らせ」を見分ける名前 */
   async function reach(kind, gap, to, text, all, key = kind) {
@@ -117,7 +117,7 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     try {
       const rows = ok(await supabase.from('users').select('id, full_name, nickname, chatwork_dm_id, chatwork_direct_room_id, slack_dm_id').in('id', await N.wanting(far, kind)).eq('is_active', true));
       if (!rows.length) return;
-      if (all) return await all(rows, `${base}/office/`);
+      if (all) return await all(rows);
       for (const u of rows) {
         const body = text(U.withSan(U.callName(u)), `${base}/office/`);
         const r = await notifyMember(u, { chatwork: body, slack: body }, { privateOnly: true, noForward: true });
@@ -169,7 +169,7 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     }
     if (answer === 'end' && c.from === me) calls.delete(c.id);
     else if (answer === 'here') { if (c.who[me] === 'join' || c.from === me) keepLock(me); }   // 時刻は callsFor で付いている
-    else if (c.open && answer === 'later') { delete c.who[me]; if (!Object.keys(c.who).length) calls.delete(c.id); }
+    else if (c.open && answer === 'later') { delete c.who[me]; tidy(c); }
     else if (c.open && answer === 'join' && c.who[me] !== 'join') { quit(me); c.who[me] = 'join'; c.seen[me] = Date.now(); for (const id of Object.keys(c.who)) if (id !== me && c.who[id] === 'join') await bond(me, id, 'meet'); }
     else if (c.open && answer === 'join') c.seen[me] = Date.now();
     else if ((answer === 'join' || answer === 'later') && c.who[me]) {
@@ -189,21 +189,23 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
 
   async function shyText(ids) { const by = new Map((await members()).map((u) => [u.id, u])); return `${ids.map((id) => U.withSan(U.callName(by.get(id)))).join('・')}は、いま会議には呼べません。まずはチャットで声をかけてみましょう`; }
   /** 会議に参加しているか（名札に「通話中」と出す） */
-  const inCall = (id) => [...calls.values()].some((c) => P.isLive(c, Date.now()) && (c.who[id] === 'join' || (c.from === id && Object.values(c.who).includes('join'))));
+  const inCall = (id) => [...calls.values()].some((c) => P.isLive(c, Date.now()) && (c.who[id] === 'join' || (c.from === id && !c.open && Object.values(c.who).includes('join'))));
   /** ほかの「この指とまれ」から抜ける（同時に入れるのは 1 つ） */
-  function quit(me) { for (const c of calls.values()) if (c.open && c.who[me]) { delete c.who[me]; if (!Object.keys(c.who).length) calls.delete(c.id); } }
+  function quit(me) { for (const c of calls.values()) if (c.open && c.who[me]) { delete c.who[me]; tidy(c); } }
+  /** だれもいなくなった「この指とまれ」を片づける。予約からひらいたものは、来る人を待つ */
+  function tidy(c) { if (!Object.keys(c.who).length && !(c.booking && P.isLive(c, Date.now()))) calls.delete(c.id); }
   /** オフィスを閉じた。通話には残っていることがあるので、5 分だけ待つ */
   function leave(me) { for (const c of calls.values()) if (c.who[me] === 'join') c.seen[me] = Math.min(c.seen[me] || 0, Date.now() - P.LIVE_MS + 5 * 60000); }
   /** その部屋の会議に呼ばれているか（ロック中でも入ってよい人） */
   const called = (me, zone) => [...calls.values()].some((c) => c.zone === zone && P.isLive(c, Date.now()) && (c.from === me || !!c.who[me]));
 
-  /** 予約した会議をひらく（ADR 086）。もうひらいていれば、それを返す。だれが先に来ても、呼んだ人は予約した人 */
+  /** 予約した会議をひらく（ADR 086）。もうひらいていれば、それを返す。だれが先に来ても、呼んだ人は予約した人。open は「☝️ だれでも」＝この指とまれ */
   function openCall(b, to, me) {
     const now = Date.now(); for (const c of calls.values()) if (!P.isLive(c, now)) calls.delete(c.id);
     const was = [...calls.values()].find((c) => c.booking === b.id);
     if (was) { if (me && me !== b.host_id && !was.who[me]) was.who[me] = 'wait'; return was; }
     if ([...calls.values()].some((c) => c.zone === b.zone)) return { error: `${P.ZONES[b.zone]}は、まだ前の会議で使われています。終わるまで、少し待ってください` };
-    const c = { id: randomUUID(), booking: b.id, from: b.host_id, zone: b.zone, note: b.note, at: now, open: false, who: Object.fromEntries([...new Set([...to, ...(me && me !== b.host_id ? [me] : [])])].map((id) => [id, 'wait'])), seen: { [b.host_id]: now } };
+    const c = { id: randomUUID(), booking: b.id, from: b.host_id, zone: b.zone, note: b.note, at: b.open ? Math.max(now, Date.parse(b.starts_at)) : now, open: !!b.open, who: Object.fromEntries([...new Set([...to, ...(me && me !== b.host_id ? [me] : [])])].map((id) => [id, 'wait'])), seen: { [b.host_id]: now } };
     calls.set(c.id, c); return c;
   }
 

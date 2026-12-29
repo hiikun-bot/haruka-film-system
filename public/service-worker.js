@@ -80,7 +80,7 @@ self.addEventListener('notificationclick', event => {
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     const open = list.find(c => new URL(c.url).pathname === '/office/');
     if (!open || url.pathname !== '/office/') return self.clients.openWindow(url.href);
-    open.postMessage({ type: 'office-chat', peer: url.searchParams.get('chat') });
+    open.postMessage({ type: 'office-chat', peer: url.searchParams.get('chat'), go: url.searchParams.get('go') });
     return open.focus();
   }));
 });

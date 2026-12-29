@@ -23,11 +23,11 @@
 
   /* ---- 札：画面の外にあるときは、端に寄せて小さく出す ---- */
   function paint(o) {
-    const c = o.c, ids = Object.keys(c.who).filter(i => c.who[i] === 'join'), all = c.open ? ids : [...new Set([c.from, ...ids])], me = c.who[Q.me()] === 'join' || c.from === Q.me(), key = JSON.stringify([c.note, !!c.url, c.shut, all, me]); if (c.url) o.tag.href = c.url; else o.tag.removeAttribute('href'); if (key === o.key) return; // 入場券はときどき変わるので、行き先だけ差しかえる
+    const c = o.c, ids = Object.keys(c.who).filter(i => c.who[i] === 'join'), all = c.open ? ids : [...new Set([c.from, ...ids])], me = c.who[Q.me()] === 'join' || (!c.open && c.from === Q.me()), key = JSON.stringify([c.note, !!c.url, c.shut, all, me]); if (c.url) o.tag.href = c.url; else o.tag.removeAttribute('href'); if (key === o.key) return; // 入場券はときどき変わるので、行き先だけ差しかえる
     o.key = key; o.me = me;
     const names = all.length > 3 ? `${all.slice(0, 2).map(name).join('・')}ほか${all.length - 2}人` : all.map(name).join('・');
-    o.tag.replaceChildren(el('i', '', c.shut ? '🔐' : '☝️'), el('b', '', c.shut ? 'ロック中' : me ? '参加中' : c.open ? 'この指とまれ！' : '会議に呼ばれています'), el('span', 'bc-note', c.note ? `「${c.note}」` : ''), el('span', 'bc-who', `${names}が参加中`), el('span', 'bc-far', c.shut ? `${c.room}・ロック中` : me ? `${c.room}・${all.length}人で参加中` : `${c.room}・${c.open ? 'この指とまれ！' : '会議中'} ${all.length}人`), el('em', '', c.shut ? '押してノック' : me ? 'もう一度ひらく' : c.url ? '押して参加' : '押して集まる'));
-    o.tag.className = (c.shut ? 'shut' : '') + (me ? ' in' : ''); o.tag.setAttribute('aria-label', `${c.room}。${c.shut ? 'ロック中です。押すとノックできます' : `${names}が参加中。押すと参加します`}`); 
+    o.tag.replaceChildren(el('i', '', c.shut ? '🔐' : '☝️'), el('b', '', c.shut ? 'ロック中' : me ? '参加中' : c.open ? 'この指とまれ！' : '会議に呼ばれています'), el('span', 'bc-note', c.note ? `「${c.note}」` : ''), el('span', 'bc-who', all.length ? `${names}が参加中` : 'いちばんのりで待ってみませんか？'), el('span', 'bc-far', c.shut ? `${c.room}・ロック中` : me ? `${c.room}・${all.length}人で参加中` : `${c.room}・${c.open ? 'この指とまれ！' : '会議中'}${all.length ? ` ${all.length}人` : ''}`), el('em', '', c.shut ? '押してノック' : me ? 'もう一度ひらく' : c.url ? '押して参加' : '押して集まる'));
+    o.tag.className = (c.shut ? 'shut' : '') + (me ? ' in' : ''); o.tag.setAttribute('aria-label', `${c.room}。${c.shut ? 'ロック中です。押すとノックできます' : `${all.length ? `${names}が参加中。` : ''}押すと参加します`}`); 
   }
   // 通話は、押したその場で開く（あとから開くと、ブラウザに止められる）。札はリンクなので、そのまま開く
   function enter(o, open) {
@@ -43,7 +43,7 @@
     } first = false;
   }
   function tick(dt) {
-    const W = innerWidth, H = innerHeight, small = W < 820, top = small ? 126 : 84, bottom = H - (small ? 84 : 100); let row = 0;
+    const W = innerWidth, H = innerHeight, small = W < 820, top = up.size ? Math.max(small ? 126 : 84, ...['#day', '#mail'].map(s => ($(s)?.getBoundingClientRect().bottom || 0) + 8)) : 0, /* 上に出ている知らせの下に置く */ bottom = H - (small ? 134 : 100); let row = 0;
     for (const o of up.values()) {
       o.t += dt; const k = elastic(o.t / 1.3); o.hand.scale.setScalar(1.25 * Math.max(.001, k)); const lock = !!o.c.shut; o.beam.visible = o.stars.visible = !lock; o.beam.material.opacity = .4 * Math.min(1, o.t / .5) * (calm ? 1 : .85 + Math.sin(o.t * 2.4) * .15);
       if (!calm) { o.hand.position.y = BASE + Math.abs(Math.sin(o.t * 2.2)) * .22; o.hand.rotation.y = Math.sin(o.t * 1.1) * .45; o.stars.rotation.y = o.t * .8; }
