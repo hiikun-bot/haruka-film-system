@@ -93,3 +93,19 @@ test('案内のリンクは、部屋ごとに違う。Chatwork・カレンダー
     const c = (await call(B, '/sync', { char: '03', x: 0, z: 20, face: 0, after: 0 })).calls[0]; expect(c.zone).toBe(zone); await call(A, `/calls/${c.id}`, { answer: 'end' }); now = at; mockDb.T.office_bookings = [];
   }
 });
+test('☝️ だれでも：全員の一覧に出て、時間になると「この指とまれ」がひらく。呼ぶ人なしでもよい', async () => {
+  const sync = (who) => call(who, '/sync', { char: '03', x: 0, z: 20, face: 0, after: 0 });
+  expect((await book(A, { to: [] })).status).toBe(400); const r = await book(A, { to: [], open: true }); expect(r.status).toBe(200); expect(r.bookings[0]).toMatchObject({ open: true, to: [], no: [] }); expect(mockNotify).not.toHaveBeenCalled(); const { id } = r.bookings[0];
+  expect((await call(C, '/book')).bookings).toHaveLength(1); for (const act of ['cancel', 'no']) expect((await call(C, `/book/${id}`, { act })).status).toBe(400);
+  await later(2 * H); let c = (await sync(C)).calls; expect(c).toHaveLength(1); expect(c[0]).toMatchObject({ open: true, from: A.id, who: {} });
+  await call(C, `/calls/${c[0].id}`, { answer: 'join' }); await call(C, `/calls/${c[0].id}`, { answer: 'later' }); expect((await sync(B)).calls).toHaveLength(1);   // 1人が出ても、次の人を待つ
+  await call(A, `/calls/${c[0].id}`, { answer: 'join' }); await later(20 * 60000); await sync(A); expect((await sync(B)).calls).toHaveLength(1);
+  await call(A, `/calls/${c[0].id}`, { answer: 'end' }); expect((await sync(B)).calls).toEqual([]);
+});
+test('☝️ だれでも：だれも来なければ15分で指をしまう。呼んだ人・来られない人は、関係のない人に見せない', async () => {
+  const { id } = (await book(A, { open: true })).bookings[0]; expect(to()).toEqual([B.id]); expect(mockNotify.mock.calls[0][1].chatwork).toContain('だれでもOK'); await call(B, `/book/${id}`, { act: 'no' });
+  expect((await call(C, '/book')).bookings[0]).toMatchObject({ to: [], no: [] }); expect((await call(A, '/book')).bookings[0]).toMatchObject({ to: [B.id], no: [B.id] });
+  now += 1.9 * H; const g = await call(C, `/book/${id}`, { act: 'go' }); expect(g.status).toBe(200); expect(g.calls[0].open).toBe(true); await later(0.1 * H + 14 * 60000);
+  const sync = () => call(C, '/sync', { char: '03', x: 0, z: 20, face: 0, after: 0 }); expect((await sync()).calls).toHaveLength(1); now += 2 * 60000; expect((await sync()).calls).toEqual([]);
+  await F.set('finger', false); expect((await book(A, { open: true, zone: 'cafe' })).status).toBe(410); await F.set('finger', true);
+});

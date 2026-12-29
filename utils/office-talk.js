@@ -31,6 +31,8 @@ const ROOMS = {
 const inRoom = (zone, p) => { const b = Object.hasOwn(ROOMS, String(zone)) && ROOMS[zone].box; return !!b && !!p && p.x >= b[0] && p.x <= b[2] && p.z >= b[1] && p.z <= b[3]; };
 const roomOf = (p) => Object.keys(ROOMS).find((z) => inRoom(z, p)) || null;
 const far = (a, b) => (a && b ? Math.hypot(a.x - b.x, a.z - b.z) : Infinity);
+/** 二人が近くで話せるか：そばにいるか、同じ部屋の中（作戦会議室は、向かいの席まで 13 ある） */
+const canTalk = (a, b) => far(a, b) <= REACH || (!!roomOf(a) && roomOf(a) === roomOf(b));
 
 /**
  * だれに、何が見えるか。people は [id, 位置] の並び（話している二人は除いて返す）。
@@ -47,4 +49,4 @@ function audience(people, from, to, a, b, inside) {
   return out;
 }
 
-module.exports = { NEAR, REACH, SHOW_MS, LOCK_MS, KNOCK_MS, AGAIN_MS, MAX_TALK, ROOMS, inRoom, roomOf, far, audience };
+module.exports = { NEAR, REACH, SHOW_MS, LOCK_MS, KNOCK_MS, AGAIN_MS, MAX_TALK, ROOMS, inRoom, roomOf, far, canTalk, audience };

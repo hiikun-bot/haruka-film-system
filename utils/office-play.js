@@ -16,11 +16,11 @@ const letterText = (to, from, item, url) => `${to}\n${from}が、バーチャル
 /** Chatwork・Slack での呼び出し文。1 行に 1 文 */
 const callText = (to, from, room, url) => `${to}\n${from}が、バーチャルオフィスの「${room}」で会議に呼んでいます！\n\n来られそうなら、ここから入ってください。\n${url}\n\nむずかしいときは、そのままで大丈夫です😊`;
 
-/** 呼びかけがまだ続いているか。だれかが参加中なら続く。だれも来ない呼びかけは 15 分で消える */
+/** 呼びかけがまだ続いているか。だれかが参加中なら続く。だれも来ない呼びかけは 15 分で消える（予約からひらいた「この指とまれ」も同じ） */
 function isLive(c, now) {
   if (now - c.at > MAX_MS) return false;
   const here = Object.keys(c.who).some((id) => c.who[id] === 'join' && now - (c.seen[id] || 0) <= LIVE_MS);
-  return here || (!c.open && now - c.at <= CALL_MS);
+  return here || ((!c.open || !!c.booking) && now - c.at <= CALL_MS);
 }
 
 function levelOf(points) {

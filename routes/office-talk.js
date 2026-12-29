@@ -107,7 +107,7 @@ module.exports = function officeTalk(router, { wrap, gate, online, isOnline, cal
     unlockAll() { locks.clear(); knocks.clear(); tellAll(); },
     locked: (zone) => locks.has(zone),
     /** 近くにいるか。離れていれば、まわりに見せない個別チャットとして送る */
-    close: (a, b) => isOnline(a) && isOnline(b) && T.far(online.get(a), online.get(b)) <= T.REACH,
+    close: (a, b) => isOnline(a) && isOnline(b) && T.canTalk(online.get(a), online.get(b)),
     say(m) {
       const a = online.get(m.sender_id); const b = online.get(m.recipient_id); const inside = lockAt(a) || lockAt(b);
       talks.push({ id: m.id, from: m.sender_id, to: m.recipient_id, body: m.body, at: Date.now(), see: T.audience([...online].filter(([id]) => isOnline(id)), m.sender_id, m.recipient_id, a, b, inside || null) });
