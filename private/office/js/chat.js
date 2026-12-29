@@ -122,7 +122,7 @@
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'office-chat' && e.data.peer) open(e.data.peer); });
 
   window.officeChat = { wake: () => wake(), key: () => key, entered: () => synced, // みんなの居場所と、鍵のかかった部屋が分かってから true
-     has: k => !off.includes(k), boss: () => boss, open, close, api, san, nameOf, sync, mark: id => seen.add(id), read: (p, id) => { if (!unread[p]) return; delete unread[p]; badges(); api('/read', { peer: p, id }).catch(() => { /* 次に開いたときに付け直す */ }); }, write: s => { input.value = s; grow(); input.focus(); }, me: () => me, people: () => [...people.values()], isOn: id => on.has(id) };
+     has: k => !off.includes(k), boss: () => boss, open, close, api, san, nameOf, find: (p, word) => kana(p.name + '\n' + (p.real || '')).includes(kana(word)), /* あだ名でも本名でも */ sync, mark: id => seen.add(id), read: (p, id) => { if (!unread[p]) return; delete unread[p]; badges(); api('/read', { peer: p, id }).catch(() => { /* 次に開いたときに付け直す */ }); }, write: s => { input.value = s; grow(); input.focus(); }, me: () => me, people: () => [...people.values()], isOn: id => on.has(id) };
   /* 選ぶ画面：だれがどのキャラか（開くたびに新しくする）と、「ひーくんにお願い」 */
   let helper = null; const roster = d => O.setUsers(d.members.filter(m => m.char).map(m => ({ name: m.name, char: m.char, code: m.code, me: m.id === d.me })));
   O.onPick = () => { $('#p-ask').hidden = !helper; if (helper) $('#p-ask').textContent = `💬 ${san(helper.name)}にお願いする`; if (me) api('/state').then(roster).catch(() => { /* 前の一覧のまま使える */ }); };
