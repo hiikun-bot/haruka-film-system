@@ -43,7 +43,7 @@
   const isAny = () => C.picked($('#ck-open')) === 'open', any = () => { $('#ck-any').hidden = !isAny(); }; $('#ck-open').addEventListener('click', () => { any(); $('#cl-err').textContent = ''; });
   async function save(b) {
     const free = isAny(); if (!b.to.length && !free) throw new Error('呼ぶ人を選んでください'); if (!$('#ck-day').value || !$('#ck-time').value) throw new Error('日にちと時刻を選んでください');
-    const d = await Q.api('/book', { ...b, open: free, at: `${$('#ck-day').value}T${$('#ck-time').value.slice(0, 5)}`, min: Number(C.picked($('#ck-min'))) }); $('#dl-call').close(); take(d); open(); O.toast(b.to.length ? '予約しました！呼んだ人にも知らせます' : '予約しました！時間になると、指が立ちます');
+    const d = await Q.api('/book', { ...b, open: free, at: `${$('#ck-day').value}T${$('#ck-time').value.slice(0, 5)}`, min: Number(C.picked($('#ck-min'))) }); $('#dl-call').close(); take(d); open(); O.toast(b.to.length ? '予約しました！呼んだ人にも知らせます' : '予約しました！時間になると、だれでも入れます');
   }
 
   const asked = new URLSearchParams(location.search).has('book'); if (asked) history.replaceState(null, '', location.pathname);

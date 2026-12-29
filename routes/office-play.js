@@ -132,7 +132,7 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     const to = !open && Array.isArray(req.body.to) ? [...new Set(req.body.to)].filter((id) => id !== me && all.has(id)) : [];
     if (!Object.hasOwn(P.ZONES, String(zone)) || (!open && !to.length) || to.length > 20 || note === null || note.length > 60) return res.status(400).json({ error: '呼ぶ人と部屋を選んでください（20人まで・ひとことは60文字まで）' });
     const shy = to.filter(noCall); if (shy.length) return res.status(409).json({ error: await shyText(shy) });
-    if (open && !(await F.isOpen('finger'))) return res.status(410).json({ error: '「この指とまれ」は、いまお休みしています' });
+    if (open && !(await F.isOpen('finger'))) return res.status(410).json({ error: '「だれでも呼ぶ」は、いまお休みしています' });
     await callsFor(me);   // 期限切れを片づける
     if ([...calls.values()].some((c) => c.zone === zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いま使われています。別の部屋を選んでください` });
     if (barred(me, zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いまロック中です。別の部屋を選んでください` });
