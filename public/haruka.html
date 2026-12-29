@@ -1499,6 +1499,9 @@ input::placeholder,textarea::placeholder{color:#bfc8cc}
 .dash-hero-stat-val{font-size:30px;font-weight:800;line-height:1}
 .dash-hero-stat-val.sos{color:#FFD0D0}
 .dash-hero-stat-label{font-size:10px;opacity:0.75;margin-top:3px;letter-spacing:0.05em}
+/* ホームを横にはみ出させない: お知らせの長いURLは折り返す・グラフの枠は中のcanvasの幅に引っ張られず縮む */
+#dash-announcements{overflow-wrap:anywhere}
+#dash-charts>div>div{min-width:0}
 .dash-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;margin-bottom:16px}
 .dash-grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:16px}
 .dash-section{background:var(--white);border:0.5px solid var(--border);border-radius:12px;padding:20px}
