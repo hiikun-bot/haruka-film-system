@@ -1,7 +1,7 @@
 // 🧠 マインドマップの木の検査・テンプレート・文章との変換・配置（純関数・ADR 070）。
 // サーバーとブラウザ（/mindmap/core.js）で同じものを使う。
 //
-// ノードの形: { id, t: 文字, note?: 手元メモ, link?: URL, done?: true, fold?: true, c: [子ノード] }
+// ノードの形: { id, t: 文字, note?: 手元メモ, link?: URL, done?: true, fold?: true, hl?: マーカーの色 y/p/b, c: [子ノード] }
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.MindmapCore = factory();
@@ -41,6 +41,7 @@
       if (link) out.link = link;
       if (n.done === true) out.done = true;
       if (n.fold === true) out.fold = true;
+      if (['y', 'p', 'b'].includes(n.hl)) out.hl = n.hl;
       for (const c of Array.isArray(n.c) ? n.c : []) {
         const x = walk(c, depth + 1);
         if (!x) return null;

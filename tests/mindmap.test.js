@@ -61,6 +61,11 @@ describe('木の計算', () => {
     expect(M.copyTree(src, { keepNotes: false }).c[0].note).toBeUndefined();
     expect(src).toEqual(tree());
   });
+  test('マーカーは決まった3色だけを通し、コピーしても残る', () => {
+    const src = M.sanitizeTree({ id: 'root', t: '中心', c: ['y', 'p', 'b', 'red', '"><img>', true].map(hl => ({ t: '枝', hl, c: [] })) });
+    expect(src.c.map(n => n.hl)).toEqual(['y', 'p', 'b', undefined, undefined, undefined]);
+    expect(M.copyTree(src).c.map(n => n.hl).slice(0, 3)).toEqual(['y', 'p', 'b']);
+  });
   test('進み具合は中心を数えない', () => expect(M.progress(tree())).toEqual({ done: 1, total: 2 }));
   test('配置：重ならず、たたんだ枝の下は置かない', () => {
     const t = M.builtinTree('interview'); const sizes = {}; M.each(t, n => { sizes[n.id] = { w: 120, h: 34 }; });
