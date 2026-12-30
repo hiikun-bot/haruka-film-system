@@ -4,12 +4,13 @@
 //   GET  /state            … メンバー一覧・未読の数・お知らせの公開鍵
 //   POST /enter            … 入室。キャラを保存し、1 人 1 日 1 回だけ、許可した人の端末へ知らせる
 //   POST /sync             … 3 秒ごと。自分の位置を伝え、在室の人と after より新しいチャットを受け取る
+//   POST /hide             … 画面が裏にまわった（別のタブ・スマホの画面を閉じた）。すぐに端末のお知らせへ切りかえる（ADR 089）
 //   POST /leave            … 退室
 //   GET  /messages?peer=   … all（全体）か相手の id。before で古い方へ 50 件ずつ
 //   POST /messages         … {to: null|id, body, image?, near?} near は、近くの相手に吹き出しで話すとき（ADR 067）
 //   POST /read             … {peer, id} ここまで読んだ
 //   GET  /unread           … 未読の合計（HFS のメニューの赤い数字）
-//   POST /push, /push/off  … この端末でお知らせを受け取る／やめる
+//   POST /push, /push/off  … この端末でお知らせを受け取る／やめる。/push/test は、この端末をためしに鳴らす
 //   GET・POST /notify      … お知らせの種類ごとの設定（本人の分だけ・ADR 081）
 //
 // ホームの「オフィスの窓」（ADR 083）には、いまいる人数だけを出す。名前は出さず、「そっといる」人は人数にも入れない。
@@ -33,6 +34,8 @@ router.use(requireAuth);
 const COLS = 'id, sender_id, recipient_id, body, kind, img, created_at';
 const online = new Map();     // user_id → {at, char, code, x, z, face, emote}。サーバーが再起動したら数秒で戻る
 const sent = new Map();       // user_id → 直近 1 分の送信時刻（連投の歯止め）
+const dms = new Map();        // user_id → Map(送った人 → 時刻)。画面を見ていない間に届いた個別。中身は持たない
+const tried = new Map();      // user_id → ためしに鳴らした時刻
 let lastAllPush = 0;
 
 // 画面を見ているか。別のタブにいる人（bg）は「席にはいるが見ていない」ので、お知らせは端末へ送る
@@ -111,14 +114,23 @@ router.post('/enter', wrap(async (req, res, me) => {
   }
 }));
 
+/** 別のタブを見ている本人へ：いま呼ばれていること（種類・だれから・いつ だけ）。本人が「受け取らない」にした種類は出さない */
+async function alertsFor(me) {
+  const st = online.get(me)?.st;
+  const list = [...play.waiting(me), ...talk.knocking(me), ...(['work', 'quiet'].includes(st) ? [] : [...(dms.get(me) || [])].map(([from, at]) => ({ kind: 'dm', from, at })))];
+  if (!list.length) return list;
+  try { const off = await N.offOf(me); return list.filter((a) => !off.includes(a.kind)); } catch (e) { console.error('[office] お知らせの設定', e.message); return []; }
+}
+router.post('/hide', wrap(async (req, res, me) => { const s = online.get(me); if (s) s.bg = true; res.json({ ok: true }); }));   // 別の画面でも見ていれば、次の /sync ですぐ戻る
+
 router.post('/sync', wrap(async (req, res, me) => {
   const after = Number(req.body.after);
   if (!Number.isSafeInteger(after) || after < 0) return res.status(400).json({ error: '形が正しくありません' });
   if (req.body.bg === true) {   // 別のタブを見ている。席に残すだけで、中身は返さない（同じ人が別の画面で見ていれば、そちらを優先）
     if (!isOnline(me) || Date.now() - online.get(me).at > 5000) online.set(me, { ...U.cleanState(req.body), at: Date.now(), bg: true });
-    return res.json({ online: [], messages: [], last: after, calls: [], ...tap.peek(me) });
+    return res.json({ online: [], messages: [], last: after, calls: [], alerts: await alertsFor(me), ...tap.peek(me) });
   }
-  online.set(me, { ...U.cleanState(req.body), at: Date.now() });
+  online.set(me, { ...U.cleanState(req.body), at: Date.now() }); dms.delete(me);
   const rows = ok(await supabase.from('office_messages').select(COLS).or(`recipient_id.is.null,recipient_id.eq.${me},sender_id.eq.${me}`).gt('id', after).order('id').limit(100));
   for (const id of online.keys()) if (!isHere(id)) online.delete(id);
   res.json({
@@ -160,7 +172,7 @@ router.post('/messages', wrap(async (req, res, me) => {
   if (to) for (const k of ['hello', kind, isAnswer(before, me) && 'answer']) if (k) await play.bond(me, to, k);
   const name = U.withSan(U.callName(req.user));
   // 個別の中身は、待ち受け画面に出さない（聞きにくい相談もあるため）
-  if (to) { if (!watching(to)) push.pushTo([to], { title: `${name}からメッセージ`, body: '個別チャットに届いています', tag: `office-dm-${me}`, url: `/office/?chat=${me}` }); }
+  if (to) { if (!watching(to)) { if (!dms.has(to)) dms.set(to, new Map()); dms.get(to).set(me, now); push.pushTo([to], { title: `${name}からメッセージ`, body: '個別チャットに届いています', tag: `office-dm-${me}`, url: `/office/?chat=${me}` }); } }
   else if (now - lastAllPush > 10 * 60000) {   // 全体は 10 分に 1 回まで
     lastAllPush = now;
     push.pushTo((await members()).map((u) => u.id).filter((id) => id !== me && !watching(id)), { title: `${name}（全体チャット）`, body: body.slice(0, 80), tag: 'office-all', url: '/office/?chat=all' });
@@ -207,6 +219,13 @@ router.post('/push', wrap(async (req, res, me) => {
 }));
 router.post('/push/off', wrap(async (req, res, me) => {
   ok(await supabase.from('office_push_subscriptions').delete().eq('user_id', me).eq('endpoint', String(req.body.endpoint || '')));
+  res.json({ ok: true });
+}));
+router.post('/push/test', wrap(async (req, res, me) => {
+  const now = Date.now(); if (now - (tried.get(me) || 0) < 5000) return res.status(429).json({ error: '少し待ってから、もう一度押してください' });
+  const endpoint = String(req.body.endpoint || ''); if (!endpoint) return res.status(400).json({ error: '先に「お知らせを受け取る」を押してください' });
+  tried.set(me, now);
+  if (!await push.pushTo([me], { title: '🔔 ためしのお知らせです', body: 'ビデオ通話に誘われると、このように届きます', tag: 'office-test', url: '/office/' }, { endpoint })) return res.status(502).json({ error: '送れませんでした。「この端末では止める」を押してから、もう一度受け取ってください' });
   res.json({ ok: true });
 }));
 

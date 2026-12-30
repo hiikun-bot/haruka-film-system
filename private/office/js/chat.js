@@ -95,7 +95,7 @@
   $('#en-tell').onclick = () => pick(false); $('#en-quiet').onclick = () => pick(true); ed.addEventListener('cancel', e => { e.preventDefault(); choose(true); });
   let synced = false;
   async function sync() {
-    if (document.hidden && entered) { if (Date.now() - bg > 25000) { bg = Date.now(); await api('/sync', { ...O.state(), st: flag, after: last, bg: true }).then(d => window.officeTap?.sync(d)); } return; } // 別のタブを見ているあいだも、席に残る
+    if (document.hidden && entered) { if (Date.now() - bg > 10000) { bg = Date.now(); await api('/sync', { ...O.state(), st: flag, after: last, bg: true }).then(d => { if (!document.hidden) return; window.officeAlert?.sync(d); window.officeTap?.sync(d); }); } return; } // 別のタブを見ているあいだも、席に残る
     if (document.hidden || O.picking()) return; if (!entered && !asked && !how()) { if (!ed.open) ed.showModal(); return; } bg = 0;
     const s = { ...O.state(), st: flag }, sentAt = Date.now(); const look = s.char + s.code; if (entered !== look) { await api('/enter', s); if (!entered && once) O.toast('🌙 そっと入りました。だれにも知らせていません'); entered = look; } // キャラを変えたときも、その場で覚えておく（お知らせは1日1回のまま）
     const d = await api('/sync', { ...s, after: last }); last = Math.max(last, d.last); const was = [...on].sort().join(); on = new Set(d.online.map(x => x.id)); for (const x of d.online) { const q = people.get(x.id); if (q && x.char) { q.char = x.char; q.code = x.code; } } // 入ったあとにキャラを決めた・変えた人
@@ -119,7 +119,8 @@
   addEventListener('pagehide', () => { if (entered) navigator.sendBeacon('/api/haruka/office/leave', new Blob(['{}'], { type: 'application/json' })); });
   document.addEventListener('visibilitychange', read);
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'office-chat' && e.data.peer) open(e.data.peer); });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'office-chat' && e.data.peer) open(e.data.peer); if (e.data?.type === 'office-alert' && document.hidden) { bg = 0; sync().catch(() => { /* 次の回に伝わる */ }); } // 端末にお知らせが届いた。タブにもすぐ印をつける
+  });
 
   window.officeChat = { wake: () => wake(), key: () => key, entered: () => synced, // みんなの居場所と、鍵のかかった部屋が分かってから true
      has: k => !off.includes(k), boss: () => boss, open, close, api, san, nameOf, find: (p, word) => kana(p.name + '\n' + (p.real || '')).includes(kana(word)), /* あだ名でも本名でも */ sync, mark: id => seen.add(id), read: (p, id) => { if (!unread[p]) return; delete unread[p]; badges(); api('/read', { peer: p, id }).catch(() => { /* 次に開いたときに付け直す */ }); }, write: s => { input.value = s; grow(); input.focus(); }, me: () => me, people: () => [...people.values()], isOn: id => on.has(id) };

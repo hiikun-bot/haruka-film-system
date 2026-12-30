@@ -121,6 +121,8 @@ module.exports = function officeTalk(router, { wrap, gate, online, isOnline, cal
         talks: talks.filter((t) => t.from === me || t.to === me || t.see.has(me)).map((t) => ({ id: t.id, from: t.from, to: t.to, body: t.from === me || t.to === me || t.see.get(me) ? t.body : null })),
       };
     },
+    /** 自分がいる部屋へのノック。別のタブを見ている本人へ渡す */
+    knocking: (me) => [...knocks].filter(([, k]) => k.state === 'wait' && locks.get(k.zone)?.has(me)).map(([from, k]) => ({ kind: 'knock', from, at: k.at })),
     /** ロックの外にいて、呼ばれてもいないか */
     barred: (me, zone) => { const inside = locks.get(zone); return !!inside && !inside.has(me) && !may(me, zone); },
     /** 通話中で画面が裏にあるあいだも、ロックを続ける */

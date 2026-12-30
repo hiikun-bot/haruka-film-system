@@ -62,6 +62,6 @@ test('設定を読めないときは送らない（止めた人へ送ってし�
 });
 test('送るお知らせの tag は、どれも設定できる種類になっている', () => {
   const dir = path.join(__dirname, '../routes'); const tags = fs.readdirSync(dir).filter((f) => f.startsWith('office')).flatMap((f) => [...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/tag: ['`]([^'`]+)['`]/g)].map((m) => m[1]));
-  expect(tags.length).toBeGreaterThanOrEqual(8); for (const t of tags) expect([t, N.has(N.kindOf(t))]).toEqual([t, true]);
-  expect(new Set(tags.map(N.kindOf)).size).toBe(Object.keys(N.KINDS).length);
+  expect(tags.length).toBeGreaterThanOrEqual(8); for (const t of tags.filter((x) => x !== 'office-test')) expect([t, N.has(N.kindOf(t))]).toEqual([t, true]);
+  expect(new Set(tags.filter((x) => x !== 'office-test').map(N.kindOf)).size).toBe(Object.keys(N.KINDS).length);
 });

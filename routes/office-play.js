@@ -198,6 +198,8 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     return null;
   }
   async function shyText(ids) { const by = new Map((await members()).map((u) => [u.id, u])); return `${ids.map((id) => U.withSan(U.callName(by.get(id)))).join('・')}は、いまビデオ通話には誘えません。まずはチャットで声をかけてみましょう`; }
+  /** まだ返事をしていないお誘い。別のタブを見ている本人へ、だれからかだけを渡す（ひとこと・URLは渡さない） */
+  const waiting = (me) => [...calls.values()].filter((c) => !c.open && c.who[me] === 'wait' && P.isLive(c, Date.now())).map((c) => ({ kind: c.booking ? 'book' : 'call', from: c.from, at: c.at }));
   /** 会議に参加しているか（名札に「通話中」と出す） */
   const inCall = (id) => [...calls.values()].some((c) => P.isLive(c, Date.now()) && (c.who[id] === 'join' || (c.from === id && !c.open && Object.values(c.who).includes('join'))));
   /** ほかの「この指とまれ」から抜ける（同時に入れるのは 1 つ） */
@@ -219,5 +221,5 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     calls.set(c.id, c); return c;
   }
 
-  return { openCall, bond, reach, levels, letters, callsFor, called, inCall, leave, roomUrls };
+  return { waiting, openCall, bond, reach, levels, letters, callsFor, called, inCall, leave, roomUrls };
 };

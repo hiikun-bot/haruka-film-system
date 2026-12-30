@@ -7,6 +7,8 @@ const N = require('./office-notify');
 // お知らせの仕組みが求める連絡先。既定は一般名。変えるときは環境変数で
 const SUBJECT = process.env.OFFICE_PUSH_SUBJECT || 'mailto:webpush@example.com';
 let keys = null;
+// すぐ気づいてほしいもの。音と振動をくり返し、パソコンでは押すまで残す（service-worker.js）。遅れて届いても意味がないので、15 分で捨てる（ADR 089）
+const RING = ['call', 'knock', 'tap', 'test'];
 
 async function getKeys() {
   if (keys) return keys;
@@ -26,19 +28,22 @@ async function getKeys() {
   return keys;
 }
 
-/** userIds のうち、その種類（tag で見分ける）を受け取る人の全端末へ送る。使えなくなった端末は消す。失敗しても呼び出し元は止めない。送れた数を返す */
-async function pushTo(userIds, payload) {
+/** userIds のうち、その種類（tag で見分ける）を受け取る人の全端末へ送る。使えなくなった端末は消す。失敗しても呼び出し元は止めない。送れた数を返す。endpoint を渡すと、その端末だけ */
+async function pushTo(userIds, payload, { endpoint } = {}) {
   try {
-    const ids = await N.wanting([...new Set(userIds)], N.kindOf(payload.tag));
+    const kind = N.kindOf(payload.tag); const ring = RING.includes(kind);
+    const ids = await N.wanting([...new Set(userIds)], kind);
     if (!ids.length) return 0;
     const k = await getKeys();
-    const { data, error } = await supabase.from('office_push_subscriptions').select('endpoint, p256dh, auth').in('user_id', ids);
+    let q = supabase.from('office_push_subscriptions').select('endpoint, p256dh, auth').in('user_id', ids);
+    if (endpoint) q = q.eq('endpoint', endpoint);
+    const { data, error } = await q;
     if (error) throw error;
-    const body = JSON.stringify(payload);
+    const body = JSON.stringify({ ...payload, ring });
     const done = await Promise.all((data || []).map(async (s) => {
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, {
-          TTL: 3600, timeout: 10000, vapidDetails: { subject: SUBJECT, publicKey: k.public_key, privateKey: k.private_key },
+          TTL: ring ? 900 : 3600, urgency: ring ? 'high' : 'normal', timeout: 10000, vapidDetails: { subject: SUBJECT, publicKey: k.public_key, privateKey: k.private_key },
         });
         return 1;
       } catch (e) {
