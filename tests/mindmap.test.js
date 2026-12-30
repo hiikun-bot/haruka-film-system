@@ -1,4 +1,5 @@
 // 🧠 マインドマップ（ADR 070）: 木の計算と API。本人以外（admin も）に見えないことを確かめる。名前はすべて架空
+process.env.SUPER_ADMIN_EMAILS = 'boss@example.com';
 jest.mock('../supabase', () => require('./helpers/fake-mindmap-db'));
 const express = require('express');
 const M = require('../utils/mindmap');
@@ -12,12 +13,12 @@ beforeAll(async () => {
   app.use(express.json({ limit: '15mb' }));
   app.use((req, res, next) => { req.user = user; req.isAuthenticated = () => !!user; next(); });
   app.use('/api/haruka/mindmaps', require('../routes/mindmap'));
-  app.use('/api/mindmap-link', require('../routes/mindmap').link);
+  app.use('/api/mindmap-mac', require('../routes/mindmap').mac);
   await new Promise(r => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}/api/haruka/mindmaps`;
 });
 afterAll(() => new Promise(r => server.close(r)));
-beforeEach(() => { db.mindmaps = []; db.error = null; db.users = [{ id: HANA.id, full_name: '見本　花子', nickname: 'はな' }, { id: KEN.id, full_name: '見本　健', nickname: null }]; user = HANA; });
+beforeEach(() => { db.mindmaps = []; db.mindmap_macs = []; db.error = null; db.users = [{ id: HANA.id, full_name: '見本　花子', nickname: 'はな' }, { id: KEN.id, full_name: '見本　健', nickname: null }]; user = HANA; });
 const call = async (method, path = '', body) => {
   const r = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
   return { status: r.status, body: await r.json() };
@@ -201,46 +202,48 @@ describe('API', () => {
     await call('POST', `/${m.id}/restore`);
     expect((await call('GET', '/' + m.id)).status).toBe(200);
   });
-  describe('会議用マップとつなぐ鍵', () => {
-    const link = async (method, key, body) => {
-      const r = await fetch(base.replace('/haruka/mindmaps', '/mindmap-link'), { method, headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: body && JSON.stringify(body) });
-      return { status: r.status, body: await r.json() };
+  describe('声とAIを動かす、本人のMac', () => {
+    const BOSS = { id: 'u-boss', role: 'admin', email: 'boss@example.com' };
+    const mac = async (method, path, key, body) => {
+      const r = await fetch(base.replace('/haruka/mindmaps', '/mindmap-mac') + path, { method, headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: body && JSON.stringify(body) });
+      const t = await r.text(); let j = t; try { j = JSON.parse(t); } catch { /* 画面のファイル */ } return { status: r.status, body: j };
     };
-    test('本人だけが鍵を作れる。鍵そのものは保存せず、一覧や中身にも出さない', async () => {
-      const m = await make();
-      user = KEN; expect((await call('POST', `/${m.id}/link`)).status).toBe(404); expect((await call('DELETE', `/${m.id}/link`)).status).toBe(404);
-      user = null; expect((await call('POST', `/${m.id}/link`)).status).toBe(401);
-      user = HANA; await call('PUT', `/${m.id}`, { rev: 1, shared: true });
-      user = KEN; expect((await call('POST', `/${m.id}/link`)).status).toBe(404); // 公開中でも、ほかの人は作れない
-      user = HANA; const { key } = (await call('POST', `/${m.id}/link`)).body;
-      expect(key).toMatch(/^[\w-]{43}$/);
-      expect(JSON.stringify(db.mindmaps)).not.toContain(key);
-      expect(JSON.stringify([(await call('GET')).body, (await call('GET', `/${m.id}`)).body])).not.toMatch(/link_hash|link_until/);
+    const pair = async (phone) => { user = BOSS; return (await call('POST', '/mac', { phone })).body.key; };
+    beforeEach(() => { db.users.push({ ...BOSS, full_name: '見本　太郎', is_active: true }); });
+    test('使えるのは最高管理者だけ。ほかの人は admin でも使えない', async () => {
+      for (const u of [HANA, KEN]) { user = u; expect((await call('GET', '/mac')).body).toEqual({ ok: false }); expect((await call('POST', '/mac', {})).status).toBe(403); expect((await call('DELETE', '/mac')).status).toBe(403); }
+      user = null; expect((await call('GET', '/mac')).status).toBe(401); expect((await call('POST', '/mac', {})).status).toBe(401);
+      user = BOSS; expect((await call('GET', '/mac')).body).toMatchObject({ ok: true, me: BOSS.id, phone: null });
+      expect((await call('POST', '/mac', { phone: 'https://evil.example.com' })).status).toBe(400);
+      const key = await pair('https://my-mac.abc.ts.net:8444');
+      expect(key).toMatch(/^[\w-]{43}$/); expect(JSON.stringify(db.mindmap_macs)).not.toContain(key);
+      expect((await call('GET', '/mac')).body.phone).toBe('https://my-mac.abc.ts.net:8444');
     });
-    test('鍵で読めて書けるのは、その1枚の題名と中身だけ', async () => {
-      const m = await make(); const other = await make({ title: '別' });
-      const { key } = (await call('POST', `/${m.id}/link`)).body;
-      user = null;
-      expect((await link('GET', key)).body).toEqual({ id: m.id, title: '面談', data: m.data, rev: 1 });
-      const t = tree(); t.c.push({ id: 'n', t: '会議で増えた枝', c: [] });
-      expect(await link('PUT', key, { rev: 1, title: '面談2', data: t, id: other.id, shared: true, is_template: true, owner_id: KEN.id, meeting_url: 'https://example.com' })).toEqual({ status: 200, body: { rev: 2 } });
-      const row = db.mindmaps.find(x => x.id === m.id);
-      expect(row).toMatchObject({ title: '面談2', rev: 2, shared: false, is_template: false, owner_id: HANA.id, meeting_url: null });
-      expect(row.data.c[1].t).toBe('会議で増えた枝');
-      expect(db.mindmaps.find(x => x.id === other.id)).toMatchObject({ title: '別', rev: 1 });
-      expect((await link('PUT', key, { rev: 1, title: '古い', data: tree() })).status).toBe(409);
-      expect((await link('PUT', key, { rev: 2, title: '中身なし' })).status).toBe(400);
-      expect(row.title).toBe('面談2');
+    test('鍵で使えるのは、本人のマップだけ', async () => {
+      const his = await make({ title: 'はなのマップ' }); const key = await pair();
+      const m = (await mac('POST', '/maps', key, { title: '会議', data: tree(), meeting_url: 'https://example.com/r/1' })).body;
+      expect(m.mine).toBe(true); expect((await mac('GET', '/maps', key)).body.mine).toMatchObject([{ id: m.id, meeting_url: 'https://example.com/r/1' }]);
+      expect((await mac('PUT', `/maps/${m.id}`, key, { rev: 1, title: '直した' })).body.rev).toBe(2);
+      expect((await mac('GET', `/maps/${his.id}`, key)).status).toBe(404); expect((await mac('PUT', `/maps/${his.id}`, key, { rev: 1, title: 'x' })).status).toBe(404);
+      expect((await mac('GET', '/maps/mac', key)).status).toBe(404); expect((await mac('POST', '/mac', key, {})).status).toBe(404);   // 鍵で鍵は作れない
     });
-    test('鍵なし・違う鍵・期限切れ・作り直し・外したあと・消したマップは 401', async () => {
-      const m = await make(); const mk = async () => (await call('POST', `/${m.id}/link`)).body.key;
-      for (const k of [null, 'x', 'A'.repeat(43)]) expect((await link('GET', k)).status).toBe(401);
-      const a = await mk(), b = await mk();
-      expect((await link('GET', a)).status).toBe(401); expect((await link('GET', b)).status).toBe(200);
-      const row = db.mindmaps.find(x => x.id === m.id);
-      row.link_until = new Date(Date.now() - 1000).toISOString(); expect((await link('GET', b)).status).toBe(401); expect((await link('PUT', b, { rev: 1, data: tree() })).status).toBe(401);
-      const c = await mk(); await call('DELETE', `/${m.id}/link`); expect((await link('GET', c)).status).toBe(401);
-      const d = await mk(); await call('DELETE', `/${m.id}`); expect((await link('GET', d)).status).toBe(401);
+    test('鍵なし・違う鍵・作り直し・外したあと・最高管理者でなくなったら 401', async () => {
+      for (const k of [null, 'x', 'A'.repeat(43)]) expect((await mac('GET', '/maps', k)).status).toBe(401);
+      const a = await pair(), b = await pair(); expect((await mac('GET', '/maps', a)).status).toBe(401); expect((await mac('GET', '/maps', b)).status).toBe(200);
+      const u = db.users.find(x => x.id === BOSS.id);
+      u.is_active = false; expect((await mac('GET', '/maps', b)).status).toBe(401); u.is_active = true;
+      u.role = 'editor'; expect((await mac('GET', '/maps', b)).status).toBe(401); u.role = 'admin';
+      await call('DELETE', '/mac'); expect((await mac('GET', '/maps', b)).status).toBe(401);
+    });
+    test('画面のファイルは決まった場所のものだけ', async () => {
+      const key = await pair();
+      expect((await mac('GET', '/app/index.html', key)).body).toContain('mac.js'); expect((await mac('GET', '/app/core.js', key)).body).toContain('MindmapCore');
+      for (const f of ['none.js', '..%2F..%2Fserver.js', '%2E%2E%2F%2E%2E%2Fpackage.json', '.env']) expect((await mac('GET', '/app/' + f, key)).status).toBe(404);
+      expect((await mac('GET', '/app/index.html', null)).status).toBe(401);
+    });
+    test('ほかの人が公開したマップの一覧に、会議のリンクは入らない', async () => {
+      user = HANA; const m = await make({ meeting_url: 'https://example.com/secret' }); await call('PUT', '/' + m.id, { rev: 1, shared: true });
+      user = KEN; const { shared } = (await call('GET')).body; expect(shared).toHaveLength(1); expect(shared[0]).not.toHaveProperty('meeting_url');
     });
   });
   test('おかしな入力は 400、番号でない id は 404', async () => {

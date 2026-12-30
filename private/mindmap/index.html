@@ -7,7 +7,9 @@
 <meta name="theme-color" content="#0F3D3A">
 <title>マインドマップ｜HARUKA FILM</title>
 <link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="voice.css">
 </head>
 <body>
 <!-- 一覧 -->
@@ -22,6 +24,7 @@
       <div class="hero-copy"><h1>マインドマップ</h1>
       <p>会議や面談で話すことを、先に広げておく。</p>
       <div class="hero-btns">
+        <button class="btn main mac" id="b-voice">話して作る</button>
         <button class="btn main" id="b-meeting">会議・面談の準備をする</button>
         <button class="btn line" id="b-blank">白紙から作る</button>
         <button class="btn line" id="b-text">文章から作る</button>
@@ -53,9 +56,20 @@
     <a class="btn small line" id="e-slides" target="_blank" rel="noopener" hidden>資料を開く</a>
     <div class="seg" role="group" aria-label="見え方"><button data-view="map">マップ</button><button data-view="list">リスト</button></div>
     <button class="btn small main" id="e-copy" hidden>自分用に保存</button>
+    <button class="btn small mac" id="v-btn" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg><span>話して作る</span></button>
+    <button class="btn small line mac" id="a-btn" aria-expanded="false">AIに相談</button>
+    <button class="btn small line mac" id="t-btn">整理する</button>
     <button class="btn small line" id="e-menu" aria-haspopup="true">メニュー</button>
   </header>
+  <div id="v-bar" hidden><span class="lv"><i id="v-level"></i></span><b id="v-state" role="status"></b><span id="v-text"></span><button id="v-follow" role="switch" aria-checked="true" title="新しい枝が増えた場所へ、画面を自動で動かす"><i></i>自動追従<b>オン</b></button><button class="btn small line" id="v-log-btn">話した内容</button><button class="btn small line" id="v-undo" title="いまの追加を取り消す">取り消す</button></div>
+  <div id="t-bar" role="status" hidden></div>
   <div id="notice" hidden></div>
+  <div id="mid">
+  <aside id="v-log" hidden aria-label="話した内容">
+    <div class="side-head"><b>話した内容</b><button class="icon-btn" id="v-log-x" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="v-rows"></div>
+    <p class="hint">文字だけを本人のMacの中だけに残しています。<button id="v-log-clear">記録を消す</button></p>
+  </aside>
   <div id="stage" tabindex="-1">
     <div id="world">
       <svg id="lines" aria-hidden="true"></svg>
@@ -65,6 +79,16 @@
     <div id="ghost" hidden aria-hidden="true"></div>
   </div>
   <div id="list" hidden></div>
+  <aside id="ask" hidden aria-label="AIに相談">
+    <div class="side-head"><b>AIに相談</b><button id="a-clear" class="link">記録を消す</button><button class="icon-btn" id="a-x" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="a-rows" aria-live="polite"></div>
+    <form id="a-form">
+      <p id="a-sel" hidden></p>
+      <textarea id="a-in" rows="2" maxlength="4000" aria-label="相談の内容" placeholder="例：この料金は相場と比べて高い？"></textarea>
+      <div class="a-foot"><span>Enterで送る・⇧Enterで改行</span><button class="btn small main" id="a-go">送る</button></div>
+    </form>
+  </aside>
+  </div>
   <div id="tools">
     <button data-act="pick" id="t-pick" title="まとめて選ぶ" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span class="tool-label">選ぶ</span></button>
     <b id="t-n" role="status" hidden></b>
@@ -97,5 +121,6 @@
 <div id="toast" role="status" hidden></div>
 <script src="core.js"></script>
 <script src="app.js"></script>
+<script src="mac.js"></script>
 </body>
 </html>
