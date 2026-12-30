@@ -41771,7 +41771,7 @@ async function deleteInvoice(id) {
 }
 
 async function deactivateMember(id, name) {
-  const reason = prompt(`${name}さんの退職理由を入力してください（任意）`);
+  const reason = prompt(`${name}さんを退職にします。\nログイン中の画面は使えなくなり、Chatwork・Google・顔認証などのつながりも自動で外れます。\n\n退職理由を入力してください（任意）`);
   if (reason === null) return;
   const res = await apiFetch(`${API}/members/${id}/deactivate`, {
     method: 'POST',
@@ -41779,6 +41779,9 @@ async function deactivateMember(id, name) {
     body: JSON.stringify({ left_reason: reason })
   });
   if (res.ok) {
+    const d = await res.json().catch(() => ({}));
+    if (d._disconnect_failed) showToast('退職にしました。外せなかったつながりがあります。あとで自動でもう一度外します', 'error');
+    else showToast('退職にして、つながりを全部外しました', 'success');
     await loadMembers();
   } else {
     const e = await res.json();

@@ -1308,6 +1308,12 @@ const runSchemaSync = require('./db/migrate');
     } catch (e) {
       console.error('[startup] withholding-monthly-reminder 起動失敗:', e.message);
     }
+    // やめた人に残っているつながり（Chatwork・Google・パスキーなど）の見回り（ADR 089）
+    try {
+      require('./workers/offboard-sweeper').startOffboardSweeper();
+    } catch (e) {
+      console.error('[startup] offboard-sweeper 起動失敗:', e.message);
+    }
   });
 
   // Node 18+ の server.requestTimeout デフォルト 300000ms (5分) のままだと
@@ -1398,6 +1404,11 @@ const runSchemaSync = require('./db/migrate');
       stopBankTokenExpirySweeper();
     } catch (e) {
       console.error('[shutdown] bank-token-expiry-sweeper 停止失敗:', e.message);
+    }
+    try {
+      require('./workers/offboard-sweeper').stopOffboardSweeper();
+    } catch (e) {
+      console.error('[shutdown] offboard-sweeper 停止失敗:', e.message);
     }
     // 新規接続の受付を止め、処理中のリクエスト完了を待って終了
     server.close((err) => {
