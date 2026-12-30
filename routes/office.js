@@ -11,6 +11,7 @@
 //   POST /read             … {peer, id} ここまで読んだ
 //   GET  /unread           … 未読の合計（HFS のメニューの赤い数字）
 //   POST /push, /push/off  … この端末でお知らせを受け取る／やめる。/push/test は、この端末をためしに鳴らす
+//   GET・POST /home        … スマホのホーム画面に追加ずみか（本人の分だけ・ADR 093）
 //   GET・POST /notify      … お知らせの種類ごとの設定（本人の分だけ・ADR 081）
 //
 // ホームの「オフィスの窓」（ADR 083）には、いまいる人数だけを出す。名前は出さず、「そっといる」人は人数にも入れない。
@@ -226,6 +227,19 @@ router.post('/push/test', wrap(async (req, res, me) => {
   const endpoint = String(req.body.endpoint || ''); if (!endpoint) return res.status(400).json({ error: '先に「お知らせを受け取る」を押してください' });
   tried.set(me, now);
   if (!await push.pushTo([me], { title: '🔔 ためしのお知らせです', body: 'ビデオ通話に誘われると、このように届きます', tag: 'office-test', url: '/office/' }, { endpoint })) return res.status(502).json({ error: '送れませんでした。「この端末では止める」を押してから、もう一度受け取ってください' });
+  res.json({ ok: true });
+}));
+
+// 📲 ホーム画面に追加（ADR 093）：アイコンから開いた日時を、端末の種類ごとに残す。60日開いていなければ、はずしたとみなす
+const HOME_OS = ['ios', 'android']; const HOME_MS = 60 * 864e5;
+const homeOf = async (me) => ok(await supabase.from('office_profiles').select('home_seen').eq('user_id', me).maybeSingle())?.home_seen || {};
+router.get('/home', wrap(async (req, res, me) => {
+  if (!HOME_OS.includes(req.query.os)) return res.status(400).json({ error: '形が正しくありません' });
+  res.json({ added: Date.now() - (Date.parse((await homeOf(me))[req.query.os]) || 0) < HOME_MS });
+}));
+router.post('/home', wrap(async (req, res, me) => {
+  if (!HOME_OS.includes(req.body.os)) return res.status(400).json({ error: '形が正しくありません' });
+  ok(await supabase.from('office_profiles').upsert({ user_id: me, home_seen: { ...await homeOf(me), [req.body.os]: new Date(Date.now()).toISOString() } }));
   res.json({ ok: true });
 }));
 

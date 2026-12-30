@@ -1,0 +1,17 @@
+{
+  "id": "/office/",
+  "name": "HARUKA バーチャルオフィス",
+  "short_name": "オフィス",
+  "description": "HARUKA FILM のバーチャルオフィス",
+  "start_url": "/office/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#bfe6ee",
+  "theme_color": "#1f8580",
+  "lang": "ja",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ],
+  "related_applications": [{ "platform": "webapp", "url": "/office-manifest.json" }]
+}
