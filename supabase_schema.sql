@@ -4496,6 +4496,18 @@ ALTER TABLE mindmaps ENABLE ROW LEVEL SECURITY;
 
 COMMENT ON TABLE mindmaps IS 'マインドマップ（ADR 070）。本人だけが読み書き。shared=true のときだけ、ログインした人が見る・写すことができる';
 
+CREATE TABLE IF NOT EXISTS mindmap_macs (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  key_hash TEXT NOT NULL UNIQUE,
+  phone_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE mindmap_macs ENABLE ROW LEVEL SECURITY;
+
+COMMENT ON TABLE mindmap_macs IS 'マインドマップの声・AIを動かす本人のMac。1人1台。最高管理者だけ';
+COMMENT ON COLUMN mindmap_macs.key_hash IS '鍵の SHA-256。鍵そのものは保存しない';
+COMMENT ON COLUMN mindmap_macs.phone_url IS 'スマホから、そのMacへつなぐ入口（本人の機器だけの網の中）';
+
 -- 🚁 ドローンの飛行日誌（機体・飛行記録・日常点検・点検整備・飛行申請。ADR 076）
 -- 新しい表を2つ足すだけ。いまあるデータには触らない。何度流しても同じ結果になる。
 
