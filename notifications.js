@@ -299,6 +299,45 @@ async function resolveChatworkPostToken(roomId, actor) {
   return { token: defaultToken, sender: 'default' };
 }
 
+// ---- チェック依頼・修正依頼などを、操作した本人の名前で送る（ADR 087） ----
+// 本人が「💬 Chatworkにつなぐ」で許可していればその鍵。つないでいない・切れている・読めないときは null
+async function chatworkAccessOf(user) {
+  if (!user?.id) return null;
+  try {
+    const CW = require('./lib/chatwork-oauth');
+    return await CW.accessToken(user.id, CW.NOTIFY);
+  } catch (e) { console.warn('[notif/chatwork] 本人の許可を使えませんでした:', e.message); return null; }
+}
+async function sendChatworkAsUser(access, roomId, text) {
+  if (!access || !roomId) return false;
+  try { return await require('./lib/chatwork-oauth').post(access, roomId, text); }
+  catch (e) { console.warn(`[notif/chatwork] room=${roomId} 本人の名前で送れませんでした:`, e.message); return false; }
+}
+
+// システムのトークンの持ち主の account_id（わかったら覚えておく。わからなければ ''）
+let _chatworkOwner = null; // { token, id }
+async function systemChatworkAccountId() {
+  const token = process.env.CHATWORK_API_TOKEN;
+  if (!token) return '';
+  if (_chatworkOwner?.token === token) return _chatworkOwner.id;
+  try {
+    const res = await axios.get('https://api.chatwork.com/v2/me', { headers: { 'X-ChatWorkToken': token }, timeout: 10000, validateStatus: () => true });
+    if (res?.status === 200 && res.data?.account_id) { _chatworkOwner = { token, id: String(res.data.account_id) }; return _chatworkOwner.id; }
+  } catch (e) { console.warn('[notif/chatwork] /me', e.message); }
+  return '';
+}
+
+// システムの名前で送るとき、だれからの連絡で、だれに返せばよいかを一番上に書く（純関数）。
+// クライアントもいる部屋がありうるので、ニックネームではなく名字で呼ぶ。
+// [To:] だと操作した本人にも通知が飛ぶので、顔だけ出る [picon:] を使う。
+function buildSenderLead(user) {
+  const full = String(user?.full_name || '').trim();
+  if (!full) return '';
+  const name = `${full.split(/[\s\u3000]+/)[0]}さん`;
+  const id = String(user.chatwork_dm_id || '').trim();
+  return `${/^\d+$/.test(id) ? `[picon:${id}] ` : ''}${name}からの連絡です。\n返信は、${name}宛にお願いします。\n`;
+}
+
 async function sendChatworkRoom(roomId, text, opts={}) {
   const token = opts.token || process.env.CHATWORK_API_TOKEN;
   if (!token) return { ok: false, reason: 'no_token' };
@@ -792,14 +831,29 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
   //   2) 失敗かつ案件・クライアントでルームが異なる場合はクライアント側ルームへ代替送信
   //   3) それでも届かなければ notifyAutoError で Slack エラーチャンネルへ可視化
   //      （旧実装は console.warn のみで、設定ミスに誰も気づけなかった）
-  const postChatworkResilient = async (text) => {
+  // person を渡した通知（チェック依頼・修正依頼・クライアントチェックに進みました）は、操作した本人の名前で送る。
+  //   本人がつないでいない・その部屋に入っていないときはシステムの名前で送り、一番上に「◯◯さんからの連絡です」を足す（ADR 087）。
+  //   person: { mention, body, from }。from は表示上の差出人（操作した人と違うことがある）
+  const postAs = async (rid, token, text, person) => {
+    if (!person?.from) return sendChatworkRoom(rid, text, { token });
+    const own = !!actor && person.from.id === actor.id;
+    if (own && await sendChatworkAsUser(await actorAccess(), rid, text)) return { ok: true, status: 200, message_id: null };
+    // トークンの持ち主が本人なら、もう本人の名前で届くので足さない
+    const mine = own && (token !== process.env.CHATWORK_API_TOKEN
+      || (actor.chatwork_dm_id && String(actor.chatwork_dm_id).trim() === await systemChatworkAccountId()));
+    return sendChatworkRoom(rid, mine ? text : `${person.mention}\n${buildSenderLead(person.from)}${person.body}`, { token });
+  };
+  let _actorAccess;
+  const actorAccess = () => (_actorAccess = _actorAccess || chatworkAccessOf(actor));
+
+  const postChatworkResilient = async (text, person = null) => {
     if (!roomId) return { ok: false, reason: 'no_room' };
-    const primary = await sendChatworkRoom(roomId, text, { token: chatworkPost.token });
+    const primary = await postAs(roomId, chatworkPost.token, text, person);
     if (primary.ok) return primary;
     let fallback = null;
     if (fallbackRoomId) {
       const fbToken = await resolveChatworkPostToken(fallbackRoomId, actor);
-      fallback = await sendChatworkRoom(fallbackRoomId, text, { token: fbToken.token });
+      fallback = await postAs(fallbackRoomId, fbToken.token, text, person);
     }
     notifyAutoError({
       source: 'server',
@@ -858,7 +912,8 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
   // Chatwork は [To:id][To:id] を連結（仕様上複数 To 可）。
   // DM ID 未設定者はそのプラットフォームでスキップ（届かない人にメンションしても無音のため）。
   // 戻り値: { reachableSlackCount, reachableCwCount, anyReachable }
-  const sendNotifMulti = async (users, slackBody, cwBody) => {
+  // from（差出人）を渡すと、Chatwork は本人の名前で送る（ADR 087）。渡さなければ今までどおりシステムの名前。
+  const sendNotifMulti = async (users, slackBody, cwBody, from = null) => {
     const result = { reachableSlackCount: 0, reachableCwCount: 0, anyReachable: false, slackPost: null, cwPost: null };
     if (!Array.isArray(users) || users.length === 0) return result;
     const seen = new Set();
@@ -881,7 +936,9 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
       result.reachableCwCount = cwUsers.length;
       if (cwUsers.length) {
         const mentions = cwUsers.map(u => `[To:${u.chatwork_dm_id}]`).join('');
-        result.cwPost = await postChatworkResilient(`${mentions}\n${cwBody}`);
+        // 宛先が差出人本人だけなら、本人の名前で送ると自分に通知が来ない。今までどおりシステムの名前で送る
+        const person = from && cwUsers.some(u => u.id !== from.id) ? { mention: mentions, body: cwBody, from } : null;
+        result.cwPost = await postChatworkResilient(`${mentions}\n${cwBody}`, person);
       }
     }
     result.anyReachable = result.reachableSlackCount > 0 || result.reachableCwCount > 0;
@@ -892,12 +949,12 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
   // - Slack: <!here> でチャンネル内のオンライン全員に通知
   // - Chatwork: [toall] でルーム全員に通知
   // ディレクターが任命されていない / DM ID 未設定の案件で、誰かが必ず気づける状態にする。
-  const sendChannelMention = async (slackBody, cwBody) => {
+  const sendChannelMention = async (slackBody, cwBody, from = null) => {
     if (channelUrl) {
       await postSlackResilient(`<!here>\n\n${slackBody}`);
     }
     if (roomId) {
-      await postChatworkResilient(`[toall]\n${cwBody}`);
+      await postChatworkResilient(`[toall]\n${cwBody}`, from ? { mention: '[toall]', body: cwBody, from } : null);
     }
   };
 
@@ -963,11 +1020,11 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
   if (newStatus === 'Wチェック') {
     const targets = wcheckAssignees.slice();
     const { slackBody, cwBody } = tpl('Wチェック依頼', '📥', targets);
-    const sendResult = await sendNotifMulti(targets, slackBody, cwBody);
+    const sendResult = await sendNotifMulti(targets, slackBody, cwBody, actor);
     if (!sendResult.anyReachable) {
       const { slackBody: fbSlack, cwBody: fbCw } = tpl('Wチェック依頼', '📥', null);
       const note = '\n（Wチェック担当者未設定または DM ID 未登録のため関係者にメンションしています）';
-      await sendChannelMention(fbSlack + note, fbCw.replace('[/info]', note + '[/info]'));
+      await sendChannelMention(fbSlack + note, fbCw.replace('[/info]', note + '[/info]'), actor);
     }
     await insertModifyRequestInApp('Wチェック依頼', targets, 'Wチェック');
   }
@@ -1005,7 +1062,7 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
 
     // 1-c) 集約版で1メッセージ送信（複数メンションを連結）
     const { slackBody, cwBody } = tpl('Dチェック依頼', '📥', dCheckTargets);
-    const sendResult = await sendNotifMulti(dCheckTargets, slackBody, cwBody);
+    const sendResult = await sendNotifMulti(dCheckTargets, slackBody, cwBody, actor);
 
     // 1-d) 全員 DM ID 未設定 → チャンネルフォールバック
     if (!sendResult.anyReachable) {
@@ -1013,7 +1070,7 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
       const note = '\n（ディレクター未設定または DM ID 未登録のため関係者にメンションしています）';
       const slackFallback = fbSlack + note;
       const cwFallback = fbCw.replace('[/info]', note + '[/info]');
-      await sendChannelMention(slackFallback, cwFallback);
+      await sendChannelMention(slackFallback, cwFallback, actor);
     }
 
     // 1-e) in-app 通知（通知ベル / notification_logs）
@@ -1095,7 +1152,7 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
 
     // 2-c) 集約版で1メッセージ送信
     const { slackBody, cwBody } = tpl('Pチェック依頼', '📥', pCheckTargets);
-    const sendResult = await sendNotifMulti(pCheckTargets, slackBody, cwBody);
+    const sendResult = await sendNotifMulti(pCheckTargets, slackBody, cwBody, actor);
 
     // 2-d) 全員 DM ID 未設定 → チャンネルフォールバック
     if (!sendResult.anyReachable) {
@@ -1103,7 +1160,7 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
       const note = '\n（プロデューサー未設定または DM ID 未登録のため関係者にメンションしています）';
       const slackFallback = fbSlack + note;
       const cwFallback = fbCw.replace('[/info]', note + '[/info]');
-      await sendChannelMention(slackFallback, cwFallback);
+      await sendChannelMention(slackFallback, cwFallback, actor);
     }
 
     // 2-e) in-app 通知（通知ベル / notification_logs）
@@ -1157,11 +1214,11 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
       actor: wcheckActor, recipient, comment, creativeUrl,
     });
     const { slackBody, cwBody } = tplW(targets);
-    const sendResult = await sendNotifMulti(targets, slackBody, cwBody);
+    const sendResult = await sendNotifMulti(targets, slackBody, cwBody, wcheckActor);
     if (!sendResult.anyReachable) {
       const { slackBody: fbSlack, cwBody: fbCw } = tplW(null);
       const note = '\n（編集者未設定または DM ID 未登録のため関係者にメンションしています）';
-      await sendChannelMention(fbSlack + note, fbCw.replace('[/info]', note + '[/info]'));
+      await sendChannelMention(fbSlack + note, fbCw.replace('[/info]', note + '[/info]'), wcheckActor);
     }
     await insertModifyRequestInApp('Wチェック修正依頼', targets, 'Wチェック後修正', wcheckActor);
   }
@@ -1174,7 +1231,7 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
   else if (newStatus === 'Dチェック後修正') {
     const targets = editorAssignees.slice();
     const { slackBody, cwBody } = tpl('Dチェック修正依頼', '🔁', targets);
-    const sendResult = await sendNotifMulti(targets, slackBody, cwBody);
+    const sendResult = await sendNotifMulti(targets, slackBody, cwBody, actor);
 
     // 全員 DM ID 未設定 / 担当 editor 不在 → チャンネルフォールバック
     if (!sendResult.anyReachable) {
@@ -1182,7 +1239,7 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
       const note = '\n（編集者未設定または DM ID 未登録のため関係者にメンションしています）';
       const slackFallback = fbSlack + note;
       const cwFallback = fbCw.replace('[/info]', note + '[/info]');
-      await sendChannelMention(slackFallback, cwFallback);
+      await sendChannelMention(slackFallback, cwFallback, actor);
     }
 
     await insertModifyRequestInApp('Dチェック修正依頼', targets, 'Dチェック後修正');
@@ -1196,7 +1253,7 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
       : [director].filter(Boolean);
     const targets = [...editorAssignees, ...directorTargets];
     const { slackBody, cwBody } = tpl('Pチェック修正依頼', '🔁', targets);
-    const sendResult = await sendNotifMulti(targets, slackBody, cwBody);
+    const sendResult = await sendNotifMulti(targets, slackBody, cwBody, actor);
 
     // 全員 DM ID 未設定 / 関係者不在 → チャンネルフォールバック
     if (!sendResult.anyReachable) {
@@ -1204,7 +1261,7 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
       const note = '\n（編集者・ディレクター未設定または DM ID 未登録のため関係者にメンションしています）';
       const slackFallback = fbSlack + note;
       const cwFallback = fbCw.replace('[/info]', note + '[/info]');
-      await sendChannelMention(slackFallback, cwFallback);
+      await sendChannelMention(slackFallback, cwFallback, actor);
     }
 
     await insertModifyRequestInApp('Pチェック修正依頼', targets, 'Pチェック後修正');
@@ -1218,7 +1275,7 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
       : [director].filter(Boolean);
     const targets = [...editorAssignees, ...directorTargets];
     const { slackBody, cwBody } = tpl('クライアントチェック後修正依頼', '🔁', targets);
-    const sendResult = await sendNotifMulti(targets, slackBody, cwBody);
+    const sendResult = await sendNotifMulti(targets, slackBody, cwBody, actor);
 
     // 全員 DM ID 未設定 / 関係者不在 → チャンネルフォールバック
     if (!sendResult.anyReachable) {
@@ -1226,7 +1283,7 @@ async function notifyCreativeStatusChange({ creative, oldStatus, newStatus, comm
       const note = '\n（編集者・ディレクター未設定または DM ID 未登録のため関係者にメンションしています）';
       const slackFallback = fbSlack + note;
       const cwFallback = fbCw.replace('[/info]', note + '[/info]');
-      await sendChannelMention(slackFallback, cwFallback);
+      await sendChannelMention(slackFallback, cwFallback, actor);
     }
 
     await insertModifyRequestInApp('クライアントチェック後修正依頼', targets, 'クライアントチェック後修正');
@@ -1331,7 +1388,7 @@ ${msgLines.join('\n')}
     const assigneeTargets = editorAssignees.filter(ed => ed && (!actor || ed.id !== actor.id));
     if (assigneeTargets.length > 0) {
       const { slackBody, cwBody } = tpl('クライアントチェックに進みました', '🎉', assigneeTargets);
-      await sendNotifMulti(assigneeTargets, slackBody, cwBody);
+      await sendNotifMulti(assigneeTargets, slackBody, cwBody, actor);
     }
 
     // 5-b) in-app 通知（通知ベル / notification_logs）
@@ -2061,6 +2118,7 @@ async function notifyAutoError(payload) {
 
 module.exports = {
   notifyCreativeStatusChange,
+  buildSenderLead,               // ADR 087
   notifyBulkDelivered,
   // ADR 055: 納品カウント（積み上げ台帳）
   notifyProjectDeliveryLedger,

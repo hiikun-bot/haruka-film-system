@@ -355,6 +355,8 @@ app.use('/api/haruka/admin', require('./routes/bank-transfer'));
 
 // 🔐 パスキーの登録・一覧・削除（ADR 062）。本人のパスキーだけ。ログインは /auth/passkey/login/*
 app.use('/api/haruka/passkeys', require('./routes/passkeys'));
+// 💬 チェック依頼などを本人の名前で Chatwork へ送る設定（ADR 087）。本人の分だけ
+app.use('/api/haruka/chatwork-name', require('./routes/chatwork-name'));
 // 🚁 ドローン二等 学科トレーニングの人ごとの学習記録（ADR 061）。本人の記録だけを読み書き
 app.use('/api/haruka/drone-gakka', require('./routes/drone-gakka'));
 // 🏢 バーチャルオフィスの在室・チャット・お知らせ（ADR 065）。個別チャットは当人どうしだけ
