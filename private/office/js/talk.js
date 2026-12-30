@@ -54,7 +54,7 @@
   function drawLock() {
     const f = room(), fb = $('#finger-btn'); fb.hidden = !f || !Q.has('finger') || !window.officePlay?.zones()[f] || officePlay.busyZone(f) || (lockOf(f) && !lockOf(f).open);
     const z = f, k = z && lockOf(z), on = !!k?.open; lockBtn.hidden = !z || !Q.has('lock') || (k && !on); if (!z) return;
-    const s = on ? `🔒 ${cfg.rooms[z].name}：ロック中　はずす` : `🔓 ${cfg.rooms[z].name}をロック`; if (lockBtn.textContent !== s) lockBtn.textContent = s; lockBtn.setAttribute('aria-pressed', on);
+    const s = on ? `🔒 ${cfg.rooms[z].name}：ロック中・はずす` : `🔓 ${cfg.rooms[z].name}をロック`; if (lockBtn.textContent !== s) lockBtn.textContent = s; lockBtn.setAttribute('aria-pressed', on);
   }
   $('#finger-btn').onclick = () => window.officePlay?.invite(null, true, room());
   lockBtn.onclick = async () => {
@@ -74,7 +74,7 @@
     const f = first[z], my = f.get(me) ?? now, before = O.occ(z).filter(id => { const t = f.get(id) ?? now; return Math.abs(t - my) < 6000 ? String(id) < String(me) : t < my; });
     const l = lockOf(z), lost = l && !l.open && now > tryAt && O.occ(z).length > 0; // 画面を長く閉じているあいだに、ほかの人が使いはじめて鍵をかけた
     if (before.length >= cap || lost) { const b = cfg.rooms[z].box, x = (b[0] + b[2]) / 2 < 37.5 ? 36.6 : 38.4; O.step(x, (b[1] + b[3]) / 2); O.toast(`${cfg.rooms[z].name}は、先に入った人が使っています。ほかの部屋を選んでください`); return; }
-    if (cap === 1 && !off && now > tryAt && !lockOf(z) && Q.has('lock') && !lockBtn.disabled) { tryAt = now + 5000; try { await Q.sync(); const d = await Q.api('/lock', { zone: z, on: true }); acted = Date.now(); setLocks(d.locks); O.toast('🔒 鍵をかけました。部屋を出ると、自動で開きます'); } catch { /* 少しおいて、もう一度 */ } }
+    const talk = cap > 1 && window.officePlay?.mineAt(z); if ((cap === 1 || talk) && !off && now > tryAt && !lockOf(z) && Q.has('lock') && !lockBtn.disabled) { tryAt = now + 5000; try { await Q.sync(); const d = await Q.api('/lock', { zone: z, on: true }); acted = Date.now(); setLocks(d.locks); O.toast(talk ? '🔒 鍵をかけました。誘った人だけが入れます' : '🔒 鍵をかけました。部屋を出ると、自動で開きます'); } catch { /* 少しおいて、もう一度 */ } }
   }
 
   /* ---- ノック：ロック中の部屋には、中のだれか1人が「どうぞ」を押すと入れる ---- */
@@ -108,7 +108,7 @@
     for (const t of d.talks ?? []) {
       if (seen.has(t.id)) continue; seen.add(t.id); if (t.from === me) continue; last = Date.now();
       O.speak(t.from, t.body ?? '🔒 …', t.body == null);
-      if (t.to === me) { O.face(t.from); if (!peer && !O.hush()) { if (free()) open(t.from, false); else if ($('#chat').hidden) later = { id: t.from, at: Date.now() }; } if (peer === t.from) add({ id: t.id, from: t.from, body: t.body }); }
+      if (t.to === me) { O.face(t.from); if (!peer && !O.hush()) { if (free() && reachable(t.from)) open(t.from, false); /* 相手の姿がまだ遠くに見えているときは、近くに見えてからひらく（チャットの画面を勝手に出さない） */ else if ($('#chat').hidden) later = { id: t.from, at: Date.now() }; } if (peer === t.from) add({ id: t.id, from: t.from, body: t.body }); }
       else if (t.body != null && !peer && !O.hush() && Date.now() > quiet && free()) { // 通りかかった人にも、ふたりの会話が見える
         const pair = [t.from, t.to].sort().join(); if (heard?.pair !== pair) heard = { pair, rows: [] }; heard.rows.push({ id: t.id, from: t.from, body: t.body }); heard.at = Date.now();
         $('#tb-title').textContent = `💬 ${name(t.from)}と${name(t.to)}`; $('#tb-join').textContent = '話しかける'; $('#tb-note').textContent = '近くの話し声が聞こえています'; noteKey = ''; box.classList.add('listen'); show(true); draw();
@@ -121,5 +121,5 @@
     if (heard && (Date.now() - heard.at > 20000 || !free() || !heard.pair.split(',').some(id => O.far(id) <= cfg.near + 2))) close();
   }, 500);
 
-  window.officeTalk = { zoneAt: (x, z) => Object.keys(cfg?.rooms ?? {}).find(k => { const [a, b, c, d] = cfg.rooms[k].box; return x > a && x < c && z > b && z < d; }) ?? '', door, open, close, sync, init(c) { cfg = c ?? null; }, peer: () => peer, take: (id, m) => { if (peer !== id) return false; add({ id: m.id, from: m.sender_id, body: (m.img && !m.body.startsWith('🖼') ? '🖼 ' : '') + m.body }); return true; }, busy: () => !!peer || !!mine || knocks.length > 0 || Date.now() - last < 20000 };
+  window.officeTalk = { rooms: () => cfg?.rooms ?? {}, shutOut: z => { const l = lockOf(z); return !!l && !l.open; }, zoneAt: (x, z) => Object.keys(cfg?.rooms ?? {}).find(k => { const [a, b, c, d] = cfg.rooms[k].box; return x > a && x < c && z > b && z < d; }) ?? '', door, open, close, sync, init(c) { cfg = c ?? null; }, peer: () => peer, take: (id, m) => { if (peer !== id) return false; add({ id: m.id, from: m.sender_id, body: (m.img && !m.body.startsWith('🖼') ? '🖼 ' : '') + m.body }); return true; }, busy: () => !!peer || !!mine || knocks.length > 0 || Date.now() - last < 20000 };
 })();

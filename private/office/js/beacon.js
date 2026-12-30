@@ -17,7 +17,7 @@
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.5, 9, 40, 1, true), new THREE.MeshBasicMaterial({ map: beamTex, color: 0xffcb1f, transparent: true, opacity: .4, side: THREE.DoubleSide, depthWrite: false, fog: false })); beam.position.y = 4.5; g.add(beam);
     const rings = [0, 1].map(() => { const r = new THREE.Mesh(new THREE.RingGeometry(.9, 1, 56), new THREE.MeshBasicMaterial({ color: 0xffcb1f, transparent: true, side: THREE.DoubleSide, depthWrite: false })); r.rotation.x = -Math.PI / 2; r.position.y = .08; g.add(r); return r; });
     const s = new Bag(); for (let i = 0; i < 6; i++) s.add(STAR, i % 2 ? 0xfff3b0 : 0xff97aa, [Math.sin(i * 1.047) * 1.5, Math.sin(i * 2.1) * .35, Math.cos(i * 1.047) * 1.5], [0, i * 1.047, 0], .17); const stars = s.mesh(mat); stars.position.y = 2.3; g.add(stars);
-    const at = ZONES.find(z => z.id === zone).at; g.position.set(at[0], 0, at[1]); scene.add(g); return { g, hand, beam, rings, stars, t: 0 };
+    const su = SUITES.find(r => r.id === zone), at = su ? [su.cx, su.z] : ZONES.find(z => z.id === zone).at, k = su ? .6 : 1; g.scale.setScalar(k); g.position.set(at[0], 0, at[1]); scene.add(g); return { g, hand, beam, rings, stars, k, t: 0 };
   }
   function drop(o) { scene.remove(o.g); o.g.traverse(m => { m.geometry?.dispose(); if (m.material && m.material !== skin && m.material !== mat) m.material.dispose(); }); o.tag.remove(); }
 
@@ -26,7 +26,7 @@
     const c = o.c, ids = Object.keys(c.who).filter(i => c.who[i] === 'join'), all = c.open ? ids : [...new Set([c.from, ...ids])], me = c.who[Q.me()] === 'join' || (!c.open && c.from === Q.me()), key = JSON.stringify([c.note, !!c.url, c.shut, all, me]); if (c.url) o.tag.href = c.url; else o.tag.removeAttribute('href'); if (key === o.key) return; // 入場券はときどき変わるので、行き先だけ差しかえる
     o.key = key; o.me = me;
     const names = all.length > 3 ? `${all.slice(0, 2).map(name).join('・')}ほか${all.length - 2}人` : all.map(name).join('・');
-    o.tag.replaceChildren(el('i', '', c.shut ? '🔐' : '☝️'), el('b', '', c.shut ? 'ロック中' : me ? '参加中' : c.open ? 'だれでもどうぞ！' : '会議に呼ばれています'), el('span', 'bc-note', c.note ? `「${c.note}」` : ''), el('span', 'bc-who', all.length ? `${names}が参加中` : 'いちばんのりで待ってみませんか？'), el('span', 'bc-far', c.shut ? `${c.room}・ロック中` : me ? `${c.room}・${all.length}人で参加中` : `${c.room}・${c.open ? 'だれでもどうぞ！' : '会議中'}${all.length ? ` ${all.length}人` : ''}`), el('em', '', c.shut ? '押してノック' : me ? 'もう一度ひらく' : c.url ? '押して参加' : '押して集まる'));
+    o.tag.replaceChildren(el('i', '', c.shut ? '🔐' : '☝️'), el('b', '', c.shut ? 'ロック中' : me ? '参加中' : c.open ? 'だれでもどうぞ！' : 'ビデオ通話に誘われています'), el('span', 'bc-note', c.note ? `「${c.note}」` : ''), el('span', 'bc-who', all.length ? `${names}が参加中` : 'いちばんのりで待ってみませんか？'), el('span', 'bc-far', c.shut ? `${c.room}・ロック中` : me ? `${c.room}・${all.length}人で参加中` : `${c.room}・${c.open ? 'だれでもどうぞ！' : '会議中'}${all.length ? ` ${all.length}人` : ''}`), el('em', '', c.shut ? '押してノック' : me ? 'もう一度ひらく' : c.url ? '押して参加' : '押して集まる'));
     o.tag.className = (c.shut ? 'shut' : '') + (me ? ' in' : ''); o.tag.setAttribute('aria-label', `${c.room}。${c.shut ? 'ロック中です。押すとノックできます' : `${all.length ? `${names}が参加中。` : ''}押すと参加します`}`); 
   }
   // 通話は、押したその場で開く（あとから開くと、ブラウザに止められる）。札はリンクなので、そのまま開く
@@ -38,7 +38,7 @@
     for (const [id, o] of up) if (!list.some(c => c.id === id)) { drop(o); up.delete(id); }
     for (const c of list) {
       let o = up.get(c.id); if (!o) { o = { ...build(c.zone), tag: el('a') }; o.tag.target = '_blank'; o.tag.rel = 'noopener'; o.tag.setAttribute('role', 'button'); o.tag.tabIndex = 0; o.tag.onclick = e => { e.stopPropagation(); enter(up.get(c.id), false); }; o.tag.onkeydown = e => { if (!o.tag.href && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); enter(o, false); } e.stopPropagation(); };
-        layer.append(o.tag); up.set(c.id, o); if (first || calm) o.t = 9; else if (c.open && c.from !== Q.me()) O.toast(`☝️ ${name(c.from)}が${c.room}で、だれでも参加できる会議をひらきました`); }
+        layer.append(o.tag); up.set(c.id, o); if (first || calm) o.t = 9; else if (c.open && c.from !== Q.me()) O.toast(`☝️ ${name(c.from)}が${c.room}で、みんなをビデオ通話に誘っています`); }
       o.c = c; paint(o);
     } first = false;
   }
@@ -57,7 +57,7 @@
     }
     layer.hidden = !row;
   }
-  X.ticks.push(tick); X.taps.push(ray => { for (const o of up.values()) { V.set(o.g.position.x, BASE + .5, o.g.position.z); if (ray.ray.distanceToPoint(V) < 1.3) { enter(o, true); return true; } } return false; });
+  X.ticks.push(tick); X.taps.push(ray => { for (const o of up.values()) { V.set(o.g.position.x, (BASE + .5) * o.k, o.g.position.z); if (ray.ray.distanceToPoint(V) < 1.3 * o.k) { enter(o, true); return true; } } return false; });
   // 通話のタブに移っているあいだも、参加中だと知らせる（画面が裏でも 1 分に 1 回は動く）
   setInterval(() => { for (const o of up.values()) if (o.me && document.hidden) Q.api('/calls/' + o.c.id, { answer: 'here' }).catch(() => { /* 次の回に送り直す */ }); }, 45000);
   window.officeBeacon = { set, list: () => [...up.values()].map(o => ({ id: o.c.id, x: o.px, y: o.py, far: o.tag.classList.contains('far') })) };

@@ -26,11 +26,12 @@
     if (!can) t = ios ? IOS : 'このブラウザは、お知らせに対応していません。';
     else if (Notification.permission === 'denied') t = 'お知らせが止められています。端末の設定で、このサイトの通知を許可してください。';
     else { on = !!await sub().catch(() => null); t = on ? 'この端末にお知らせが届きます。' : 'この端末には、まだ届きません。'; b = on ? 'この端末では止める' : 'お知らせを受け取る'; }
-    $('#bl-t').textContent = t; $('#bl-b').hidden = !b; $('#bl-b').textContent = b; $('#bl-b').dataset.on = on ? 1 : '';
+    $('#bl-t').textContent = t; $('#bl-b').hidden = !b; $('#bl-b').textContent = b; $('#bl-b').dataset.on = on ? 1 : ''; $('#bl-try').hidden = !on;
     $('#ch-push-t').textContent = t; $('#ch-push-b').textContent = b && !on ? b : 'お知らせの設定'; $('#ch-push-b').dataset.go = b && !on ? 'start' : 'set';
   }
   const press = async (b, f) => { if (b.disabled) return; b.disabled = true; try { await f(); } catch (e) { O.toast(e.status ? e.message : 'お知らせを設定できませんでした'); } finally { b.disabled = false; paint(); } };
   $('#bl-b').onclick = () => press($('#bl-b'), $('#bl-b').dataset.on ? stop : start);
+  $('#bl-try button').onclick = () => press($('#bl-try button'), async () => { await Q.api('/push/test', { endpoint: (await sub())?.endpoint }); O.toast('🔔 送りました。数秒で、この端末に届きます'); });
   $('#ch-push-b').onclick = () => press($('#ch-push-b'), $('#ch-push-b').dataset.go === 'start' ? start : show);
 
   /* ---- 種類ごと：押したその場で保存する ---- */

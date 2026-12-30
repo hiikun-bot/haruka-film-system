@@ -6,7 +6,7 @@ const supabase = require('../supabase');
 // 種類: [名前, 説明, 閉じていたら出さない機能（utils/office-features.js）]
 const KINDS = {
   dm: ['💬 個別のメッセージ', '中身は出ません'],
-  call: ['📞 会議の呼び出し', 'オフにすると、ChatworkやSlackにも送りません'],
+  call: ['📞 ビデオ通話のお誘い', 'オフにすると、ChatworkやSlackにも送りません'],
   book: ['📅 会議の予約', '予約・とりやめ・10分前。オフにすると、ChatworkやSlackにも送りません', 'book'],
   knock: ['🚪 ノック', '自分がいる部屋に、入りたい人が来たとき', 'lock'],
   tap: ['👋 肩をたたかれたとき', '席をはずしているとき', 'tap'],

@@ -24,7 +24,7 @@ const tickets = new Map(); // `会議の id:user_id` → {url, ticket, at} ま�
 const pinged = new Map();  // `種類:user_id` → 最後に Chatwork で知らせた時刻（同じ人へ続けて送らない）
 let rooms = null; let roomsAt = 0;
 
-module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere, noCall, members, barred, keepLock, locked, reserved }) {
+module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere, noCall, members, barred, keepLock, locked, reserved, inside }) {
   /** なかよし度を足す。失敗しても、手紙やチャットそのものは止めない */
   async function bond(user, peer, kind) {
     if (!(await F.isOpen('bond'))) return;
@@ -104,7 +104,7 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
    *  夜 22 時〜朝 8 時は送らない・同じ人へは 10 分に 1 回まで・届かないときも管理者へは転送しない。話の中身と通話 URL は書かない */
   async function summon(user, c, to) {
     const who = U.withSan(U.callName(user)); const room = P.ZONES[c.zone];
-    push.pushTo(to.filter((id) => !isOnline(id)), { title: `${who}が会議に呼んでいます`, body: `${room}${c.note ? `「${c.note}」` : ''}`, tag: 'office-call', url: P.roomPath(c.zone) });
+    push.pushTo(to.filter((id) => !isOnline(id)), { title: `${who}がビデオ通話に誘っています`, body: `${room}${c.note ? `「${c.note}」` : ''}`, tag: 'office-call', url: P.roomPath(c.zone) });
     await reach('call', P.PING_MS, to, null, (rows) => sendCall(user, rows, room, U.appBase() + P.roomPath(c.zone)));   // 本人の名前 → 全体チャット → 今までどおり（ADR 075）
   }
   /** オフィスにいない人へ、Chatwork（なければ Slack）の個別で知らせる。all を渡すと、送り方をまるごと任せる。key は「同じ知らせ」を見分ける名前 */
@@ -127,18 +127,21 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
   }
 
   router.post('/calls', wrap(async (req, res, me) => {
-    const { zone } = req.body; const open = req.body.open === true; const now = Date.now(); const note = req.body.note ? U.cleanBody(req.body.note) : '';
+    const open = req.body.open === true; const now = Date.now(); const note = req.body.note ? U.cleanBody(req.body.note) : ''; const list = P.roomsFor(req.body.zone);
     const all = new Set((await members()).map((u) => u.id));
     const to = !open && Array.isArray(req.body.to) ? [...new Set(req.body.to)].filter((id) => id !== me && all.has(id)) : [];
-    if (!Object.hasOwn(P.ZONES, String(zone)) || (!open && !to.length) || to.length > 20 || note === null || note.length > 60) return res.status(400).json({ error: '呼ぶ人と部屋を選んでください（20人まで・ひとことは60文字まで）' });
+    if (!list.length || (!open && !to.length) || to.length > 20 || note === null || note.length > 60) return res.status(400).json({ error: '誘う人と部屋を選んでください（20人まで・ひとことは60文字まで）' });
+    const issue = P.roomIssue(list, to.length + 1, open); if (issue) return res.status(400).json({ error: issue });
     const shy = to.filter(noCall); if (shy.length) return res.status(409).json({ error: await shyText(shy) });
-    if (open && !(await F.isOpen('finger'))) return res.status(410).json({ error: '「だれでも呼ぶ」は、いまお休みしています' });
+    if (open && !(await F.isOpen('finger'))) return res.status(410).json({ error: '「みんなを誘う」は、いまお休みしています' });
     await callsFor(me);   // 期限切れを片づける
+    const zone = P.capOf(list[0]) ? await freeSuite(list, me, to) : list[0];
+    if (!zone) return res.status(409).json({ error: `${P.capOf(list[0])}人部屋は、いま全部使われています。別の部屋を選んでください` });
     if ([...calls.values()].some((c) => c.zone === zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いま使われています。別の部屋を選んでください` });
     if (barred(me, zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いまロック中です。別の部屋を選んでください` });
     const held = await reserved(zone, me); if (held) return res.status(409).json({ error: `${P.ZONES[zone]}は、${held}に予約が入っています。別の部屋を選んでください` });
     if ([...calls.values()].some((c) => c.zone === zone)) return res.status(409).json({ error: `${P.ZONES[zone]}は、いま使われています。別の部屋を選んでください` });   // 予約を見ているあいだに、だれかがひらいたとき
-    if ([...calls.values()].some((c) => c.from === me)) return res.status(409).json({ error: 'ほかの会議に呼んでいる途中です。先にそちらを終わりにしてください' });
+    if ([...calls.values()].some((c) => c.from === me)) return res.status(409).json({ error: 'ほかのビデオ通話に誘っている途中です。先にそちらを終わりにしてください' });
     const c = { id: randomUUID(), from: me, zone, note, at: now, open, who: open ? { [me]: 'join' } : Object.fromEntries(to.map((id) => [id, 'wait'])), seen: { [me]: now } };
     if (open) quit(me);
     calls.set(c.id, c);
@@ -153,14 +156,15 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     if (!c || (!c.open && c.from !== me && !c.who[me])) return res.status(404).json({ error: 'この呼びかけは終わりました' });
     if (c.open && answer === 'join' && barred(me, c.zone)) return res.status(409).json({ error: 'この部屋は、いまロック中です' });
     if (answer === 'invite') {   // 始まっている会議に、人を足す（中にいる人だけ）
-      if (c.from !== me && c.who[me] !== 'join') return res.status(403).json({ error: '人を呼べるのは、会議に入っている人だけです' });
+      if (c.from !== me && c.who[me] !== 'join') return res.status(403).json({ error: '人を誘えるのは、ビデオ通話に入っている人だけです' });
       if (barred(me, c.zone)) return res.status(409).json({ error: 'この部屋は、いまロック中です' });
       const all = new Set((await members()).map((u) => u.id));
       // 参加ずみでも、通話に入れていないことがあるので、もう一度呼べる（同じ人へは 1 分に 1 回）。自分が抜けた会議では、残っている人を呼び直さない
       const now = Date.now(); const again = c.again || (c.again = {}); const back = (id) => c.who[id] === 'join' && (!c.open || c.who[me] === 'join');
       const add = Array.isArray(req.body.to) ? [...new Set(req.body.to)].filter((id) => id !== me && id !== c.from && all.has(id) && (back(id) || !['wait', 'join'].includes(c.who[id]))) : [];
-      if (!add.length || new Set([...Object.keys(c.who), ...add]).size > 20) return res.status(400).json({ error: '呼ぶ人を選んでください（全部で20人まで）' });
+      if (!add.length || new Set([...Object.keys(c.who), ...add]).size > 20) return res.status(400).json({ error: '誘う人を選んでください（全部で20人まで）' });
       const shy = add.filter(noCall); if (shy.length) return res.status(409).json({ error: await shyText(shy) });
+      const cap = P.capOf(c.zone); if (cap && new Set([c.from, ...Object.keys(c.who).filter((id) => c.who[id] !== 'later'), ...add]).size > cap) return res.status(409).json({ error: `${P.ZONES[c.zone]}は、${cap}人までです。広い部屋でひらき直してください` });
       if (add.some((id) => back(id) && now - again[id] < 60000)) return res.status(429).json({ error: 'いま呼び直したところです。1分ほど待ってください' });
       for (const id of add) { if (back(id)) again[id] = now; c.who[id] = 'wait'; }
       if (!c.open) c.at = Date.now();   // 呼ばれた人が返事をする 15 分を、数え直す
@@ -187,7 +191,15 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     rooms = null; res.json({ ok: true, rooms: await roomUrls() });
   }));
 
-  async function shyText(ids) { const by = new Map((await members()).map((u) => [u.id, u])); return `${ids.map((id) => U.withSan(U.callName(by.get(id)))).join('・')}は、いま会議には呼べません。まずはチャットで声をかけてみましょう`; }
+  /** 個室の空きを1つ選ぶ。関係のない人がいる・会議中・鍵がかかっている・もうすぐ予約がある部屋は飛ばす。自分がいる部屋を先に */
+  async function freeSuite(list, me, to) {
+    const ok_ = (z) => ![...calls.values()].some((c) => c.zone === z) && !barred(me, z) && inside(z).every((id) => id === me || to.includes(id));
+    for (const z of [...list].sort((a, b) => inside(b).includes(me) - inside(a).includes(me))) if (ok_(z) && !(await reserved(z, me)) && ok_(z)) return z;
+    return null;
+  }
+  async function shyText(ids) { const by = new Map((await members()).map((u) => [u.id, u])); return `${ids.map((id) => U.withSan(U.callName(by.get(id)))).join('・')}は、いまビデオ通話には誘えません。まずはチャットで声をかけてみましょう`; }
+  /** まだ返事をしていないお誘い。別のタブを見ている本人へ、だれからかだけを渡す（ひとこと・URLは渡さない） */
+  const waiting = (me) => [...calls.values()].filter((c) => !c.open && c.who[me] === 'wait' && P.isLive(c, Date.now())).map((c) => ({ kind: c.booking ? 'book' : 'call', from: c.from, at: c.at }));
   /** 会議に参加しているか（名札に「通話中」と出す） */
   const inCall = (id) => [...calls.values()].some((c) => P.isLive(c, Date.now()) && (c.who[id] === 'join' || (c.from === id && !c.open && Object.values(c.who).includes('join'))));
   /** ほかの「この指とまれ」から抜ける（同時に入れるのは 1 つ） */
@@ -209,5 +221,5 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
     calls.set(c.id, c); return c;
   }
 
-  return { openCall, bond, reach, levels, letters, callsFor, called, inCall, leave, roomUrls };
+  return { waiting, openCall, bond, reach, levels, letters, callsFor, called, inCall, leave, roomUrls };
 };

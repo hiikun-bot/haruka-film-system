@@ -69,9 +69,15 @@ self.addEventListener('fetch', event => {
 self.addEventListener('push', event => {
   let d = {};
   try { d = event.data.json(); } catch (_) { /* 中身が読めないときは既定の文 */ }
-  event.waitUntil(self.registration.showNotification(d.title || 'HARUKA バーチャルオフィス', {
+  // 開いているオフィスのタブにも伝える。タブの題名とアイコンに、すぐ印がつく（ADR 092）
+  const tabs = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) if (new URL(c.url).pathname === '/office/') c.postMessage({ type: 'office-alert' });
+  }).catch(() => {});
+  event.waitUntil(Promise.all([tabs, self.registration.showNotification(d.title || 'HARUKA バーチャルオフィス', {
     body: d.body || '', tag: d.tag || 'office', icon: '/icon-192.png', badge: '/icon-192.png', data: { url: d.url || '/office/' },
-  }));
+    // 呼び出し・ノック・肩たたき：同じ相手から2回目でも鳴らし、パソコンでは押すまで残す
+    ...(d.ring ? { renotify: true, requireInteraction: true, vibrate: [300, 150, 300, 150, 300] } : {}),
+  })]));
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();

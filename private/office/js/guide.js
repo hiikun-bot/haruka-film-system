@@ -20,11 +20,11 @@
     { n: 4, on: 'letter', t: 'おみやげも置けます', p: 'コーヒーやお花に、ひとことをそえて置けます。いまは「やめる」で閉じましょう。', at: '#dl-write [data-close]', done: () => !$('#dl-write').open },
     { n: 4, t: 'お知らせを受け取ろう', p: 'メッセージが来たときに、この端末へ知らせます。届く種類は「お知らせの設定」で、いつでも選べます。', at: '#ch-push', next: '次へ', back: 5 },
     { n: 5, t: 'チャットを閉じよう', p: '「閉じる」を押してください。', at: '#ch-x', done: () => !shown('#chat') },
-    { id: 'call', n: 5, t: '会議に呼ぼう', p: '「相手を選んで呼ぶ」を押してみましょう。', at: '#call', done: () => $('#dl-call').open },
-    { n: 5, t: '集まる場所を決めるだけ', p: '呼ぶ人と部屋を選ぶと、相手にお知らせが出ます。いまは「やめる」で閉じましょう。', at: '#dl-call [data-close]', done: () => !$('#dl-call').open },
+    { id: 'call', n: 5, t: 'ビデオ通話に誘おう', p: '「ビデオ通話に誘う」を押してみましょう。', at: '#call', done: () => $('#dl-call').open },
+    { n: 5, t: '集まる場所を決めるだけ', p: '誘う人と部屋を選ぶと、相手にお知らせが出ます。いまは「やめる」で閉じましょう。', at: '#dl-call [data-close]', done: () => !$('#dl-call').open },
     { id: 'suite', n: 6, t: '鍵つきの部屋もあります', p: 'ひとりで集中したいときや、少人数で相談したいときに使えます。「仲間と部屋」を押してみましょう。', at: '#who-btn', done: () => shown('#list') },
     { n: 6, t: '「鍵つきの部屋」を選ぼう', p: '押すと、12室の空き具合が出ます。', at: `#rooms button[data-i="${ZONES.findIndex(z => z.id === 'suite')}"]`, done: () => $('#dl-suite').open, back: 'suite', wait: 15000 },
-    { id: 'suite-end', n: 6, t: '人数に合わせて選べます', p: '1人部屋は、入ると自動で鍵がかかり、出ると開きます。2人・4人・6人部屋は、中で「🔓 ロック」を押すと鍵がかかります。いまは「閉じる」を押しましょう。', at: '#dl-suite [data-close]', done: () => !$('#dl-suite').open },
+    { id: 'suite-end', n: 6, t: '人数に合わせて選べます', p: '1人部屋は、入ると自動で鍵がかかり、出ると開きます。2人・4人・6人部屋は、ビデオ通話に誘うときに選べます。中で「🔓 ロック」を押すと鍵がかかります。いまは「閉じる」を押しましょう。', at: '#dl-suite [data-close]', done: () => !$('#dl-suite').open },
     { id: 'end', n: 0, t: 'これで準備はばっちり！', p: '困ったら、いつでも気軽に「質問」してくださいね。このガイドは、画面の「？」からもう一度見られます。', next: 'オフィスを楽しむ' },
     // ここから下は、案内係に聞いたときだけ出る
     { id: 'quest', on: 'quest', t: 'クエストボードへ行こう', p: 'まず「仲間と部屋」を押してみましょう。', at: '#who-btn', done: () => shown('#list') },
@@ -42,7 +42,7 @@
     { id: 'first-fin', low: true, t: 'できました！', p: 'もう自由に歩けます。話さなくても、いるだけで大丈夫ですよ。', next: 'オフィスを楽しむ', alt: ['ほかの使い方も見る（2分）', () => { end(); start(); }] },
   ];
   // 案内係から選べる、短いガイド [はじめの段, おわりの段]
-  const TOPICS = { first: { name: '🐾 30秒の練習', span: ['first', 'first-end'], fin: 'first-fin' }, chat: { name: '💬 チャット・置き手紙', span: ['chat', 11] }, call: { name: '📞 会議に呼ぶ', span: ['call', 13] }, suite: { name: '🔑 鍵つきの部屋', span: ['suite', 'suite-end'] }, quest: { name: '📜 クエストボード', on: 'quest', span: ['quest', 'quest-end'] }, flag: { name: '🎧 声のかけられ方', span: ['flag', 'flag-end'] } }; let span = null, last = 'fin'; const ENDS = ['end', 'fin', 'first-fin'];
+  const TOPICS = { first: { name: '🐾 30秒の練習', span: ['first', 'first-end'], fin: 'first-fin' }, chat: { name: '💬 チャット・置き手紙', span: ['chat', 11] }, call: { name: '📞 ビデオ通話に誘う', span: ['call', 13] }, suite: { name: '🔑 鍵つきの部屋', span: ['suite', 'suite-end'] }, quest: { name: '📜 クエストボード', on: 'quest', span: ['quest', 'quest-end'] }, flag: { name: '🎧 声のかけられ方', span: ['flag', 'flag-end'] } }; let span = null, last = 'fin'; const ENDS = ['end', 'fin', 'first-fin'];
 
   const key = () => 'hvo-guide-' + Q.me(), seen = () => { try { return localStorage.getItem(key()); } catch { return '1'; } }, remember = () => { try { localStorage.setItem(key(), '1'); } catch { /* 覚えられなければ、次も出る */ } };
   const modal = () => [...document.querySelectorAll('dialog')].find(d => d.open) ?? null, busy = () => O.picking() || $('#dl-enter').open || !$('#ring').hidden;
