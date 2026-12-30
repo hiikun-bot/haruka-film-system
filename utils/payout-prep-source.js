@@ -20,6 +20,7 @@ const INVOICE_COLUMNS = 'id, invoice_number, issuer_id, status, year, month, inv
 const USER_COLUMNS = 'id, full_name, nickname, is_active, bank_code, branch_code, account_type, account_number, account_holder_kana, bank_info_updated_at';
 const NOTIFY_USER_COLUMNS = 'id, full_name, nickname, is_active, chatwork_dm_id, chatwork_direct_room_id, slack_dm_id';
 const RECORD_COLUMNS = 'id, user_id, year, month, status, invoice_amount, amount_source, paid_at, memo, message_sent_at';
+const NOTIFY_RECORD_COLUMNS = `${RECORD_COLUMNS}, ledger_snapshot`; // 連絡文の明細（列が無い環境は RECORD_COLUMNS で読む）
 const PAGE = 1000;
 const NOTIFY_LOOKBACK_DAYS = 40;
 
@@ -139,9 +140,10 @@ async function loadUnpaid({ lookbackMonths, now = new Date() } = {}) {
 async function loadNotifyQueue({ now = new Date() } = {}) {
   const today = todayJst(now);
   const sinceIso = new Date(now.getTime() - NOTIFY_LOOKBACK_DAYS * 86400000).toISOString();
+  const readRecords = (cols) => supabase.from('payout_records').select(cols)
+    .eq('status', 'paid').is('message_sent_at', null).gte('paid_at', sinceIso).limit(PAGE);
   const [{ data: records, error }, { data: users, error: uErr }] = await Promise.all([
-    supabase.from('payout_records').select(RECORD_COLUMNS)
-      .eq('status', 'paid').is('message_sent_at', null).gte('paid_at', sinceIso).limit(PAGE),
+    readRecords(NOTIFY_RECORD_COLUMNS).then(r => (r.error && isMissingColumnError(r.error) ? readRecords(RECORD_COLUMNS) : r)),
     supabase.from('users').select(NOTIFY_USER_COLUMNS),
   ]);
   if (error) throw new Error(`payout_records 取得失敗: ${error.message}`);

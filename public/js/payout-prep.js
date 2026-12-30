@@ -215,7 +215,7 @@
       csv.innerHTML = `<strong style="font-size:13px">選択中: ${yen(list.length)}人・${yen(total)}円</strong>
         <button class="btn-primary" ${dis} onclick="window.__ppCsvAll()">📥 まとめて 1 ファイル</button>
         <button class="btn-sm" ${dis} onclick="window.__ppCsvEach()">📥 1 人 1 ファイル（ZIP）</button>
-        <span style="font-size:11px;color:var(--text-muted)">Shift_JIS・ヘッダーなし。銀行の画面で件数と合計が上の数字と同じか確かめてください</span>`;
+        <span style="font-size:11px;color:var(--text-muted)">Shift_JIS・ヘッダーなし。銀行の画面で件数と合計が上の数字と同じか確かめてください。メンバーの通帳には「11ｶﾞﾂﾌﾞﾝ ｶ)ﾊﾙｶﾌｲﾙﾑ」のように何月分かが出ます（銀行によっては途中まで）</span>`;
     }
     const mark = el('pp-mark-bar');
     if (mark) {
@@ -240,15 +240,18 @@
       const box2 = x.sendable
         ? `<input type="checkbox" ${S.notifySel.has(String(x.user_id)) ? 'checked' : ''} onchange="window.__ppToggleNotify('${uid}',this.checked)">`
         : '<span title="着金日がまだ来ていません">⏳</span>';
-      const note = x.sendable ? '' : `<span style="color:#8a6d3b;font-size:11px">着金日（${esc(x.next_landing_date || '')}）が来たら送れます</span>`;
+      const note = x.sendable
+        ? (x.stale ? '<span style="color:#8a6d3b;font-size:11px">着金から日がたっています。送るときだけチェックしてください</span>' : '')
+          + (x.has_detail ? '' : '<span style="color:#8a6d3b;font-size:11px">明細なし（請求書の控えと振込額がそろわないため、定型文だけ送ります）</span>')
+        : `<span style="color:#8a6d3b;font-size:11px">着金日（${esc(x.next_landing_date || '')}）が来たら送れます</span>`;
       return `<label style="display:flex;gap:8px;align-items:baseline;font-size:13px;padding:3px 0">${box2}<span>${esc(x.display_name)}</span>
-        <span style="color:var(--text-muted);font-size:12px">${esc(months)}</span>${note}</label>`;
+        <span style="color:var(--text-muted);font-size:12px">${esc(months)}</span>${note}</label>${x.sendable ? `<details style="margin:0 0 4px 26px;font-size:12px"><summary style="cursor:pointer;color:var(--text-muted)">送る文面を見る</summary><div style="white-space:pre-wrap;line-height:1.7;padding:8px 10px;margin-top:4px;border:1px solid var(--border);border-radius:8px">${esc(x.text)}</div></details>` : ''}`;
     }).join('');
     const n = q.filter(x => x.sendable && S.notifySel.has(String(x.user_id))).length;
     box.innerHTML = `${lines}
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">
         <button class="btn-primary" ${n ? '' : 'disabled'} onclick="window.__ppNotify()">📨 選んだ ${yen(n)}人に「振り込みました」を送る</button>
-        <span style="font-size:11px;color:var(--text-muted)">1 人 1 通。振込管理の一覧から個別に送った人・「送信なし」で消し込んだ人もここに出ます（直近 40 日）。送らない人はチェックを外してください</span>
+        <span style="font-size:11px;color:var(--text-muted)">1 人 1 通・本人の個別チャットだけに送ります（金額が入るため。届かない人の分はあなたのマイチャットへ）。振込管理の一覧から個別に送った人・「送信なし」で消し込んだ人もここに出ます（直近 40 日）。送らない人はチェックを外してください</span>
       </div>`;
   }
 
@@ -301,7 +304,7 @@
         const live = new Set(extRows().filter(r => r.payable).flatMap(r => r.payments.map(pm => String(pm.id))));
         for (const id of [...S.extSel]) if (!live.has(id)) S.extSel.delete(id);
       }
-      S.notifySel = new Set(S.queue.filter(x => x.sendable).map(x => String(x.user_id)));
+      S.notifySel = new Set(S.queue.filter(x => x.sendable && !x.stale).map(x => String(x.user_id)));
       renderAll();
       loadCrossDup();
     } catch (e) {
@@ -490,7 +493,9 @@
       if (!ids.length) return;
       if (!confirm(`${ids.length}人に「振り込みました」の連絡を送ります。着金を確かめましたか？`)) return;
       const out = await call('/notify', { user_ids: ids });
-      toast(`${out.sent.length}人に送りました` + (out.failed.length ? ` ／ 送れなかった人 ${out.failed.length}人` : ''), out.failed.length ? 'error' : 'success');
+      const fwd = out.sent.filter(x => x.forwarded);
+      toast(`${out.sent.length - fwd.length}人に送りました` + (out.failed.length ? ` ／ 送れなかった人 ${out.failed.length}人` : ''), out.failed.length ? 'error' : 'success');
+      if (fwd.length) alert('本人に届けられず、あなたのマイチャットへ送った人（本人に伝えてください）:\n' + fwd.map(x => x.display_name || '').join('\n'));
       if (out.failed.length) alert('送れなかった人:\n' + out.failed.map(f => `${f.display_name || ''}: ${f.reason}`).join('\n'));
       await load({ keepSelection: true });
       if (typeof window.loadPayoutPage === 'function' && el('page-payout') && el('page-payout').classList.contains('active')) window.loadPayoutPage();

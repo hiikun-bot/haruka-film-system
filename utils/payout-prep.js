@@ -13,7 +13,7 @@
 const { buildBeneficiary, maskAccountNumber, accountTypeLabel, normalizeBeneficiaryName } = require('./zengin-format');
 const plan = require('./bank-transfer-plan');
 const { isMemberInvoice } = require('./invoice-type');
-const { buildPayoutMessage } = require('./payout');
+const { buildPayoutMessage, buildPayoutDetailMessage } = require('./payout');
 
 const PAYABLE_INVOICE_STATUS = 'approved';
 const PENDING_INVOICE_STATUS = 'submitted';
@@ -248,7 +248,21 @@ function applySelection(rows, selections) {
 }
 
 // ---------- GMOあおぞらネット銀行 一括振込（WEBアップロード）CSV ----------
-// 形式: 銀行4桁,支店3桁,種別1,口座7桁,受取人カナ(半角),金額,,,  ／ Shift_JIS ／ CRLF ／ ヘッダーなし
+// 形式: 銀行4桁,支店3桁,種別1,口座7桁,受取人カナ(半角),金額,,振込依頼人名,  ／ Shift_JIS ／ CRLF ／ ヘッダーなし
+// 振込依頼人名（8 列目・任意・半角 48 文字まで）は相手の通帳に出る名前。何月分の入金かが分かるように月を頭に付ける
+
+const PAYER_KANA = 'ｶ)ﾊﾙｶﾌｲﾙﾑ'; // 会社の口座名義（カ）ハルカフイルム）
+
+/**
+ * 相手の通帳に出る振込依頼人名。例: 11ｶﾞﾂﾌﾞﾝ ｶ)ﾊﾙｶﾌｲﾙﾑ ／ 2 か月まとめ: 10.11ｶﾞﾂﾌﾞﾝ ｶ)ﾊﾙｶﾌｲﾙﾑ
+ * 途中で切れる銀行でも月が残るよう、月を先に置く。月の無い行（外部の支払先）は空＝口座名義のまま。
+ * 4 か月以上のまとめ払いも、長くなって切れるので空にする。
+ */
+function payerNameFor(row) {
+  const months = [...((row && row.months) || [])].sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month));
+  if (!months.length || months.length > 3) return '';
+  return `${months.map(m => Number(m.month)).join('.')}ｶﾞﾂﾌﾞﾝ ${PAYER_KANA}`;
+}
 
 /** 1 行ぶんの文字列（改行なし） */
 function gmoCsvLine(row) {
@@ -257,7 +271,7 @@ function gmoCsvLine(row) {
   const amount = Number(row.amount);
   if (!Number.isInteger(amount) || amount <= 0) throw new Error(`${row.display_name}: 振込額が正しくありません`);
   if (/[,"\r\n]/.test(b.beneficiary_name)) throw new Error(`${row.display_name}: 受取人名に CSV で使えない文字があります`);
-  return [b.bank_code, b.branch_code, b.account_type_code, b.account_number, b.beneficiary_name, String(amount), '', '', ''].join(',');
+  return [b.bank_code, b.branch_code, b.account_type_code, b.account_number, b.beneficiary_name, String(amount), '', payerNameFor(row), ''].join(',');
 }
 
 /**
@@ -403,12 +417,39 @@ function buildPaidPatch({ userId, month, paidDate, memo, existingMemo, now = new
 }
 
 // ---------- 「振り込みました」の連絡（記録とは別の操作）----------
+const STALE_NOTIFY_DAYS = 14;
 
-/** 複数の月をまとめて払ったときも 1 人 1 通（最新の月の定型文＋まとめた月の一言） */
+/**
+ * 1 か月分の明細（支払い時に凍結した ledger_snapshot から）。
+ * 税込 − 源泉 ＋ 立替経費 が実際の振込額と 1 円でも違うとき・控えが無いときは null（まちがった明細を送らない）。
+ */
+function payoutDetailOf(record) {
+  const s = record && record.ledger_snapshot;
+  if (!s || s.total_amount == null || !(Number(s.invoice_count) > 0)) return null;
+  const amount = Number(record.invoice_amount);
+  const total = Number(s.total_amount);
+  const withholding = Number(s.withholding_amount) || 0;
+  const expense = Number(s.expense_amount) || 0;
+  if (!(amount > 0) || total - withholding + expense !== amount) return null;
+  return { month: Number(record.month), invoice_number: s.invoice_number || null, total, withholding, expense, amount };
+}
+
+/** 「次の支払い」の月。月末締め・翌月末払いなので、最新が 11 月分なら 12 月分を 1 月末。もう過ぎた支払月なら null */
+function nextPayoutOf(last) {
+  if (!last || !last.paid_date) return null;
+  const pay = monthIndex(last.year, last.month) + 2;
+  const [py, pm] = last.paid_date.split('-').map(Number);
+  if (pay <= monthIndex(py, pm)) return null;
+  return { month: (Number(last.month) % 12) + 1, pay_month: ((Number(last.month) + 1) % 12) + 1 };
+}
+
+/** 複数の月をまとめて払ったときも 1 人 1 通（明細がそろわないときは従来の定型文だけ） */
 function buildNotifyText(months) {
   const list = [...(months || [])].sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month));
   if (!list.length) return '';
   const last = list[list.length - 1];
+  const details = list.map(m => m.detail || null);
+  if (details.every(Boolean)) return buildPayoutDetailMessage({ details, next: nextPayoutOf(last) });
   const extra = list.length > 1 ? `（${list.map(m => `${m.month}月分`).join('・')}をあわせて振り込んでいます）` : '';
   return buildPayoutMessage({ month: last.month, memo: extra });
 }
@@ -416,6 +457,8 @@ function buildNotifyText(months) {
 /**
  * 連絡待ち（支払い済みにしたが「振り込みました」を送っていない記録）を人ごとにまとめる。
  * 着金日がまだ来ていない記録は送れない（not_landed）。
+ * 1 通に入れるのは同じ日に着金した分だけ（別の日の振込を「あわせて振り込みました」と書かない）。
+ * 着金から STALE_NOTIFY_DAYS を過ぎた分は stale＝画面で最初からは選ばない（先月分を今さら送らないため）。
  * @param {Array<object>} records payout_records（status='paid'・message_sent_at が空）
  */
 function buildNotifyQueue({ records, users, todayJst }) {
@@ -426,18 +469,23 @@ function buildNotifyQueue({ records, users, todayJst }) {
     const ymd = isoToJstYmd(r.paid_at);
     if (!ymd) continue;
     if (!byUser.has(r.user_id)) byUser.set(r.user_id, []);
-    byUser.get(r.user_id).push({ id: r.id, year: Number(r.year), month: Number(r.month), paid_date: ymd, landed: ymd <= todayJst });
+    byUser.get(r.user_id).push({ id: r.id, year: Number(r.year), month: Number(r.month), paid_date: ymd, landed: ymd <= todayJst, detail: payoutDetailOf(r) });
   }
   const out = [];
   for (const [userId, recs] of byUser) {
     const user = userById.get(userId) || null;
-    const landed = recs.filter(r => r.landed);
     const waiting = recs.filter(r => !r.landed);
+    const latest = recs.map(r => r.paid_date).sort().pop();
+    const landed = recs.filter(r => r.landed && r.paid_date === latest);
+    const target = waiting.length ? recs : landed;
+    const ageDays = Math.round((Date.parse(`${todayJst}T00:00:00Z`) - Date.parse(`${latest}T00:00:00Z`)) / 86400000);
     out.push({
       user_id: userId,
       display_name: plan.displayNameOf(user),
       full_name: user ? (user.full_name || '') : '',
-      records: recs.sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month)),
+      records: target.sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month)),
+      stale: !waiting.length && ageDays > STALE_NOTIFY_DAYS,
+      has_detail: !waiting.length && landed.every(r => r.detail),
       sendable: landed.length > 0 && waiting.length === 0,
       not_landed: waiting.length > 0,
       next_landing_date: waiting.length ? waiting.map(r => r.paid_date).sort()[0] : null,
@@ -709,6 +757,7 @@ module.exports = {
   beneficiaryOf,
   buildUnpaidRows,
   applySelection,
+  payerNameFor,
   gmoCsvLine,
   encodeShiftJis,
   buildGmoCsv,
@@ -722,6 +771,8 @@ module.exports = {
   memoWithReceipt,
   mergeMemo,
   buildPaidPatch,
+  payoutDetailOf,
+  nextPayoutOf,
   buildNotifyText,
   buildNotifyQueue,
   publicRow,
