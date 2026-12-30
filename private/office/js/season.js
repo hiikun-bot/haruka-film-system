@@ -1,11 +1,11 @@
-/* 🎍 季節のかざり（ADR 094）：1月（日本時間）だけ、作戦会議室のまん中と大きなスクリーンをお正月にする。
-   円卓のまん中は、もともと人が入れない場所。歩ける所・席は変えない。形は1つにまとめ、描く回数は3回しか増やさない */
+/* 🎍 季節のかざり（ADR 094・095）：日付（日本時間）に合わせて、作戦会議室のまん中と大きなスクリーンをかざる。お正月はここ、ほかの季節は seasons.js。
+   円卓のまん中は、もともと人が入れない場所。歩ける所・席は変えない。形は種類ごとに1つにまとめ、描く回数は5回までしか増やさない */
 (() => {
   const O = window.__office, Q = window.officeChat; if (!O?.stage) return;
-  const { scene, mat } = O.stage, [MX, MZ] = MEET.at, PI = Math.PI, RED = 0xc62f2c, GOLD = 0xf0b92e, WHITE = 0xfffdf6, PINE = [0x2f7a45, 0x3f8f52, 0x27683b];
+  const { scene, mat, ticks } = O.stage, calm = matchMedia('(prefers-reduced-motion:reduce)').matches, [MX, MZ] = MEET.at, PI = Math.PI, RED = 0xc62f2c, GOLD = 0xf0b92e, WHITE = 0xfffdf6, PINE = [0x2f7a45, 0x3f8f52, 0x27683b];
   const jst = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tokyo' }).split('-').map(Number);
   const disc = new THREE.CylinderGeometry(1, 1, 1, 26), wide = new THREE.CylinderGeometry(1, 1, 1, 64), bit = new THREE.SphereGeometry(1, 7, 5);
-  let root = null, made = 0;
+  let root = null, made = '', move = null;
 
   const plum = (b, x, y, z, k = 1, c = 0xf28ca0) => { for (let i = 0; i < 5; i++) b.add(bit, c, [x + Math.sin(i * 1.2566) * .085 * k, y + Math.cos(i * 1.2566) * .085 * k, z], [0, 0, 0], [.07 * k, .07 * k, .04 * k]); b.add(bit, 0xffd84f, [x, y, z + .03 * k], [0, 0, 0], .04 * k); };
   const pine = (b, x, y, z, k, n = 11) => { for (let i = 0; i < n; i++) { const a = i * 2.4, t = .35 + (i % 4) * .22; b.add(bit, PINE[i % 3], [x + Math.cos(a) * t * .5 * k, y + .24 * k, z + Math.sin(a) * t * .5 * k], [Math.sin(a) * t, 0, -Math.cos(a) * t], [.05 * k, .36 * k, .05 * k]); } };
@@ -57,21 +57,42 @@
     for (const s of [-1, 1]) { const x = s * 6.25; b.add(G.ball, RED, [x, 3.62, z + .05], [0, 0, 0], [.3, .3, .16]).add(STAR, GOLD, [x, 3.62, z + .24], [0, 0, 0], .2); plum(b, x - .34, 3.45, z + .16, 1.8); plum(b, x + .32, 3.42, z + .16, 1.6, WHITE); }
   }
   function box(b) { for (let i = 0; i < 5; i++) { const x = -1.6 + i * .8; pine(b, x, .85, -4.85, .95, 9); berry(b, x + .4, .98, -4.6, 1.2); } }
-  function board(y) {
-    const c = document.createElement('canvas'); c.width = 1024; c.height = 232; const g = c.getContext('2d'), F = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif', q = g.createLinearGradient(0, 0, 1024, 232); q.addColorStop(0, '#b3262a'); q.addColorStop(1, '#7c1a2c'); g.fillStyle = q; g.fillRect(0, 0, 1024, 232);
+  function board({ text, mark, ink }) {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 232; const g = c.getContext('2d'), t = new THREE.CanvasTexture(c), F = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif'; const draw = () => { const q = g.createLinearGradient(0, 0, 1024, 232); q.addColorStop(0, ink[0]); q.addColorStop(1, ink[1]); g.fillStyle = q; g.fillRect(0, 0, 1024, 232);
     for (let i = 0; i < 34; i++) { g.fillStyle = i % 3 ? 'rgba(255,205,80,.85)' : 'rgba(255,240,225,.8)'; g.beginPath(); g.arc(i * 397 % 1024, i * 151 % 232, 2 + i % 4, 0, 7); g.fill(); }
-    for (const [x, e] of [[62, '🎍'], [962, '🎍']]) { g.font = '84px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, x, 124); }
-    g.fillStyle = '#fffaf0'; g.font = `800 58px ${F}`; g.fillText('あけましておめでとうございます', 512, 116, 780); g.fillStyle = '#ffd24a'; g.font = `800 38px ${F}`; g.fillText(`${y}年も、みんなでワクワクしよう`, 512, 184, 780);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const m = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 2.76), new THREE.MeshBasicMaterial({ map: t, toneMapped: false })); m.position.set(MX, 2.1, -23.44); return m;
+    for (const x of [62, 962]) { g.font = '84px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(mark, x, 124); }
+    g.fillStyle = '#fffaf0'; g.font = `800 58px ${F}`; g.fillText(text[0], 512, 116, 780); g.fillStyle = '#ffd24a'; g.font = `800 38px ${F}`; g.fillText(text[1], 512, 184, 780); t.needsUpdate = true; };
+    draw(); document.fonts?.load(`800 58px ${F}`, text.join('')).then(draw, () => {}); // 漢字の字体は、使う分だけあとから届く
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const m = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 2.76), new THREE.MeshBasicMaterial({ map: t, toneMapped: false })); m.position.set(MX, 2.1, -23.44); return m;
   }
-  function make(y) {
-    const r = new THREE.Group(), b = new Bag(), w = new Bag(); mochi(b); for (const s of [-1, 1]) { b.base.compose(new THREE.Vector3(s * 4.1, 0, -.1), new THREE.Quaternion(), new THREE.Vector3(1.16, 1.16, 1.16)); kadomatsu(b, 0, 0, -s); b.base.identity(); for (const [q, y, c] of [[5.75, .1, RED], [6.75, .1, 0x1f8580], [6.25, .92, 0x22315a]]) barrel(b, s * q, y, -.05, c); } daruma(b, -2.35, 1.5, .95); if (y === 2027) sheep(b, 2.35, 1.45, 1.05); else daruma(b, 2.35, 1.5, .8); box(b);
-    const m = b.mesh(mat); m.position.set(MX, 0, MZ); rope(w); const s = w.mesh(mat, false); s.position.x = MX; r.add(m, s, board(y)); return r;
+  function newYear(b, w, f, y) { mochi(b); for (const s of [-1, 1]) { b.base.compose(new THREE.Vector3(s * 4.1, 0, -.1), new THREE.Quaternion(), new THREE.Vector3(1.16, 1.16, 1.16)); kadomatsu(b, 0, 0, -s); b.base.identity(); for (const [q, h, c] of [[5.75, .1, RED], [6.75, .1, 0x1f8580], [6.25, .92, 0x22315a]]) barrel(b, s * q, h, -.05, c); } daruma(b, -2.35, 1.5, .95); if (y === 2027) sheep(b, 2.35, 1.45, 1.05); else daruma(b, 2.35, 1.5, .8); box(b); rope(w); }
+  const ALL = [{ id: 'newyear', from: 101, to: 131, text: y => ['あけましておめでとうございます', `${y}年も、みんなでワクワクしよう`], mark: '🎍', ink: ['#b3262a', '#7c1a2c'], build: newYear }, ...officeSeasons];
+
+  /* ただようもの（花びら・雪・ハート・豆・花火）：1つの形をまとめて描くので、数があっても描くのは1回 */
+  const V = new THREE.Vector3(), E = new THREE.Euler(), K = new THREE.Quaternion(), S = new THREE.Vector3(), M = new THREE.Matrix4(), rnd = i => { const v = Math.sin(i * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
+  const WAYS = {
+    fall: (i, t) => { const h = 4.4, u = (t * (.09 + rnd(i) * .07) + rnd(i + .3)) % 1, a = rnd(i + .7) * 6.283, r = Math.sqrt(rnd(i + .5)); V.set(Math.cos(a) * r * 7.8 + Math.sin(t * .8 + i) * .5, h * (1 - u) + .12, Math.sin(a) * r * 3.3 + Math.cos(t * .6 + i) * .25); E.set(t * 1.3 + i, i, t + i); return .085 * Math.min(1, u * 12, (1 - u) * 12); },
+    rise: (i, t) => { const u = (t * (.07 + rnd(i) * .06) + rnd(i + .3)) % 1, a = rnd(i + .7) * 6.283; V.set(Math.cos(a) * (1.5 + rnd(i + .5) * 6), .4 + u * 3.4, Math.sin(a) * (1 + rnd(i + .5) * 2)); E.set(0, Math.sin(t + i) * .5, Math.sin(t * .9 + i) * .25); return .13 * Math.sin(u * PI); },
+    toss: (i, t) => { const u = (t * .42 + rnd(i)) % 1, a = rnd(i + .7) * 6.283, r = .4 + rnd(i + .5) * 1.7; V.set(Math.cos(a) * r * u * 1.4, 1.35 + u * 5.2 - u * u * 6.3, -.1 + Math.sin(a) * r * u); E.set(0, 0, 0); return .075 * Math.min(1, (1 - u) * 6); },
+    bang: (i, t) => { const n = i % 4, k = t / 3.2 + n * .25, u = k % 1, q = Math.floor(k) * 7 + n, v = 1 - 2 * rnd(i + .2), a = i * 2.4, r = Math.sqrt(1 - v * v), R = (1 - (1 - u) ** 3) * 1.35; V.set((n % 2 ? 1 : -1) * (3.2 + rnd(q) * 3) + Math.cos(a) * r * R, 3.7 + rnd(q + .4) * .5 + v * R - u * u * .6, -1.9 + Math.sin(a) * r * R * .4); E.set(0, 0, 0); return .085 * (1 - u) * Math.min(1, u * 20); },
+  };
+  function drift([way, n, ...cs], id) {
+    const m = new THREE.InstancedMesh(id === 'valentine' ? extrude(Array.from({ length: 14 }, (_, i) => { const t = i / 14 * PI * 2; return [Math.sin(t) ** 3, (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16]; }), .3) : way === 'rise' ? new THREE.OctahedronGeometry(.8) : id === 'sakura' || id === 'hina' ? new THREE.CircleGeometry(1, 6) : new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), n), k = new THREE.Color();
+    for (let i = 0; i < n; i++) m.setColorAt(i, k.set(cs[(way === 'bang' ? i % 4 : i) % cs.length])); m.frustumCulled = false; m.position.set(MX, 0, MZ); let t = 0;
+    move = dt => { t += Math.min(dt, .1); for (let i = 0; i < n; i++) { const z = Math.max(.0001, WAYS[way](i, t)); m.setMatrixAt(i, M.compose(V, K.setFromEuler(E), S.setScalar(z))); } m.instanceMatrix.needsUpdate = true; }; move(0); return m;
   }
-  function paint() {
-    const [y, mo] = jst(), on = mo === 1 && (!window.HFS_OFFICE || !!Q?.me() && Q.has('season'));
-    if (on && made !== y) { root?.traverse(o => { o.geometry?.dispose(); if (o.material !== mat) { o.material?.map?.dispose(); o.material?.dispose(); } }); if (root) scene.remove(root); root = make(y); made = y; scene.add(root); } if (root) root.visible = on;
+  function make(d, y) {
+    const r = new THREE.Group(), b = new Bag(), w = new Bag(), f = new Bag(); d.build(b, w, f, y);
+    const m = b.mesh(mat), s = w.mesh(mat, false); m.position.set(MX, 0, MZ); s.position.x = MX; r.add(m, s, board({ ...d, text: typeof d.text === 'function' ? d.text(y) : d.text })); move = null; if (d.move && !calm) r.add(drift(d.move, d.id));
+    if (f.p.length) { const g = f.mesh(mat), top = 3.6, was = move; g.geometry.translate(0, -top, 0); g.position.set(MX, top, MZ); r.add(g); let t = 0; if (!calm) move = dt => { was?.(dt); t += Math.min(dt, .1); g.rotation.x = Math.sin(t * 1.1) * .035; g.position.y = top + (d.id === 'halloween' ? Math.sin(t * 1.6) * .08 : 0); }; } // 風でゆれる
+    return r;
   }
+  const clear = () => { root?.traverse(o => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material && o.material !== mat) { o.material.map?.dispose(); o.material.dispose(); } }); if (root) scene.remove(root); root = move = null; made = ''; };
+  function paint() { // 季節のあいだだけ形を作り、終わったら捨てる
+    const [y, mo, day] = jst(), k = mo * 100 + day, d = !window.HFS_OFFICE || (!!Q?.me() && Q.has('season')) ? ALL.find(s => k >= s.from && k <= s.to) : null, id = d ? d.id + y : '';
+    if (id === made) return; clear(); if (d) { root = make(d, y); made = id; scene.add(root); }
+  }
+  ticks.push(dt => move?.(dt));
   (document.fonts?.ready ?? Promise.resolve()).then(() => { paint(); setInterval(paint, 2000); }); // 開いたまま年や月をまたいでも、その場で変わる
-  window.officeSeason = { on: () => !!root?.visible };
+  window.officeSeason = { on: () => !!root, id: () => made, list: ALL.map(s => [s.id, s.from, s.to]) };
 })();
