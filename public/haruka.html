@@ -4396,9 +4396,10 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
   <!-- 🏢 オフィスへ1回で入るボタン（全ロール）。メニューの外に置き、画面が狭くても「その他 ▾」へ移さない（ADR 080 追補） -->
   <a class="office-quick" href="/office/" title="バーチャルオフィスに入る" aria-label="バーチャルオフィスに入る"><span aria-hidden="true">🏢</span><span class="office-quick-t">バーチャルオフィス</span><span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></a>
   <div class="header-nav">
-    <!-- 並びは「毎日使う3つ ＋ 大項目 ▾（中に中項目の見出しと小項目）」。新しい画面は、必ずどれかの大項目の中に足す（ADR 080）。
+    <!-- 並びは「毎日使う4つ ＋ 大項目 ▾（中に中項目の見出しと小項目）」。新しい画面は、必ずどれかの大項目の中に足す（ADR 080）。
          マイゴール・マインドマップ・思い出・ドローン・営業・契約手続きは全ロール（requireAuth のみ）。display:none の項目は applyRoleBasedUI() が出し分ける -->
     <button class="nav-btn active" data-page="dashboard" onclick="showPage('dashboard',this)">ホーム</button>
+    <button class="nav-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
     <button class="nav-btn" data-page="creatives" onclick="showPage('creatives',this)">クリエイティブ</button>
     <button class="nav-btn" data-page="projects" onclick="showPage('projects',this)">案件</button>
     <!-- 大項目: 作品・素材 -->
@@ -4422,7 +4423,6 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
         </div>
         <div class="nav-sec">
           <div class="nav-sec-t">交流</div>
-          <button class="nav-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
           <button class="nav-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出</button>
         </div>
       </div>
@@ -4615,6 +4615,7 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
     <!-- PC のヘッダーと同じ分け方（ADR 080） -->
     <button class="nav-drawer-btn nav-drawer-office" type="button" onclick="location.href='/office/'">🏢 バーチャルオフィス<span class="nav-unread-badge" data-for="office" hidden aria-label="オフィスの未読チャット"></span></button>
     <button class="nav-drawer-btn active" data-page="dashboard" onclick="showPage('dashboard',this)">🏠 ホーム</button>
+    <button class="nav-drawer-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
     <button class="nav-drawer-btn" data-page="creatives" onclick="showPage('creatives',this)">🎬 クリエイティブ</button>
     <button class="nav-drawer-btn" data-page="projects" onclick="showPage('projects',this)">📁 案件</button>
     <!-- 大項目: 作品・素材 -->
@@ -4638,7 +4639,6 @@ window.showPage = window.showPage || function stubShowPage(name, btn) {
         </div>
         <div class="nav-sec">
           <div class="nav-sec-t">交流</div>
-          <button class="nav-drawer-btn" data-page="tweets" onclick="showPage('tweets',this)">💭 つぶやき<span class="nav-unread-badge" data-for="tweets" hidden aria-label="未読のつぶやき"></span></button>
           <button class="nav-drawer-btn" data-page="memories" onclick="showPage('memories',this)">🎞 思い出アルバム</button>
         </div>
       </div>
