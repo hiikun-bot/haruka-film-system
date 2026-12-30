@@ -27,22 +27,31 @@
       + '<li>Chatworkのメッセージを読む権限は、もらいません。</li>'
       + '<li>あなたが入っていない部屋には、今までどおりシステムから送ります。</li>'
       + '<li>いつでも、この画面でやめられます。</li></ul>'
+      + '<div id="cwn-help" style="display:none;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--surface,#F5FCFC)">'
+      + '<b>エラーの画面が出たとき</b>（Error Code 16000 など）<br>'
+      + 'Chatworkのログインに時間がかかると、受付の時間が切れて出ることがあります。画面を閉じてここに戻り、もう一度「Chatworkにつなぐ」を押してください。何度も出るときは、パソコンのChromeからお試しください。</div>'
       + '</div>'
       + '<div class="modal-footer"><button class="btn-primary" id="cwn-on" type="button" style="display:none">Chatworkにつなぐ</button><button class="btn" id="cwn-off" type="button" style="display:none">つなぐのをやめる</button><button class="btn" type="button" onclick="closeModal(\'modal-chatwork-name\')">閉じる</button></div>'
       + '</div>';
     document.body.appendChild(el);
-    $('cwn-on').addEventListener('click', () => { location.href = '/oauth/chatwork/start?purpose=notify'; });
+    $('cwn-on').addEventListener('click', (e) => {
+      // 続けて 2 回押すと、前の受付が無効になる。少しのあいだ押せなくする（戻ってきたら、また押せる）
+      const b = e.currentTarget; if (b.disabled) return;
+      b.disabled = true; setTimeout(() => { b.disabled = false; }, 5000);
+      location.href = '/oauth/chatwork/start?purpose=notify';
+    });
     $('cwn-off').addEventListener('click', turnOff);
   }
 
   async function load() {
     const state = $('cwn-state');
-    $('cwn-on').style.display = 'none'; $('cwn-off').style.display = 'none';
+    $('cwn-on').style.display = 'none'; $('cwn-off').style.display = 'none'; $('cwn-help').style.display = 'none';
     try {
       const res = await fetch('/api/haruka/chatwork-name', { credentials: 'include' });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error);
       state.textContent = !d.ready ? 'いまは準備中です' : d.connected ? '✅ つながっています' : 'まだつながっていません';
+      if (d.ready && !d.connected) $('cwn-help').style.display = '';
       if (d.ready) $(d.connected ? 'cwn-off' : 'cwn-on').style.display = '';
     } catch (e) { state.textContent = e.message || '読み込めませんでした'; }
   }
