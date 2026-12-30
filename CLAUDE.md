@@ -77,6 +77,7 @@
 | 🧾 クライアントへの請求書 / client_documents / 請求元・振込先 / 納品から明細 / 履歴の引き継ぎ / client_document.manage | [decisions/068](docs/design/decisions/068-client-documents.md) |
 | 🧠 マインドマップ / 会議・面談の準備 / mindmaps / テンプレート / 本人だけ・公開 / `/mindmap/` | [decisions/070](docs/design/decisions/070-mindmap.md) |
 | 💬 通知を本人の名前で Chatwork へ / 「◯◯さんからの連絡です」 / Chatworkにつなぐ / `scope_key=notify` / `/api/haruka/chatwork-name` | [decisions/087](docs/design/decisions/087-chatwork-notify-as-actor.md)（会議の呼び出しは 075。許可は用途ごとに別） |
+| 🔌 退職・やめた人の接続解除 / 新しい「つなぐ」機能（本人の許可・鍵・お知らせの宛先）を足すとき / `utils/member-offboard.js` の `CONNECTIONS` | [decisions/089](docs/design/decisions/089-offboard-disconnect.md) |
 | 🧭 ヘッダーのメニュー / ナビの大項目・中項目・小項目 / 新しい画面をメニューに足す / `nav-cat` / ドロワー | [decisions/080](docs/design/decisions/080-header-nav-groups.md) |
 | 🚁 ドローン / 飛行日誌 / 日常点検 / 点検整備 / 飛行申請・許可 / `/drone-log/` | [decisions/076](docs/design/decisions/076-drone-flight-log.md) |
 | 🌐 みんなのポートフォリオ / 外部作品 / portfolio_external_works / URL 貼り付け（YouTube・Drive 共有・リンク）/ 直送アップロード / AI 提案（ENABLE_PORTFOLIO_AI_SUGGEST）/ inspect | [decisions/045](docs/design/decisions/045-portfolio-external-works.md) |
