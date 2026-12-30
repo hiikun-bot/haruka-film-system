@@ -334,7 +334,7 @@
       const html = `<span class="tx">${n.t ? inked(n) : esc(text)}${/\n$/.test(text) ? '\u200b' : ''}</span>`
         + (n.note || n.link ? `<span class="mk">${n.note ? '<span>メモ</span>' : ''}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener" title="${esc(n.link)}">リンク</a>` : ''}</span>` : '')
         + (n.c.length && d ? `<button class="fold" tabindex="-1" aria-label="${n.fold ? 'ひらく' : 'たたむ'}">${n.fold ? n.c.length : '−'}</button>` : '')
-        + (ro() ? '' : `<button class="plus in${n.c.length && d ? ' far' : ''}" data-add="child" tabindex="-1" title="この中に足す" aria-label="この中に足す">＋</button>${d ? '<button class="plus next" data-add="sibling" tabindex="-1" title="この下に足す" aria-label="この下に足す">＋</button>' : ''}`);
+        + (ro() ? '' : `<button class="plus in${n.c.length && d ? ' far' : ''}" data-add="child" tabindex="-1" title="この中に足す" aria-label="この中に足す">＋</button>${d ? '<button class="plus prev" data-add="above" tabindex="-1" title="この上に足す" aria-label="この上に足す">＋</button><button class="plus next" data-add="sibling" tabindex="-1" title="この下に足す" aria-label="この下に足す">＋</button>' : ''}`);
       if (el._h !== html) { el.innerHTML = html; el._h = html; }
     }
     els.forEach((el, id) => { if (!live.has(id)) { el.remove(); els.delete(id); } });
@@ -631,6 +631,7 @@
     const then = fn => () => { fn(); focusEd(); };
     menu({ getBoundingClientRect: () => ({ bottom: y - 4, right: x }) }, [
       w && !many && ['中に足す', () => add('child')],
+      w && !many && p && ['上に足す', () => add('above')],
       w && !many && p && ['下に足す', () => add('sibling')],
       w && !many && ['文字を直す', () => startEdit()],
       !many && (w || n.note || n.link) && ['メモ・リンク', openSide],
@@ -757,7 +758,7 @@
     more.clear();
     const f = find(sel), back = sel, n = M.node('');
     mark();
-    if (where === 'child' || !f.p) { delete f.n.fold; f.n.c.push(n); } else f.p.c.splice(f.i + 1, 0, n);
+    if (where === 'child' || !f.p) { delete f.n.fold; f.n.c.push(n); } else f.p.c.splice(where === 'above' ? f.i : f.i + 1, 0, n);
     sel = n.id;
     if (view === 'list') return listStart(true, back);
     startEdit(false, true, back); reveal();
@@ -1030,7 +1031,7 @@
     const r = await api('/' + doc.id, { method: 'PUT', body: { rev: doc.rev, shared: v } });
     doc.rev = r.rev; doc.shared = v; toast(v ? '公開しました' : '公開をやめました');
   }
-  const keys = () => dialog('キー操作', '<dl class="keys">' + [['Tab', '子を足す'], ['Enter', '下に足す（入力中は決定）'], ['そのまま入力', '文字を書き換える'], ['F2・空白・ダブルクリック', '続きから直す'], ['⇧Enter', '入力中に改行'], ['Delete', '消す'], ['矢印', '選ぶ項目を移る'], ['⌥↑・⌥↓', '順番を入れ替える'], ['⌘Enter', 'チェックを付ける'], ['⌘Z・⇧⌘Z', '戻す・やり直す'], ['⌘C・⌘V', '文章としてコピー・枝として貼り付け'], ['項目の＋', '右は中に、下は次に足す'], ['ドラッグ', '順番を変える・別の枝へ移す（スマホは長押ししてから）'], ['何もない所をドラッグ', '囲んで、まとめて選ぶ'], ['⇧・⌘を押しながらクリック', '1つずつ、選ぶ項目を足す・外す'], ['スマホの「選ぶ」', '押して足す・外す、なぞって囲む、長押しでまとめて移す'], ['リストの「選ぶ」', '押して足す・外す（⇧で間をまとめて）、左の点々でまとめて動かす'], ['右クリック', 'その項目のメニューを出す'], ['右ボタンでドラッグ', '画面を動かす'], ['2本指・⌘＋スクロール', '動かす・拡大縮小']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('') + '</dl>');
+  const keys = () => dialog('キー操作', '<dl class="keys">' + [['Tab', '子を足す'], ['Enter', '下に足す（入力中は決定）'], ['そのまま入力', '文字を書き換える'], ['F2・空白・ダブルクリック', '続きから直す'], ['⇧Enter', '入力中に改行'], ['Delete', '消す'], ['矢印', '選ぶ項目を移る'], ['⌥↑・⌥↓', '順番を入れ替える'], ['⌘Enter', 'チェックを付ける'], ['⌘Z・⇧⌘Z', '戻す・やり直す'], ['⌘C・⌘V', '文章としてコピー・枝として貼り付け'], ['項目の＋', '右は中に、上は前に、下は次に足す'], ['ドラッグ', '順番を変える・別の枝へ移す（スマホは長押ししてから）'], ['何もない所をドラッグ', '囲んで、まとめて選ぶ'], ['⇧・⌘を押しながらクリック', '1つずつ、選ぶ項目を足す・外す'], ['スマホの「選ぶ」', '押して足す・外す、なぞって囲む、長押しでまとめて移す'], ['リストの「選ぶ」', '押して足す・外す（⇧で間をまとめて）、左の点々でまとめて動かす'], ['右クリック', 'その項目のメニューを出す'], ['右ボタンでドラッグ', '画面を動かす'], ['2本指・⌘＋スクロール', '動かす・拡大縮小']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('') + '</dl>');
 
   // ---------- 声・AI（mac.js から読み込む voice.js など）とのつなぎ目 ----------
   let onSwitch = () => {}, shown = null;
