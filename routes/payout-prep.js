@@ -390,8 +390,8 @@ router.post('/notify', ...guard, async (req, res) => {
         failed.push({ user_id: uid, display_name: q.display_name, reason: '別の操作で送信済みになっていました。一覧を読み込み直してください' });
         continue;
       }
-      let out;
-      try { out = await notifyMember(userById.get(q.user_id), { chatwork: q.text, slack: q.text }); }
+      let out; // 金額が入るので共有の部屋には出さない（届かない人は管理者のマイチャットへ転送依頼）
+      try { out = await notifyMember(userById.get(q.user_id), { chatwork: q.text, slack: q.text }, { privateOnly: true }); }
       catch (e) { out = { ok: false, reason: e.message }; }
       if (!out.ok) {
         await release();
@@ -401,7 +401,7 @@ router.post('/notify', ...guard, async (req, res) => {
       if (out.body && out.body !== q.text) {
         await supabase.from('payout_records').update({ message_body: out.body }).in('id', claimedIds);
       }
-      sent.push({ user_id: uid, display_name: q.display_name, channel: out.channel || null });
+      sent.push({ user_id: uid, display_name: q.display_name, channel: out.channel || null, forwarded: !!out.forwarded });
     }
     console.log(`[payout-prep/notify] by user=${req.user?.id} sent=${sent.length} failed=${failed.length}`);
     res.json({ ok: failed.length === 0, sent, failed });

@@ -124,7 +124,7 @@ test('POST /csv: Shift_JIS・CRLF・ヘッダーなし・件数と合計のヘ�
   expect(res.headers.get('x-payout-total')).toBe('104790');
   const buf = Buffer.from(await res.arrayBuffer());
   const text = require('iconv-lite').decode(buf, 'Shift_JIS');
-  expect(text).toBe('0310,001,1,0012345,ﾔﾏﾀﾞ ﾀﾛｳ,104790,,,\r\n');
+  expect(text).toBe('0310,001,1,0012345,ﾔﾏﾀﾞ ﾀﾛｳ,104790,,9.10ｶﾞﾂﾌﾞﾝ ｶ)ﾊﾙｶﾌｲﾙﾑ,\r\n');
 });
 
 test('POST /csv: 口座不備の人を選ぶと 409（CSV を作らない）', async () => {
@@ -241,6 +241,7 @@ test('POST /notify: 着金済みの人には 1 人 1 通（先に送信済みを
   const data = await res.json();
   expect(data.sent).toHaveLength(1);
   expect(mockNotify).toHaveBeenCalledTimes(1);
+  expect(mockNotify.mock.calls[0][2]).toEqual({ privateOnly: true }); // 金額が入るので共有の部屋に出さない
   expect(mockDb.calls[0].payload).toHaveProperty('message_sent_at');
 });
 
@@ -273,7 +274,7 @@ describe('外部の支払先・振込用カナ名義', () => {
     const res = await post('/csv', { bank_text: bankText(), selections: [{ user_id: 'u1', months: ['2026-10'] }], external_payment_ids: [PM1], expected_count: 2, expected_total: 129790 });
     expect(res.status).toBe(200);
     const text = require('iconv-lite').decode(Buffer.from(await res.arrayBuffer()), 'Shift_JIS');
-    expect(text.split('\r\n').filter(Boolean).sort()).toEqual(['0005,012,1,1234567,ｴ-,30000,,,', '0310,001,1,0012345,ﾔﾏﾀﾞ ﾀﾛｳ,99790,,,']);
+    expect(text.split('\r\n').filter(Boolean).sort()).toEqual(['0005,012,1,1234567,ｴ-,30000,,,', '0310,001,1,0012345,ﾔﾏﾀﾞ ﾀﾛｳ,99790,,10ｶﾞﾂﾌﾞﾝ ｶ)ﾊﾙｶﾌｲﾙﾑ,']);
   });
 
   test('POST /csv: 外部だけでもよい・形式違いの id は 400', async () => {

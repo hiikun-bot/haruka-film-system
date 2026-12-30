@@ -18,6 +18,30 @@ function buildPayoutMessage({ month, memo }) {
   return note ? `${base}\n\n${note}` : base;
 }
 
+// 振込完了メッセージ（明細つき・月末の支払い準備の ③ から送る）。金額が入るので個別チャットにだけ送ること。
+// details: [{ month, invoice_number, total, withholding, expense, amount }]（古い月から）
+// next: { month, pay_month } | null（次に払う分の予定。「請求書と合わない」という取り違えを防ぐ）
+function buildPayoutDetailMessage({ details, next }) {
+  const yen = (n) => `${Number(n).toLocaleString('ja-JP')}円`;
+  const list = details || [];
+  const label = list.map(d => `${d.month}月分`).join('・');
+  const blocks = list.map(d => [
+    `【${d.month}月分の明細】`,
+    d.invoice_number ? `請求書：${d.invoice_number}` : null,
+    `ご請求額（税込）：${yen(d.total)}`,
+    d.withholding > 0 ? `源泉所得税：−${yen(d.withholding)}` : null,
+    d.expense > 0 ? `立替経費：＋${yen(d.expense)}` : null,
+    `お振込額：${yen(d.amount)}`,
+  ].filter(Boolean).join('\n'));
+  if (list.length > 1) blocks.push(`お振込の合計：${yen(list.reduce((s, d) => s + d.amount, 0))}`);
+  if (next) blocks.push(`お支払いは月末締め・翌月末払いなので、${next.month}月分は${next.pay_month}月末ごろに振り込みます。`);
+  return [
+    `今月もお疲れ様でした！\n${label}を振り込みましたので、ご確認をお願いします。`,
+    ...blocks,
+    'いつも助かっております！\n来月もどうぞよろしくお願いいたします！',
+  ].join('\n\n');
+}
+
 // 請求書PDF（テキスト化済み）から振り込む額を抽出する。
 // 優先0: 「差引お振込額」の直後に現れる最初の金額（ADR 046 新方式＝源泉徴収を引いた後の額。source='sashihiki'）
 // 優先1: 「ご請求金額」の直後に現れる最初の金額
@@ -257,6 +281,7 @@ function resolveDiffInvoiceBasis({ invoiceAmount, amountSource, pdfFiles }) {
 }
 
 module.exports = {
+  buildPayoutDetailMessage,
   AUTHORITATIVE_AMOUNT_SOURCES,
   hfsInvoicePayoutAmount,
   countedInvoicePdfFiles,
