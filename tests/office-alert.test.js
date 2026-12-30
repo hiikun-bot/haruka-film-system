@@ -1,4 +1,4 @@
-/** 別のタブを見ている人へ、呼ばれたことを伝える（ADR 089） */
+/** 別のタブを見ている人へ、呼ばれたことを伝える（ADR 092） */
 const fakeDb = require('./helpers/fake-office-db');
 const mockUsers = fakeDb.sampleUsers();
 const mockDb = fakeDb(mockUsers);

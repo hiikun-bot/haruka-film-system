@@ -161,14 +161,14 @@ describe('GMOあおぞら 一括振込 CSV', () => {
     users: [user(), user({ id: 'u2', full_name: '佐藤 花子', bank_code: '0005', branch_code: '123', account_type: '当座', account_number: '7654321', account_holder_kana: 'サトウ ハナコ' })],
   }).rows;
 
-  test('形式: 銀行4桁,支店3桁,種別1,口座7桁,受取人カナ(半角),金額,,,  ／ CRLF ／ ヘッダーなし', () => {
+  test('形式: 銀行4桁,支店3桁,種別1,口座7桁,受取人カナ(半角),金額,,振込依頼人名,  ／ CRLF ／ ヘッダーなし', () => {
     const csv = prep.buildGmoCsv(rowsFor());
     const lines = csv.text.split('\r\n');
     expect(lines[lines.length - 1]).toBe(''); // 最後の行も CRLF で終わる
     expect(csv.text).not.toMatch(/[^\r]\n/);
     const byName = lines.filter(Boolean).sort();
-    expect(byName).toContain('0005,123,2,7654321,ｻﾄｳ ﾊﾅｺ,5000,,,');
-    expect(byName).toContain('0310,001,1,0012345,ﾔﾏﾀﾞ ﾀﾛｳ,99790,,,');
+    expect(byName).toContain('0005,123,2,7654321,ｻﾄｳ ﾊﾅｺ,5000,,10ｶﾞﾂﾌﾞﾝ ｶ)ﾊﾙｶﾌｲﾙﾑ,');
+    expect(byName).toContain('0310,001,1,0012345,ﾔﾏﾀﾞ ﾀﾛｳ,99790,,10ｶﾞﾂﾌﾞﾝ ｶ)ﾊﾙｶﾌｲﾙﾑ,');
     expect(csv.count).toBe(2);
     expect(csv.total).toBe(104790);
   });
@@ -270,6 +270,67 @@ describe('連絡待ち（着金前に送らない）', () => {
     expect(byId.u2.records.map(r => r.id)).toEqual(['b', 'c']);
     expect(byId.u2.text).toMatch(/10月分を振り込みました/);
     expect(byId.u2.text).toMatch(/9月分・10月分をあわせて/);
+  });
+});
+
+describe('通帳に出る振込依頼人名', () => {
+  const m = (year, month) => ({ year, month });
+  test('月を先頭に・2〜3 か月は並べる（年をまたいでも古い順）・銀行の上限 48 文字以内', () => {
+    expect(prep.payerNameFor({ months: [m(2026, 11)] })).toBe('11ｶﾞﾂﾌﾞﾝ ｶ)ﾊﾙｶﾌｲﾙﾑ');
+    const three = prep.payerNameFor({ months: [m(2027, 1), m(2026, 11), m(2026, 12)] });
+    expect(three).toBe('11.12.1ｶﾞﾂﾌﾞﾝ ｶ)ﾊﾙｶﾌｲﾙﾑ');
+    expect(three.length).toBeLessThanOrEqual(48);
+    expect(() => prep.encodeShiftJis(three)).not.toThrow();
+  });
+  test('外部の支払先（月なし）と 4 か月以上は空', () => {
+    expect(prep.payerNameFor({ months: [] })).toBe('');
+    expect(prep.payerNameFor({ months: [m(2026, 1), m(2026, 2), m(2026, 3), m(2026, 4)] })).toBe('');
+  });
+});
+
+describe('連絡文の明細', () => {
+  const snap = (o = {}) => ({ invoice_count: 1, invoice_number: 'INV-TEST-1', total_amount: 13200, withholding_amount: 1225, expense_amount: 0, ...o });
+  const rec = (o = {}) => ({ id: 'a', user_id: 'u1', year: 2026, month: 11, status: 'paid', invoice_amount: 11975, paid_at: prep.paidAtIso('2026-12-30'), ledger_snapshot: snap(), ...o });
+  const q = (records, todayJst = '2026-12-30') => prep.buildNotifyQueue({ todayJst, users: [user()], records })[0];
+
+  test('税込・源泉・振込額と、次の支払いの予定が入る', () => {
+    const r = q([rec()]);
+    expect(r.has_detail).toBe(true);
+    expect(r.stale).toBe(false);
+    expect(r.text).toBe([
+      '今月もお疲れ様でした！', '11月分を振り込みましたので、ご確認をお願いします。', '',
+      '【11月分の明細】', '請求書：INV-TEST-1', 'ご請求額（税込）：13,200円', '源泉所得税：−1,225円', 'お振込額：11,975円', '',
+      'お支払いは月末締め・翌月末払いなので、12月分は1月末ごろに振り込みます。', '',
+      'いつも助かっております！', '来月もどうぞよろしくお願いいたします！',
+    ].join('\n'));
+  });
+  test('立替経費を足す・まとめ払いは合計も出す', () => {
+    const r = q([
+      rec({ invoice_amount: 14975, ledger_snapshot: snap({ expense_amount: 3000 }) }),
+      rec({ id: 'b', month: 10, invoice_amount: 5000, ledger_snapshot: snap({ total_amount: 5000, withholding_amount: 0 }) }),
+    ]);
+    expect(r.text).toMatch(/10月分・11月分を振り込みました/);
+    expect(r.text).toMatch(/立替経費：＋3,000円/);
+    expect(r.text).toMatch(/お振込の合計：19,975円/);
+  });
+  test('控えが無い・1 円でも合わないときは明細を出さず定型文だけ', () => {
+    for (const x of [rec({ ledger_snapshot: null }), rec({ invoice_amount: 11976 })]) {
+      const r = q([x]);
+      expect(r.has_detail).toBe(false);
+      expect(r.text).toMatch(/11月分を振り込みました/);
+      expect(r.text).not.toMatch(/明細|円/);
+    }
+  });
+  test('別の日に着金した前の月は混ぜない・日がたった分は stale', () => {
+    const old = rec({ id: 'b', month: 10, paid_at: prep.paidAtIso('2026-11-30') });
+    const r = q([old, rec()]);
+    expect(r.records.map(x => x.id)).toEqual(['a']);
+    expect(r.text).not.toMatch(/10月分/);
+    expect(q([old]).stale).toBe(true);
+  });
+  test('次の支払い月: 年またぎ・もう過ぎた月は書かない', () => {
+    expect(prep.nextPayoutOf({ year: 2026, month: 12, paid_date: '2027-01-29' })).toEqual({ month: 1, pay_month: 2 });
+    expect(prep.nextPayoutOf({ year: 2026, month: 10, paid_date: '2026-12-30' })).toBeNull();
   });
 });
 

@@ -7,7 +7,7 @@ const N = require('./office-notify');
 // お知らせの仕組みが求める連絡先。既定は一般名。変えるときは環境変数で
 const SUBJECT = process.env.OFFICE_PUSH_SUBJECT || 'mailto:webpush@example.com';
 let keys = null;
-// すぐ気づいてほしいもの。音と振動をくり返し、パソコンでは押すまで残す（service-worker.js）。遅れて届いても意味がないので、15 分で捨てる（ADR 089）
+// すぐ気づいてほしいもの。音と振動をくり返し、パソコンでは押すまで残す（service-worker.js）。遅れて届いても意味がないので、15 分で捨てる（ADR 092）
 const RING = ['call', 'knock', 'tap', 'test'];
 
 async function getKeys() {

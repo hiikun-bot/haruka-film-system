@@ -11,29 +11,33 @@
 //   POST   /:id/copy      … 自分用に写す（公開中のものも可）。チェックは外れる
 //   DELETE /:id           … 削除（deleted_at を入れるだけ）
 //   POST   /:id/restore   … 削除を取り消す
-//   POST   /:id/link      … 会議用マップ（本人のMac）とつなぐ鍵を作る。1枚に1つ・7日で切れる。作り直すと前の鍵は使えない
-//   DELETE /:id/link      … つなぐのをやめる（鍵を捨てる）
 //
-// mount: app.use('/api/mindmap-link', router.link)。ログインの代わりに鍵（Authorization: Bearer）で、その1枚だけを読み書きする。
-//   GET /                 … { id, title, data, rev }
-//   PUT /                 … { rev, title, data }。変えられるのは題名と中身だけ（公開・会議のリンクは変えられない）
+//   GET    /mac           … 声・AIが使えるか { ok, phone }。最高管理者だけ ok になる
+//   POST   /mac           … 本人のMacとつなぐ鍵を作る { phone }。1人1台。作り直すと前の鍵は使えない
+//   DELETE /mac           … つなぐのをやめる（鍵を捨てる）
+//
+// mount: app.use('/api/mindmap-mac', router.mac)。本人のMacの道具（tools/mindmap-mac）が、ログインの代わりに鍵（Authorization: Bearer）で使う。
+//   /maps/…               … 上と同じもの（本人のマップだけを読み書き）
+//   /app/<file>           … 画面のファイル。ハルカトークの「マップ」でも、いつも本番と同じ画面を出すため
 //
 // 権限: 面談・面接の内容が入るので、本人だけが見られるのが既定。admin も例外にしない（ADR 032 と同じ考え方）。
 //   書き込みは必ず .eq('owner_id', req.user.id)。本人が shared=true にしたものだけ、ログインした人が「見る・写す」をできる。
 // =============================================================
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const supabase = require('../supabase');
-const { requireAuth } = require('../auth');
+const { requireAuth, requireSuperAdmin, isSuperAdminUser } = require('../auth');
 const M = require('../utils/mindmap');
 
-const router = express.Router();
-router.use(requireAuth);
+const maps = express.Router();
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BYTES = 1024 * 1024;
 const LIST_COLS = 'id, owner_id, title, is_template, shared, meeting_at, updated_at';
 const PREVIEW_COLS = LIST_COLS + ', ' + Array.from({ length: 5 }, (_, i) => `b${i}:data->c->${i}->>t`).join(', ');
+const MINE_COLS = PREVIEW_COLS + ', meeting_url';   // 会議のリンクは本人の一覧だけ（会議から、準備したマップを見つけるため）
 const listOut = (r, uid) => {
   const row = { ...r };
   const preview = Array.from({ length: 5 }, (_, i) => { const v = row[`b${i}`]; delete row[`b${i}`]; return v; }).filter(v => typeof v === 'string' && v.trim());
@@ -91,12 +95,12 @@ async function insert(res, row) {
   res.status(201).json(out(data, row.owner_id));
 }
 
-router.param('id', (req, res, next, id) => (UUID_RE.test(id) ? next() : res.status(404).json(NOT_FOUND)));
+maps.param('id', (req, res, next, id) => (UUID_RE.test(id) ? next() : res.status(404).json(NOT_FOUND)));
 
-router.get('/', wrap(async (req, res) => {
+maps.get('/', wrap(async (req, res) => {
   const uid = req.user.id;
   const [mine, shared] = await Promise.all([
-    supabase.from('mindmaps').select(PREVIEW_COLS).eq('owner_id', uid).is('deleted_at', null).order('updated_at', { ascending: false }).limit(500),
+    supabase.from('mindmaps').select(MINE_COLS).eq('owner_id', uid).is('deleted_at', null).order('updated_at', { ascending: false }).limit(500),
     supabase.from('mindmaps').select(PREVIEW_COLS).eq('shared', true).neq('owner_id', uid).is('deleted_at', null).order('updated_at', { ascending: false }).limit(200),
   ]);
   if (mine.error || shared.error) throw mine.error || shared.error;
@@ -113,20 +117,20 @@ router.get('/', wrap(async (req, res) => {
   });
 }));
 
-router.post('/', wrap(async (req, res) => {
+maps.post('/', wrap(async (req, res) => {
   const { row, error } = readBody(req.body);
   if (error || !row.data) return res.status(400).json({ error: error || 'マップの中身がありません' });
   // 作った直後は必ず本人だけ。公開は PUT で本人が切り替える
   await insert(res, { ...row, title: row.title || row.data.t || '無題のマップ', shared: false, owner_id: req.user.id });
 }));
 
-router.get('/:id', wrap(async (req, res) => {
+maps.get('/:id', wrap(async (req, res) => {
   const r = await findVisible(req.params.id, req.user.id);
   if (!r) return res.status(404).json(NOT_FOUND);
   res.json(out(r, req.user.id));
 }));
 
-router.put('/:id', wrap(async (req, res) => {
+maps.put('/:id', wrap(async (req, res) => {
   const rev = req.body && req.body.rev;
   if (!Number.isInteger(rev)) return res.status(400).json({ error: '保存に必要な情報が足りません。画面を読み込み直してください' });
   const { row, error } = readBody(req.body);
@@ -142,54 +146,7 @@ router.put('/:id', wrap(async (req, res) => {
   res.status(409).json({ error: 'ほかの画面で更新されています', rev: cur.rev });
 }));
 
-// ---------- 会議用マップ（本人のMac）とつなぐ ----------
-const LINK_DAYS = 7;
-const hashKey = (k) => crypto.createHash('sha256').update(k).digest('hex');
-const setLink = (make) => wrap(async (req, res) => {
-  const { row, body } = make();
-  const { data, error } = await supabase.from('mindmaps').update(row)
-    .eq('id', req.params.id).eq('owner_id', req.user.id).is('deleted_at', null).select('id').maybeSingle();
-  if (error) throw error;
-  if (!data) return res.status(404).json(NOT_FOUND);
-  res.set('Cache-Control', 'no-store').json(body);
-});
-router.post('/:id/link', setLink(() => {
-  const key = crypto.randomBytes(32).toString('base64url');
-  const until = new Date(Date.now() + LINK_DAYS * 86400000).toISOString();
-  return { row: { link_hash: hashKey(key), link_until: until }, body: { key, until } };
-}));
-router.delete('/:id/link', setLink(() => ({ row: { link_hash: null, link_until: null }, body: { ok: true } })));
-
-const link = express.Router();
-const LINK_ENDED = { error: 'つなぐ期限が切れているか、つながりが外れています。もう一度マップを選んでください' };
-link.use(wrap(async (req, res, next) => {
-  res.set('Cache-Control', 'no-store');
-  const m = /^Bearer ([\w-]{43})$/.exec(req.get('authorization') || '');
-  if (!m) return res.status(401).json(LINK_ENDED);
-  const { data, error } = await supabase.from('mindmaps').select('id, title, data, rev, link_until')
-    .eq('link_hash', hashKey(m[1])).is('deleted_at', null).maybeSingle();
-  if (error) throw error;
-  if (!data || !data.link_until || new Date(data.link_until) <= new Date()) return res.status(401).json(LINK_ENDED);
-  req.linkHash = hashKey(m[1]);
-  req.linked = data;
-  next();
-}));
-link.get('/', (req, res) => { const { id, title, data, rev } = req.linked; res.json({ id, title, data, rev }); });
-link.put('/', wrap(async (req, res) => {
-  const b = req.body || {};
-  if (!Number.isInteger(b.rev)) return res.status(400).json({ error: '保存に必要な情報が足りません' });
-  const { row, error } = readBody({ title: b.title, data: b.data });
-  if (error || !row.data) return res.status(400).json({ error: error || 'マップの中身がありません' });
-  const { data, error: e } = await supabase.from('mindmaps')
-    .update({ ...row, rev: b.rev + 1, updated_at: new Date().toISOString() })
-    .eq('id', req.linked.id).eq('link_hash', req.linkHash).eq('rev', b.rev).is('deleted_at', null)
-    .select('rev').maybeSingle();
-  if (e) throw e;
-  if (!data) return res.status(409).json({ error: 'ほかの画面で更新されています' });
-  res.json(data);
-}));
-
-router.post('/:id/copy', wrap(async (req, res) => {
+maps.post('/:id/copy', wrap(async (req, res) => {
   const src = await findVisible(req.params.id, req.user.id);
   if (!src) return res.status(404).json(NOT_FOUND);
   const b = req.body || {};
@@ -219,8 +176,62 @@ const setDeleted = (value) => wrap(async (req, res) => {
   if (!data) return res.status(404).json(NOT_FOUND);
   res.json({ ok: true });
 });
-router.delete('/:id', setDeleted(() => new Date().toISOString()));
-router.post('/:id/restore', setDeleted(() => null));
+maps.delete('/:id', setDeleted(() => new Date().toISOString()));
+maps.post('/:id/restore', setDeleted(() => null));
 
-router.link = link;
+// ---------- 声とAIを動かす、本人のMac ----------
+const hashKey = (k) => crypto.createHash('sha256').update(k).digest('hex');
+const PHONE_RE = /^https:\/\/[\w-]+(\.[\w-]+)*\.ts\.net(:\d{1,5})?$/;
+const macs = () => supabase.from('mindmap_macs');
+
+const router = express.Router();
+router.use(requireAuth);
+router.get('/mac', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!isSuperAdminUser(req.user)) return res.json({ ok: false });
+  const { data, error } = await macs().select('phone_url').eq('user_id', req.user.id).maybeSingle();
+  if (error && !isMissingTable(error)) throw error;
+  res.json({ ok: !error, me: req.user.id, mac: process.env.MINDMAP_MAC_URL || 'http://localhost:3479', phone: (data && data.phone_url) || null });
+}));
+router.post('/mac', requireSuperAdmin, wrap(async (req, res) => {
+  const phone = req.body && req.body.phone;
+  if (phone && (typeof phone !== 'string' || !PHONE_RE.test(phone))) return res.status(400).json({ error: 'スマホ用の入口の形が正しくありません' });
+  const key = crypto.randomBytes(32).toString('base64url');
+  const { error } = await macs().upsert({ user_id: req.user.id, key_hash: hashKey(key), phone_url: phone || null, created_at: new Date().toISOString() }, { onConflict: 'user_id' });
+  if (error) throw error;
+  res.set('Cache-Control', 'no-store').json({ key });
+}));
+router.delete('/mac', requireSuperAdmin, wrap(async (req, res) => {
+  const { error } = await macs().delete().eq('user_id', req.user.id);
+  if (error) throw error;
+  res.json({ ok: true });
+}));
+router.use(maps);
+
+const mac = express.Router();
+const APP_DIR = path.join(__dirname, '../private/mindmap');
+mac.use(wrap(async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const ended = () => res.status(401).json({ error: 'Macとのつながりが切れています。HFSのマインドマップを開き直してください' });
+  const m = /^Bearer ([\w-]{43})$/.exec(req.get('authorization') || '');
+  if (!m) return ended();
+  const { data, error } = await macs().select('user_id').eq('key_hash', hashKey(m[1])).maybeSingle();
+  if (error) throw error;
+  if (!data) return ended();
+  // 鍵があっても、いまも最高管理者である本人だけ
+  const { data: u, error: e } = await supabase.from('users').select('id, email, role, is_active').eq('id', data.user_id).maybeSingle();
+  if (e) throw e;
+  if (!u || u.is_active === false || !isSuperAdminUser(u)) return ended();
+  req.user = u;
+  next();
+}));
+mac.get('/app/:file', (req, res) => {
+  const f = req.params.file;
+  if (f === 'core.js') return res.sendFile(path.join(__dirname, '../utils/mindmap.js'));
+  if (!/^[\w-]+\.(html|js|css)$/.test(f) || !fs.existsSync(path.join(APP_DIR, f))) return res.status(404).json({ error: '見つかりません' });
+  res.sendFile(path.join(APP_DIR, f));
+});
+mac.use('/maps', maps);
+
+router.mac = mac;
 module.exports = router;

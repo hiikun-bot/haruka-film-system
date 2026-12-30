@@ -1,0 +1,109 @@
+/* 声・AI（ADR 070 の追記）。使える人の画面にだけ出る（mac.js が body に mac-on を付ける） */
+body:not(.mac-on) .mac{display:none!important}
+.mac-on .hero #b-meeting{background:transparent;color:#E0F7F5;border-color:#6A9691;padding:10px 12px}
+.mac-on .hero #b-meeting:hover{background:#245650}
+/* 話して作る */
+#v-btn{background:var(--abyss);color:#fff;gap:6px;flex:none}#v-btn:hover{background:var(--deep)}
+#v-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#v-btn.on{background:var(--red)}
+#v-bar{display:flex;align-items:center;gap:12px;background:var(--mist);border-bottom:1px solid #b8e5e1;padding:7px 18px;font-size:13px;z-index:4}
+#v-bar .lv{width:56px;height:8px;border-radius:4px;background:#fff;overflow:hidden;flex:none}
+#v-level{display:block;height:100%;background:var(--deep);transform:scaleX(0);transform-origin:0 0}
+#v-state{color:var(--abyss);flex:none;min-width:10.5em}
+#v-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.n[data-fresh],.row[data-fresh]{animation:fresh 4s ease-out}
+@keyframes fresh{0%,35%{box-shadow:0 0 0 5px rgba(78,205,196,.55)}100%{box-shadow:0 0 0 5px rgba(78,205,196,0)}}
+@media (prefers-reduced-motion:reduce){.n[data-fresh],.row[data-fresh]{animation:none;outline:3px solid var(--teal)}}
+@media (max-width:768px){#v-bar{flex-wrap:wrap;gap:6px 10px}#v-text{order:3;flex-basis:100%;white-space:normal}}
+
+#mid{flex:1;min-height:0;display:flex;position:relative}
+#mid>#stage,#mid>#list{flex:1;min-width:0}
+#v-log{width:300px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px 14px;z-index:3}
+#v-log .side-head{display:flex;align-items:center;justify-content:space-between}
+#v-rows{flex:1;overflow-y:auto;margin:6px -6px 0;padding:0 6px}
+.vr{padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.vr small{display:flex;align-items:center;gap:8px;color:var(--slate);font-size:11.5px;font-variant-numeric:tabular-nums}
+.vr button,#v-log-clear{border:0;background:none;color:var(--deep);font-weight:700;font-size:12px;padding:2px 4px;text-decoration:underline}
+#v-log .hint{margin:8px 0 0;font-size:11.5px;color:var(--slate)}
+@media (max-width:768px){#v-log{position:absolute;left:0;right:0;bottom:0;width:auto;height:50%;border-right:0;border-top:1px solid var(--line);box-shadow:var(--shadow);z-index:8}}
+
+#t-btn{flex:none}
+#t-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:#fff;border-bottom:1px solid var(--line);padding:8px 18px;font-size:13px;z-index:4}
+#t-bar .hints{flex-basis:100%;display:grid;gap:6px;max-height:30vh;overflow:auto}
+#t-bar .hints div{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.spin{width:14px;height:14px;border:2px solid var(--mist);border-top-color:var(--deep);border-radius:50%;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+
+.vr .who{font-weight:700;color:var(--deep)}.vr .who.me{color:var(--slate)}
+.how{margin:0 0 12px;padding-left:1.4em}.how li{margin:4px 0}
+
+/* HARUKA TALK の横の欄（幅320pxほど）。使わないものを隠して、マップを広く */
+.talk #home,.talk #e-back,.talk #e-meeting,.talk #e-state,.talk #v-btn,.talk #e-progress{display:none!important}
+.talk .lv{display:none}
+@media (max-width:768px){.talk #e-title{display:none}.talk .bar{flex-wrap:nowrap;overflow-x:auto}.talk .bar .btn{white-space:nowrap;flex:none}.talk #v-bar{padding:6px 10px;flex-wrap:nowrap}.talk #v-state{min-width:0;font-size:12px}.talk #v-text{order:0;flex:1;flex-basis:auto;white-space:nowrap;font-size:12px}.talk #v-bar .btn{padding:4px 8px;font-size:11.5px;flex:none}.talk #tools [data-act=up],.talk #tools [data-act=down],.talk #tools [data-act=redo]{display:none}}
+
+/* スマホで話して作る */
+@media (max-width:768px){
+  .logo b{white-space:nowrap}.top-link{display:none}
+  #b-voice{flex-basis:100%;padding:15px 14px;font-size:16px}
+  body:not(.talk) #v-bar{padding:7px 10px;gap:6px 8px}
+  body:not(.talk) #v-bar .lv{width:34px}
+  body:not(.talk) #v-state{min-width:0;flex:1;white-space:nowrap}
+  body:not(.talk) #v-bar .btn{padding:7px 10px;font-size:12px}
+  body:not(.talk) #v-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.5}
+  body:not(.talk) #v-btn{padding:8px 14px}
+}
+
+/* 自動追従 */
+#world.glide{transition:transform .45s ease-out}
+#v-follow{display:inline-flex;align-items:center;gap:6px;flex:none;border:0;background:none;padding:5px 2px;font:inherit;font-size:12.5px;font-weight:700;color:var(--abyss);white-space:nowrap;cursor:pointer}
+#v-follow i{width:32px;height:18px;border-radius:9px;background:#8a9a99;position:relative;flex:none}
+#v-follow i::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}
+#v-follow[aria-checked=true] i{background:var(--deep)}#v-follow[aria-checked=true] i::after{transform:translateX(14px)}
+#v-follow b{min-width:2em;text-align:left}
+.n.last,.row.last{outline:3px solid var(--teal);outline-offset:3px}
+.n.last::before{content:"いま追加";position:absolute;left:calc(100% + 11px);top:50%;transform:translateY(-50%);background:var(--abyss);color:#fff;font-size:11px;font-weight:700;line-height:1;padding:4px 7px;border-radius:4px;white-space:nowrap;pointer-events:none;z-index:2}
+@media (prefers-reduced-motion:reduce){#world.glide{transition:none}}
+@media (max-width:768px){.talk #v-bar{flex-wrap:wrap}.talk #v-text{order:3;flex-basis:100%}.talk #v-state{flex:1}#v-follow{font-size:11.5px}}
+
+/* AIに相談（一人で考えるときだけ） */
+.talk #a-btn,.not-solo #a-btn,.not-solo #ask{display:none!important}
+#a-btn{flex:none}#a-btn[aria-expanded=true]{background:var(--mist)}
+#ask{width:360px;flex:none;background:#fff;border-left:1px solid var(--line);display:flex;flex-direction:column;padding:12px 14px 14px;z-index:5}
+#ask .side-head{align-items:center;margin-bottom:6px}#ask .side-head b{flex:1;padding:0}
+#ask .link{border:0;background:none;color:var(--deep);font-weight:700;font-size:12px;text-decoration:underline}
+#a-rows{flex:1;min-height:0;overflow-y:auto;margin:0 -6px;padding:0 6px 10px;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
+.a-none{color:var(--slate);font-size:13px}
+.a-q{background:var(--mist);border-radius:10px;padding:8px 12px;margin:14px 0 10px 28px;white-space:pre-wrap;line-height:1.6}
+.a-a p{margin:0 0 8px}.a-a ul{margin:0 0 8px;padding-left:1.3em}.a-a li{margin:3px 0}
+.a-a a{color:var(--deep);font-weight:700}.a-a .src{font-size:12px;line-height:1.6;color:var(--slate);margin-bottom:4px}
+.a-wait{display:flex;align-items:center;gap:8px;color:var(--slate);font-size:13px;margin:4px 0}.a-wait .spin{flex:none}
+.a-ops{border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin:8px 0 4px;font-size:13px;line-height:1.7}
+.a-ops b{color:var(--deep);font-size:12px}.a-ops .btn{margin-top:7px}
+#a-form{border:1.5px solid var(--line);border-radius:12px;padding:9px 11px;margin:0}
+#a-form:focus-within{border-color:var(--deep)}
+#a-in{display:block;width:100%;border:0;outline:0;resize:none;background:none;padding:0;font:inherit;font-size:14px;line-height:1.6;max-height:180px}
+#a-sel{margin:0 0 5px;font-size:12px;color:var(--deep);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.a-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;font-size:11.5px;color:var(--slate)}
+@media (max-width:768px){#ask{position:absolute;left:0;right:0;bottom:0;width:auto;height:72%;border-left:0;border-top:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:var(--shadow);z-index:8}.a-foot span{visibility:hidden}}
+@media print{#ask{display:none!important}}
+/* 相談の欄を開いている間は、下のボタンを、見えているマップのまん中へ寄せる */
+@media (min-width:769px){
+  body:not(.not-solo) #editor:has(#ask:not([hidden])) #tools{left:calc(50% - 180px);max-width:calc(100vw - 380px)}
+  body:not(.not-solo) #editor:has(#ask:not([hidden])):has(#v-log:not([hidden])) #tools{left:calc(50% - 30px);max-width:calc(100vw - 680px)}
+  body:not(.not-solo) #editor:has(#ask:not([hidden])) #zoom{right:376px;bottom:98px}
+}
+
+
+/* スマホ：ボタンが増えても、上の帯は2段までにする */
+@media (max-width:768px){
+  .mac-on:not(.talk) #e-progress{display:none}
+  .mac-on:not(.talk) .bar{gap:4px}
+  .mac-on:not(.talk) .bar .seg{margin-right:auto}
+  .mac-on:not(.talk) .bar .btn.small{padding:4px 7px}
+  .mac-on:not(.talk) #v-btn svg{display:none}
+  body:not(.talk) #v-bar .lv{display:none}
+  body:not(.talk) #v-state{font-size:12px;overflow:hidden;text-overflow:ellipsis}
+}
+@media (max-width:389px){.mac-on:not(.talk) .bar .btn.small{padding:4px 5px;font-size:10.5px}.mac-on:not(.talk) .bar .seg button{padding:5px 6px}body:not(.talk) #v-bar .btn{padding:7px 6px}#v-follow b{display:none}}

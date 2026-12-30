@@ -43,7 +43,7 @@ test('文面：1行に1文・カレンダーのリンク・全体チャットに
   expect(self).toContain('内容：ひみつの相談'); expect(new URL(self.match(/https:\/\/calendar\S+/)[0]).searchParams.get('dates')).toBe('20270107T210000/20270107T213000');
   expect(decodeURIComponent(all)).not.toContain('ひみつ'); expect(all).toContain('Bさんが'); for (const t of [self, all, K.cancelText('A', 'B', b, 'x', false), K.cancelText('A', null, b, 'x', false), K.remindText('A', b, 'x', u)]) expect(t).not.toMatch(/。[^\n]/);
 });
-test('個室の予約：同じ時間なら別の部屋になり、全部うまると断る。だれでも・定員オーバーも断る（ADR 087）', async () => {
+test('個室の予約：同じ時間なら別の部屋になり、全部うまると断る。だれでも・定員オーバーも断る（ADR 090）', async () => {
   expect((await book(A, { zone: 'six' })).bookings[0]).toMatchObject({ zone: 'six1', room: '6人部屋A' }); expect((await book(C, { zone: 'six' })).bookings[0].zone).toBe('six2');
   expect((await book(B, { zone: 'six', to: [A.id] })).error).toContain('全部予約'); expect((await book(A, { zone: 'six', open: true })).status).toBe(400); expect((await book(A, { zone: 'duo', to: [B.id, C.id] })).status).toBe(400);
   now += 1.9 * H; expect((await call(B, '/calls', { to: [A.id], zone: 'six' })).calls.find((c) => c.from === B.id).zone).toBe('six1'); now += H; const c = (await call(B, '/sync', { char: '03', x: 0, z: 20, face: 0, after: 0 })).calls; for (const x of c) await call(B, `/calls/${x.id}`, { answer: 'end' });

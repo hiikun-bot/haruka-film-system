@@ -52,6 +52,7 @@ const { ttlCache, invalidateByKey, invalidateByPrefix } = require('../utils/ttl-
 const { avatarVer, avatarRefUrl, replaceAvatarDataUrls, getAvatarRefMap, updateAvatarRefCacheEntry, applyAvatarRef } = require('../utils/avatar-ref');
 const { validateGoogleAccountEmail } = require('../utils/google-email');
 const { onlyMemberInvoices } = require('../utils/invoice-type');
+const { disconnectMembers } = require('../utils/member-offboard');
 
 // マスタ系 GET エンドポイント共通の TTL。
 // utils/roles.js（ROLES_TTL_MS = 60s）と同じ「短期キャッシュ + 書き込み時 invalidate」
@@ -17008,6 +17009,8 @@ router.put('/members/:id', requireAuth, async (req, res) => {
   // users 行が変わった → deserializeUser の短TTLキャッシュを即時無効化
   // （role / is_active / rank / team_id / nickname 等、req.user に載る列の変更を即反映）
   invalidateUserCache(req.params.id);
+  // メンバー編集で在籍を外したときも、退職ボタンと同じくつながりを外す（ADR 089。失敗分は見回りが拾う）
+  if (isAdmin && is_active === false && data?.is_active === false) await disconnectMembers(req.params.id);
   // 口座列が変わっていたら本人（個別通知）と管理者マイチャットへ知らせる（ADR 054 §1-4・乗っ取り検知）。
   // 通知の失敗でメンバー更新を失敗にはしない（await しない）
   if ((isSelf || isAdmin) && target && data) {
@@ -17057,6 +17060,7 @@ router.delete('/members/:id', requireAuth, requirePermission('member.delete'), a
     // ユーザー削除
     const { error } = await supabase.from('users').delete().eq('id', targetId);
     if (error) return res.status(500).json({ error: error.message });
+    invalidateUserCache(targetId); // ログイン中の画面もその場で止める（ADR 089。つながりの行は外部キーで一緒に消える）
     invalidateByKey('teams:list'); // teams.director_id / producer_id を null 化したため
     res.json({ ok: true });
   } catch(e) {
@@ -17079,7 +17083,10 @@ router.post('/members/:id/deactivate', requireAuth, requirePermission('member.de
     .select()
     .single();
   if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
+  // ログイン中の画面を止め、本人のつながり（Chatwork・Google・パスキーなど）を外す（ADR 089）
+  invalidateUserCache(req.params.id);
+  const off = await disconnectMembers(req.params.id);
+  res.json(off.failed.length ? { ...data, _disconnect_failed: true } : data);
 });
 
 // 復帰処理（既定 admin のみ）

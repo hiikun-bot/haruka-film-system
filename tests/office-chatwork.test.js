@@ -24,7 +24,7 @@ beforeAll(async () => {
   Object.assign(process.env, ENV); jest.spyOn(U, 'canAnnounce').mockReturnValue(true); jest.spyOn(console, 'warn').mockImplementation(() => {}); jest.spyOn(console, 'error').mockImplementation(() => {});
   const app = express(); app.use(express.json());
   app.use((q, r, next) => { q.user = mockUsers.find((u) => u.id === q.headers['x-me']); q.session = session; next(); });
-  app.use('/o', require('../routes/office')); app.use('/oauth', require('../routes/oauth'));
+  app.use('/o', require('../routes/office')); app.use('/oauth', require('../routes/oauth')); app.use('/n', require('../routes/chatwork-name'));
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); }); base = `http://127.0.0.1:${server.address().port}`;
 });
 afterAll(() => { jest.restoreAllMocks(); for (const [k, v] of Object.entries(old)) if (v === undefined) delete process.env[k]; else process.env[k] = v; return new Promise((r) => { server.close(r); server.closeAllConnections(); }); });
@@ -104,4 +104,20 @@ test('戻り先は、いま開いている住所。知らない住所なら既�
 });
 test('準備ができていなければ休眠する', async () => {
   delete process.env.CHATWORK_OAUTH_CLIENT_ID; expect(await call(A, '/o/chatwork')).toMatchObject({ ready: false, connected: false }); expect((await call(A, '/oauth/chatwork/start')).to).toBe('/office/?chatwork=off'); process.env.CHATWORK_OAUTH_CLIENT_ID = 'cid';
+});
+test('通知用の許可は、会議の呼び出し用とは別に置く。片方をやめても、もう片方は残る（ADR 087）', async () => {
+  const start = await call(A, '/oauth/chatwork/start?purpose=notify'); const u = new URL(start.to);
+  expect(u.searchParams.get('scope')).toBe('users.profile.me:read rooms.messages:write offline_access');
+  refresh = { status: 200, data: { access_token: 'n-1', refresh_token: 'nr-1', expires_in: 1800 } };
+  const back = await call(A, `/oauth/chatwork/callback?code=c&state=${u.searchParams.get('state')}`);
+  expect(back.to).toBe('/haruka.html?page=chatwork&chatwork=connected');
+  expect(await CW.accessToken(A.id, CW.NOTIFY)).toBe('n-1'); expect(await CW.accessToken(A.id)).toBe(null);
+  await link(); expect((await call(A, '/n')).connected).toBe(true); expect((await call(B, '/n')).connected).toBe(false);
+  await call(A, '/n/off', {}); expect((await call(A, '/n')).connected).toBe(false); expect(await CW.accessToken(A.id)).toBe('acc-1');
+});
+test('通知用: 登録してある Chatwork と別のアカウントなら、つながない', async () => {
+  mockHttp.get.mockImplementation(async () => ({ status: 200, data: { account_id: 999 } }));
+  const u = new URL((await call(A, '/oauth/chatwork/start?purpose=notify')).to);
+  expect((await call(A, `/oauth/chatwork/callback?code=c&state=${u.searchParams.get('state')}`)).to).toBe('/haruka.html?page=chatwork&chatwork=other');
+  expect(await CW.stored(A.id, CW.NOTIFY)).toBe(null);
 });

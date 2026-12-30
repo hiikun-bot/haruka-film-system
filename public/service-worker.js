@@ -69,7 +69,7 @@ self.addEventListener('fetch', event => {
 self.addEventListener('push', event => {
   let d = {};
   try { d = event.data.json(); } catch (_) { /* 中身が読めないときは既定の文 */ }
-  // 開いているオフィスのタブにも伝える。タブの題名とアイコンに、すぐ印がつく（ADR 089）
+  // 開いているオフィスのタブにも伝える。タブの題名とアイコンに、すぐ印がつく（ADR 092）
   const tabs = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     for (const c of list) if (new URL(c.url).pathname === '/office/') c.postMessage({ type: 'office-alert' });
   }).catch(() => {});

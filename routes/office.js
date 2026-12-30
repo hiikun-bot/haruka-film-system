@@ -4,7 +4,7 @@
 //   GET  /state            … メンバー一覧・未読の数・お知らせの公開鍵
 //   POST /enter            … 入室。キャラを保存し、1 人 1 日 1 回だけ、許可した人の端末へ知らせる
 //   POST /sync             … 3 秒ごと。自分の位置を伝え、在室の人と after より新しいチャットを受け取る
-//   POST /hide             … 画面が裏にまわった（別のタブ・スマホの画面を閉じた）。すぐに端末のお知らせへ切りかえる（ADR 089）
+//   POST /hide             … 画面が裏にまわった（別のタブ・スマホの画面を閉じた）。すぐに端末のお知らせへ切りかえる（ADR 092）
 //   POST /leave            … 退室
 //   GET  /messages?peer=   … all（全体）か相手の id。before で古い方へ 50 件ずつ
 //   POST /messages         … {to: null|id, body, image?, near?} near は、近くの相手に吹き出しで話すとき（ADR 067）

@@ -57,7 +57,7 @@
     const r = anchor.getBoundingClientRect();
     m.style.top = Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8) + 'px';
     m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
-    m.querySelector('button').focus();
+    (m.firstChild.matches('button') ? m.firstChild : m.querySelector('button')).focus();
   }
   document.addEventListener('pointerdown', e => { if (!$('menu').contains(e.target)) $('menu').hidden = true; }, true);
 
@@ -104,7 +104,7 @@
   const ownerName = o => (o && (o.nickname || o.full_name)) || 'メンバー';
 
   async function showHome() {
-    doc = null; $('editor').hidden = true; $('home').hidden = false;
+    doc = null; switched(); $('editor').hidden = true; $('home').hidden = false;
     document.title = 'マインドマップ｜HARUKA FILM';
     if (!lists) $('cards').innerHTML = '<div class="empty">読み込んでいます</div>';
     try { lists = await api('/'); } catch (e) { $('cards').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
@@ -151,7 +151,7 @@
   document.querySelector('.tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; drawCards(); } };
   $('q').oninput = drawCards;
 
-  async function create(body) { const r = await api('/', { method: 'POST', body }); open(r.id); }
+  async function create(body) { const r = await api('/', { method: 'POST', body }); await open(r.id); }
   $('b-blank').onclick = () => create({ title: '無題のマップ', data: M.node('無題のマップ') }).catch(x => toast(x.message));
   $('b-text').onclick = () => dialog('文章から作る',
     '<p>箇条書きやメモを貼り付けると、字下げのとおりに枝分かれします。</p><label>題名（中心の文字）<input name="t" maxlength="200"></label><label>文章<textarea name="x" rows="11" required placeholder="・はじめに&#10;  ・お礼&#10;  ・今日のゴール&#10;・聞くこと"></textarea></label>',
@@ -191,8 +191,8 @@
   const cam = { x: 0, y: 0, k: 1 };
   const stage = $('stage'), world = $('world'), ed = $('ed');
   const ro = () => !doc.mine;
-  // 上部の折り返しや会議リンクの有無に、メモ欄の開始位置も追従する。
-  new ResizeObserver(() => { $('editor').style.setProperty('--bar-height', document.querySelector('.bar').offsetHeight + 'px'); }).observe(document.querySelector('.bar'));
+  // 上部の折り返しや会議リンク・声の帯の有無に、メモ欄と拡大ボタンの位置も追従する。
+  new ResizeObserver(() => { $('editor').style.setProperty('--bar-height', $('mid').offsetTop + 'px'); }).observe($('mid'));
 
   function find(id, n = doc.data, p = null, d = 0) {
     if (n.id === id) return { n, p, d, i: p ? p.c.indexOf(n) : 0 };
@@ -211,8 +211,8 @@
     $('tools').hidden = ro(); $('e-copy').hidden = !ro(); ed.readOnly = ro(); $('e-title').readOnly = ro();
     checkDraft();
     setState(ro() ? '見るだけ' : '保存済み');
-    setView(touch && innerWidth < 769 && doc.meeting_at ? 'list' : 'map');
-    head(); fit(true); focusEd();
+    setView(touch && innerWidth < 769 && doc.meeting_at && !document.body.classList.contains('talk') ? 'list' : 'map');   // 会議室の横の欄では、細くてもマップで開く
+    head(); fit(true); focusEd(); switched();
   }
   function head() {
     if (document.activeElement !== $('e-title')) $('e-title').value = doc.title;
@@ -328,7 +328,7 @@
         el.style.setProperty('--branch', colors[0]); el.style.setProperty('--branch-pale', colors[1]); el._colors = colors;
       }
       const isEd = editing && editing.id === n.id;
-      const cls = ['n', 'd' + Math.min(d, 2), (n.id === sel || picked().has(n.id)) && 'sel', n.done && 'done', !n.t && 'empty', n.bg && 'fill f-' + n.bg, n.fold && 'folded', isEd && 'editing'].filter(Boolean).join(' ');
+      const cls = ['n', 'd' + Math.min(d, 2), (n.id === sel || picked().has(n.id)) && 'sel', n.done && 'done', !n.t && 'empty', n.bg && 'fill f-' + n.bg, n.fold && 'folded', isEd && 'editing', n.id === last && 'last'].filter(Boolean).join(' ');
       if (el.className !== cls) el.className = cls;
       const text = n.t || (isEd ? '\u200b' : '（文字なし）');
       const html = `<span class="tx">${n.t ? inked(n) : esc(text)}${/\n$/.test(text) ? '\u200b' : ''}</span>`
@@ -374,7 +374,7 @@
       const text = listEdit && listEdit.id === n.id
         ? `<textarea class="rt" rows="1" maxlength="${M.MAX_TEXT}" aria-label="項目の文字">${esc(n.t)}</textarea>`
         : `<span class="rt">${n.t ? inked(n) : '（文字なし）'}</span>`;
-      rows.push(`<div class="row l${d}${n.done ? ' done' : ''}${on.has(n.id) ? ' on' : ''}${n.bg ? ' fill f-' + n.bg : ''}" data-id="${esc(n.id)}" data-d="${d}" style="${colorStyle(n.id)};--indent:${Math.min(d - 1, 8)}">${ro() ? '' : '<span class="grip" title="つかんで動かす" aria-hidden="true"></span>'}${picking ? `<button class="pk" aria-pressed="${on.has(n.id)}" aria-label="${esc(n.t || '（文字なし）')}を選ぶ"></button>` : ''}<input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}">${text}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}${ro() ? '' : `<button data-plus title="${d === 1 ? 'この中に足す' : 'この下に足す'}" aria-label="${d === 1 ? 'この中に足す' : 'この下に足す'}">＋</button>`}</div>`);
+      rows.push(`<div class="row l${d}${n.done ? ' done' : ''}${on.has(n.id) ? ' on' : ''}${n.bg ? ' fill f-' + n.bg : ''}${n.id === last ? ' last' : ''}" data-id="${esc(n.id)}" data-d="${d}" style="${colorStyle(n.id)};--indent:${Math.min(d - 1, 8)}">${ro() ? '' : '<span class="grip" title="つかんで動かす" aria-hidden="true"></span>'}${picking ? `<button class="pk" aria-pressed="${on.has(n.id)}" aria-label="${esc(n.t || '（文字なし）')}を選ぶ"></button>` : ''}<input type="checkbox" ${n.done ? 'checked' : ''} ${ro() ? 'disabled' : ''} aria-label="${esc(n.t)}">${text}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">リンク</a>` : ''}${ro() && !n.note ? '' : `<button data-note>${n.note ? 'メモあり' : 'メモ'}</button>`}${ro() ? '' : `<button data-plus title="${d === 1 ? 'この中に足す' : 'この下に足す'}" aria-label="${d === 1 ? 'この中に足す' : 'この下に足す'}">＋</button>`}</div>`);
     });
     $('list').innerHTML = `<div class="li-in"><div class="li-head"><h2>${esc(doc.data.t)}</h2>${ro() || picking || !doc.data.c.length ? '' : '<button class="btn small line" data-pick>選ぶ</button>'}</div>${rows.join('')}${ro() ? '' : '<button class="btn small line" data-top>＋ 見出しを足す</button>'}</div>`;
     const ta = $('list').querySelector('textarea');
@@ -517,6 +517,26 @@
     cam.x = v.x + (v.w-(bounds.x1-bounds.x0)*cam.k)/2-bounds.x0*cam.k;
     cam.y = v.y + (v.h-(bounds.y1-bounds.y0)*cam.k)/2-bounds.y0*cam.k;
     applyCam();
+  }
+  // 自動追従：声で枝が増えたら、その枝が画面のまん中に来るように動かす。本人が画面を触った直後は待ち、手が離れてから追いつく
+  const FOLLOW_KEY = 'mm:follow', HANDS_OFF = 5000;
+  let follow = localStorage.getItem(FOLLOW_KEY) !== '0', last = null, handled = 0, aimTimer = 0, glideTimer = 0;
+  const unglide = () => { clearTimeout(glideTimer); world.classList.remove('glide'); };
+  for (const k of ['pointerdown', 'wheel']) for (const el of [stage, $('list'), $('zoom')]) el.addEventListener(k, () => { handled = Date.now(); unglide(); }, { capture: true, passive: true });
+  /** いちばん新しい枝へ動かす。たたんだ中にあるときは、見えている親へ。動かす枝がなければ false */
+  function aim(now) {
+    clearTimeout(aimTimer);
+    let f = doc && last && find(last); if (!f) return false;
+    const wait = now ? 0 : gesture || grab || editing || listEdit ? 500 : handled + HANDS_OFF - Date.now();
+    if (wait > 0) { aimTimer = setTimeout(() => { if (follow) aim(); }, wait); return true; }
+    if (view === 'list') { const r = $('list').querySelector(`.row[data-id="${last}"]`); if (r) r.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); return true; }
+    while (f.p && !pos[f.n.id]) f = find(f.p.id);
+    const q = pos[f.n.id], v = mapViewport();
+    if (!q || !stage.clientWidth || !stage.clientHeight) return true;      // 会議室の欄が閉じている間。開いたときに home() で合わせる
+    cam.k = Math.max(cam.k, 0.75);
+    cam.x = v.x + v.w / 2 - (q.x + q.w / 2) * cam.k; cam.y = v.y + v.h / 2 - (q.y + q.h / 2) * cam.k;
+    unglide(); world.classList.add('glide'); glideTimer = setTimeout(unglide, 500); applyCam();
+    return true;
   }
   function zoomAt(k, cx, cy) {
     k = Math.max(0.15, Math.min(2.5, k));
@@ -670,7 +690,7 @@
 
   // ---------- 選ぶ・文字を直す ----------
   // 選んでいる間も透明な入力欄（#ed）に焦点を置いておく。日本語入力の1文字目から、そのまま受け取れる
-  function focusEd() { if (doc && view === 'map' && !touch && !$('dlg').open) ed.focus({ preventScroll: true }); }
+  function focusEd() { if (document.body.classList.contains('talk') && !document.hasFocus()) return; if (doc && view === 'map' && !touch && !$('dlg').open) ed.focus({ preventScroll: true }); }
   function select(id, noFocus) {
     commit();
     if (!find(id)) id = doc.data.id;
@@ -998,6 +1018,7 @@
       ['複製', () => afterSave(async () => { const r = await api(`/${doc.id}/copy`, { method: 'POST', body: { title: doc.title.slice(0, 190) + ' のコピー' } }); await open(r.id); toast('複製しました'); })],
       [doc.shared ? '公開をやめる' : 'みんなに公開する', () => (doc.shared ? setShared(false) : dialog('みんなに公開する', `<p>HARUKA FILM SYSTEM にログインできる人は全員、このマップを見たり、自分用に保存したりできます。書き換えることはできません。</p>${hasNotes() ? '<p class="err">手元メモも見えるようになります。</p>' : ''}`, '公開する', () => setShared(true)))],
       copyText,
+      window.MindmapTalk && ['話した内容を見る', () => window.MindmapTalk.open()],
       ['チェックをすべて外す', () => { mark(); M.each(doc.data, n => { delete n.done; }); changed(); draw(); }],
       ['キー操作', keys],
       ['削除', () => afterSave(async () => { const { id } = doc; await api('/' + id, { method: 'DELETE' }); history.pushState(null, '', './'); showHome(); deletedToast(id); }), 'bad'],
@@ -1011,6 +1032,34 @@
   }
   const keys = () => dialog('キー操作', '<dl class="keys">' + [['Tab', '子を足す'], ['Enter', '下に足す（入力中は決定）'], ['そのまま入力', '文字を書き換える'], ['F2・空白・ダブルクリック', '続きから直す'], ['⇧Enter', '入力中に改行'], ['Delete', '消す'], ['矢印', '選ぶ項目を移る'], ['⌥↑・⌥↓', '順番を入れ替える'], ['⌘Enter', 'チェックを付ける'], ['⌘Z・⇧⌘Z', '戻す・やり直す'], ['⌘C・⌘V', '文章としてコピー・枝として貼り付け'], ['項目の＋', '右は中に、下は次に足す'], ['ドラッグ', '順番を変える・別の枝へ移す（スマホは長押ししてから）'], ['何もない所をドラッグ', '囲んで、まとめて選ぶ'], ['⇧・⌘を押しながらクリック', '1つずつ、選ぶ項目を足す・外す'], ['スマホの「選ぶ」', '押して足す・外す、なぞって囲む、長押しでまとめて移す'], ['リストの「選ぶ」', '押して足す・外す（⇧で間をまとめて）、左の点々でまとめて動かす'], ['右クリック', 'その項目のメニューを出す'], ['右ボタンでドラッグ', '画面を動かす'], ['2本指・⌘＋スクロール', '動かす・拡大縮小']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('') + '</dl>');
 
+  // ---------- 声・AI（mac.js から読み込む voice.js など）とのつなぎ目 ----------
+  let onSwitch = () => {}, shown = null;
+  const switched = () => { const id = doc && doc.id; if (id !== shown) { shown = id; onSwitch(); } };
+  window.MindmapApp = {
+    doc: () => doc, sel: () => (doc && !picking && find(sel) ? sel : null), readOnly: ro, toast, find: id => (doc && id ? find(id) : null), mark, changed, draw: () => { draw(); side(); },
+    busy: () => !!(editing || listEdit || gesture || grab || $('dlg').open),
+    create: () => create({ title: '無題のマップ', data: M.node('無題のマップ') }),
+    title: t => { doc.data.t = t; if (doc.title === '無題のマップ') doc.title = t; head(); },
+    onSwitch: fn => { onSwitch = fn; }, commit: () => commit(), fit: () => fit(), reveal: () => { if (doc && view === 'map') reveal(); }, menu, dialog,
+    open: id => open(id, true), flush: async () => { if (doc) { commit(); await save(); } }, ready: null,
+    setData: d => { mark(); doc.data = d; if (!find(sel)) sel = d.id; changed(); draw(); side(); },
+    follow: v => { if (v !== undefined) { follow = v; localStorage.setItem(FOLLOW_KEY, v ? '1' : '0'); clearTimeout(aimTimer); if (v) aim(true); } return follow; },
+    /** 追従が入なら新しい枝へ、切なら全体へ合わせる */
+    home: () => { if (!(follow && aim(true))) fit(); },
+    /** 枝を光らせる。voice は声で足したとき（「いま追加」の印を付け、追従が入のときだけ動かす） */
+    glow: (ids, voice) => {
+      if (voice) { last = ids[ids.length - 1]; draw(); }
+      if (view === 'list') ids.forEach(id => { const r = $('list').querySelector(`.row[data-id="${id}"]`); if (r) { r.dataset.fresh = ''; if (!voice) r.scrollIntoView({ block: 'nearest' }); } });
+      else ids.forEach(id => { const el = els.get(id); if (el) { el.dataset.fresh = ''; setTimeout(() => { delete el.dataset.fresh; }, 4000); } });
+      if (voice) { if (follow) aim(); return; }
+      if (view === 'list') return;
+      const W = stage.clientWidth, H = stage.clientHeight, w = box.x1 - box.x0, h = box.y1 - box.y0;
+      if (Math.min((W - 80) / w, (H - 130) / h) >= 0.6) return fit();
+      const s = sel, x = ids.filter(id => pos[id]).pop();
+      if (x) { cam.k = Math.max(cam.k, 0.7); sel = x; reveal(); sel = s; placeEd(); }
+    },
+  };
+
   // ---------- 入口 ----------
   async function route() {
     const q = new URLSearchParams(location.search);
@@ -1020,5 +1069,5 @@
     if (q.get('new')) { history.replaceState(null, '', './'); meetingDialog({ pick: q.get('template'), who: q.get('who') || '', at: q.get('at') || '', meeting_url: q.get('url') || '', slides_url: q.get('slides') || '' }); }
   }
   addEventListener('popstate', async () => { if (doc) { commit(); if (!blocked) await save(); } route(); });
-  route();
+  window.MindmapApp.ready = route();
 })();

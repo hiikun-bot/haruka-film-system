@@ -355,14 +355,16 @@ app.use('/api/haruka/admin', require('./routes/bank-transfer'));
 
 // 🔐 パスキーの登録・一覧・削除（ADR 062）。本人のパスキーだけ。ログインは /auth/passkey/login/*
 app.use('/api/haruka/passkeys', require('./routes/passkeys'));
+// 💬 チェック依頼などを本人の名前で Chatwork へ送る設定（ADR 087）。本人の分だけ
+app.use('/api/haruka/chatwork-name', require('./routes/chatwork-name'));
 // 🚁 ドローン二等 学科トレーニングの人ごとの学習記録（ADR 061）。本人の記録だけを読み書き
 app.use('/api/haruka/drone-gakka', require('./routes/drone-gakka'));
 // 🏢 バーチャルオフィスの在室・チャット・お知らせ（ADR 065）。個別チャットは当人どうしだけ
 app.use('/api/haruka/office', require('./routes/office'));
 // 🧠 マインドマップ（ADR 070）。本人だけ。公開したものだけ、ほかの人が見る・写すことができる
 app.use('/api/haruka/mindmaps', require('./routes/mindmap'));
-// 本人が選んだ1枚だけを、鍵で読み書きする入口（ハルカトークの「マップ」から使う）
-app.use('/api/mindmap-link', require('./routes/mindmap').link);
+// 声とAIを動かす本人のMacが、鍵で使う入口（ハルカトークの「マップ」もここを通る）
+app.use('/api/mindmap-mac', require('./routes/mindmap').mac);
 // 🚁 飛行日誌・飛行申請（ADR 076）。機体の持ち主だけ。共有した機体だけ、ほかの人が見る・記録を足すことができる
 app.use('/api/haruka/drone-log', require('./routes/drone-log'));
 
@@ -509,8 +511,6 @@ app.use('/office', requireAuth, express.static(path.join(__dirname, 'private/off
 // 🧠 マインドマップ（ADR 070）。ログインした人だけに配信する別ページ。木の計算はサーバーと同じ utils/mindmap.js を使う
 app.get('/mindmap', (req, res, next) => (req.originalUrl.split('?')[0] === '/mindmap' ? res.redirect('/mindmap/' + req.originalUrl.slice('/mindmap'.length)) : next()));
 app.get('/mindmap/core.js', requireAuth, (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'utils/mindmap.js')); });
-// 会議で使うマップを1枚選ぶ窓（ハルカトークの「マップ」から開く）。ログインのあと戻れるように /mindmap/ のままにする
-app.get('/mindmap/', (req, res, next) => (req.query.link === '1' ? requireAuth(req, res, () => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'private/mindmap/link.html')); }) : next()));
 app.use('/mindmap', requireAuth, express.static(path.join(__dirname, 'private/mindmap'), {
   setHeaders: (res) => { res.setHeader('Cache-Control', 'no-cache'); },
 }));
@@ -1308,6 +1308,12 @@ const runSchemaSync = require('./db/migrate');
     } catch (e) {
       console.error('[startup] withholding-monthly-reminder 起動失敗:', e.message);
     }
+    // やめた人に残っているつながり（Chatwork・Google・パスキーなど）の見回り（ADR 089）
+    try {
+      require('./workers/offboard-sweeper').startOffboardSweeper();
+    } catch (e) {
+      console.error('[startup] offboard-sweeper 起動失敗:', e.message);
+    }
   });
 
   // Node 18+ の server.requestTimeout デフォルト 300000ms (5分) のままだと
@@ -1398,6 +1404,11 @@ const runSchemaSync = require('./db/migrate');
       stopBankTokenExpirySweeper();
     } catch (e) {
       console.error('[shutdown] bank-token-expiry-sweeper 停止失敗:', e.message);
+    }
+    try {
+      require('./workers/offboard-sweeper').stopOffboardSweeper();
+    } catch (e) {
+      console.error('[shutdown] offboard-sweeper 停止失敗:', e.message);
     }
     // 新規接続の受付を止め、処理中のリクエスト完了を待って終了
     server.close((err) => {

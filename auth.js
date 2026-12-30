@@ -26,6 +26,8 @@ const USER_SESSION_COLUMNS = 'id, email, full_name, nickname, role, rank, team_i
 const USER_CACHE_TTL_MS = 30 * 1000; // 30秒
 const USER_CACHE_MAX = 500;          // メモリ保護用の上限（挿入順で雑に退避）
 const _userCache = new Map();        // String(userId) -> { user, at }
+// やめた人（is_active=false）は、ログイン中の画面もその場で「ログインしていない」扱いにする（ADR 089）
+const sessionUserOf = (user) => (user && user.is_active !== false ? user : false);
 
 function invalidateUserCache(userId) {
   if (userId === undefined || userId === null) { _userCache.clear(); return; }
@@ -36,7 +38,7 @@ passport.deserializeUser(async (id, done) => {
   try {
     const key = String(id);
     const hit = _userCache.get(key);
-    if (hit && Date.now() - hit.at < USER_CACHE_TTL_MS) return done(null, hit.user);
+    if (hit && Date.now() - hit.at < USER_CACHE_TTL_MS) return done(null, sessionUserOf(hit.user));
     const { data: user, error } = await supabase
       .from('users').select(USER_SESSION_COLUMNS).eq('id', id).maybeSingle();
     if (error) return done(error);
@@ -49,7 +51,7 @@ passport.deserializeUser(async (id, done) => {
     } else {
       _userCache.delete(key);
     }
-    done(null, user || false);
+    done(null, sessionUserOf(user));
   } catch(e) { done(e); }
 });
 

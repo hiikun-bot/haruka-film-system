@@ -5,7 +5,7 @@ const ITEMS = { letter: '手紙', coffee: 'コーヒー', donut: 'ドーナツ',
 const POINTS = { hello: 1, letter: 2, thanks: 2, ask: 4, answer: 4, meet: 4, quest: 4 };
 const LEVELS = [0, 5, 15, 30, 50];   // レベル 1〜5 に必要な点。下がることはない
 const PUBLIC = { meet: '作戦会議室', cafe: 'ひらめきカフェ', edit: '編集スタジオ' };   // だれでも入れる会議は、この3部屋だけ
-// 個室（2人・4人・6人部屋）。人数で選ぶと、空いている部屋を割り当てる（ADR 087）。1人部屋は集中用なので入れない
+// 個室（2人・4人・6人部屋）。人数で選ぶと、空いている部屋を割り当てる（ADR 090）。1人部屋は集中用なので入れない
 const SUITES = Object.entries(ROOMS).filter(([, r]) => r.cap > 1);
 const SIZES = Object.fromEntries(SUITES.map(([id, r]) => [id.replace(/\d+$/, ''), { name: `${r.cap}人部屋`, cap: r.cap }]));
 const ZONES = { ...PUBLIC, ...Object.fromEntries(SUITES.map(([id, r]) => [id, r.name])) };

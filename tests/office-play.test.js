@@ -83,7 +83,7 @@ test('会議に呼ぶ：呼ばれていない人には見えず、15分で消え
   expect((await call(A, '/calls', { to: [], zone: 'cafe' })).status).toBe(400); expect((await call(A, '/calls', { to: [B.id], zone: 'constructor' })).status).toBe(400);
   clock.mockReturnValue(Date.now() + P.CALL_MS + 1); expect((await call(A, '/sync', { ...pos, after: 0 })).calls).toEqual([]);
 });
-test('個室：人数で選ぶと空いている部屋が割り当てられ、定員・だれでも・使用中を守る（ADR 087）', async () => {
+test('個室：人数で選ぶと空いている部屋が割り当てられ、定員・だれでも・使用中を守る（ADR 090）', async () => {
   const at = (who, x, z) => call(who, '/sync', { ...pos, x, z, after: 0 }); const end = (id) => call(A, `/calls/${id}`, { answer: 'end' });
   await at(A, 1, 2); await at(B, 1, 2); await at(C, 1, 2);
   expect((await call(A, '/calls', { open: true, zone: 'duo' })).status).toBe(400); expect((await call(A, '/calls', { to: [B.id, C.id], zone: 'duo' })).error).toContain('2人まで'); for (const zone of ['solo', 'solo1']) expect((await call(A, '/calls', { to: [B.id], zone })).status).toBe(400);
