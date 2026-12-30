@@ -6,6 +6,7 @@
 //   - GET  /oauth/google/status    → 連携状態と必要スコープを JSON で返す（フロント判定用）
 //   - POST /oauth/google/disconnect → 連携解除（refresh_token をDBから消す）
 //   - GET  /oauth/chatwork/start・callback → 🏢 会議の呼び出しを本人の名前で Chatwork へ送る許可（ADR 075）
+//     ?purpose=notify なら 💬 チェック依頼などの通知を本人の名前で送る許可（ADR 087。別の許可として保存）
 //
 // すべて requireAuth（haruka セッション必須）。drive.file スコープ前提。
 
@@ -158,14 +159,18 @@ router.post('/google/disconnect', async (req, res) => {
 });
 
 // ==================== Chatwork（バーチャルオフィスの呼び出し・ADR 075） ====================
+const chatworkBack = (notify, r) => (notify ? '/haruka.html?page=chatwork&chatwork=' : '/office/?chatwork=') + r;
 router.get('/chatwork/start', (req, res) => {
-  if (!chatwork.isConfigured()) return res.redirect('/office/?chatwork=off');
+  const notify = req.query.purpose === 'notify';
+  if (!chatwork.isConfigured()) return res.redirect(chatworkBack(notify, 'off'));
+  req.session.chatworkOAuthNotify = notify;
   req.session.chatworkOAuthState = crypto.randomBytes(16).toString('hex');
-  res.redirect(chatwork.consentUrl(req.session.chatworkOAuthState, req.get('host')));
+  res.redirect(chatwork.consentUrl(req.session.chatworkOAuthState, req.get('host'), notify ? chatwork.NOTIFY : undefined));
 });
 router.get('/chatwork/callback', async (req, res) => {
-  const back = (r) => res.redirect('/office/?chatwork=' + r);
-  const expected = req.session.chatworkOAuthState; delete req.session.chatworkOAuthState;   // 1 回きり
+  const expected = req.session.chatworkOAuthState; const notify = !!req.session.chatworkOAuthNotify;
+  delete req.session.chatworkOAuthState; delete req.session.chatworkOAuthNotify;   // 1 回きり
+  const back = (r) => res.redirect(chatworkBack(notify, r));
   const { code, state, error } = req.query;
   if (!expected || typeof state !== 'string' || state !== expected) return back('retry');
   if (error || typeof code !== 'string' || !code) return back('denied');
@@ -176,7 +181,7 @@ router.get('/chatwork/callback', async (req, res) => {
     if (dbError) throw dbError;
     const known = String(data?.chatwork_dm_id || '').trim();
     if (/^\d+$/.test(known) && known !== await chatwork.me(tokens.access_token)) return back('other');
-    await chatwork.save(req.user.id, tokens);
+    await chatwork.save(req.user.id, tokens, notify ? chatwork.NOTIFY : undefined);
     back('connected');
   } catch (e) { console.error('[oauth/chatwork]', e.message); back('retry'); }
 });
