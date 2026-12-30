@@ -4,7 +4,7 @@
   const Q = window.officeChat, O = window.__office; if (!Q || !O) return;
   const $ = s => document.querySelector(s), dl = $('#dl-bell'), ask = $('#dl-bell-ask');
   const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window, ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const IOS = 'iPhoneでお知らせを受け取るには、Safariの共有ボタンから「ホーム画面に追加」して、そのアイコンから開いてください。';
+  const added = !!window.officeHome?.app(), IOS = added ? 'このiPhoneでは、お知らせを受け取れません。iPhoneを新しいiOS（16.4以上）にすると、受け取れます。' : 'iPhoneでお知らせを受け取るには、「仲間と部屋」の下の「📲 ホーム画面に追加」をして、できたアイコンから開いてください。';
   // この端末での選び方：on＝受け取る / off＝やめた / later＝許可を選ばずに閉じた / なし＝まだ聞いていない
   let memo = null; const said = () => { try { return localStorage.getItem('hvo-bell') ?? memo; } catch { return memo; } }, say = v => { memo = v; try { localStorage.setItem('hvo-bell', v); } catch { /* 覚えられなくても動く */ } };
   const reg = () => navigator.serviceWorker.register('/service-worker.js').then(() => navigator.serviceWorker.ready), sub = async () => can ? await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription() ?? null : null;
@@ -23,14 +23,14 @@
 
   async function paint() {
     let t, b = '', on = false;
-    if (!can) t = ios ? IOS : 'このブラウザは、お知らせに対応していません。';
+    if (!can) { t = ios ? IOS : 'このブラウザは、お知らせに対応していません。'; b = ios && !added ? '追加のしかたを見る' : ''; }
     else if (Notification.permission === 'denied') t = 'お知らせが止められています。端末の設定で、このサイトの通知を許可してください。';
     else { on = !!await sub().catch(() => null); t = on ? 'この端末にお知らせが届きます。' : 'この端末には、まだ届きません。'; b = on ? 'この端末では止める' : 'お知らせを受け取る'; }
     $('#bl-t').textContent = t; $('#bl-b').hidden = !b; $('#bl-b').textContent = b; $('#bl-b').dataset.on = on ? 1 : ''; $('#bl-try').hidden = !on;
-    $('#ch-push-t').textContent = t; $('#ch-push-b').textContent = b && !on ? b : 'お知らせの設定'; $('#ch-push-b').dataset.go = b && !on ? 'start' : 'set';
+    $('#bl-b').dataset.add = !can && b ? 1 : ''; $('#ch-push-t').textContent = t; $('#ch-push-b').textContent = can && b && !on ? b : 'お知らせの設定'; $('#ch-push-b').dataset.go = can && b && !on ? 'start' : 'set';
   }
   const press = async (b, f) => { if (b.disabled) return; b.disabled = true; try { await f(); } catch (e) { O.toast(e.status ? e.message : 'お知らせを設定できませんでした'); } finally { b.disabled = false; paint(); } };
-  $('#bl-b').onclick = () => press($('#bl-b'), $('#bl-b').dataset.on ? stop : start);
+  $('#bl-b').onclick = () => { if ($('#bl-b').dataset.add) { dl.close(); window.officeHome.open(); } else press($('#bl-b'), $('#bl-b').dataset.on ? stop : start); };
   $('#bl-try button').onclick = () => press($('#bl-try button'), async () => { await Q.api('/push/test', { endpoint: (await sub())?.endpoint }); O.toast('🔔 送りました。数秒で、この端末に届きます'); });
   $('#ch-push-b').onclick = () => press($('#ch-push-b'), $('#ch-push-b').dataset.go === 'start' ? start : show);
 

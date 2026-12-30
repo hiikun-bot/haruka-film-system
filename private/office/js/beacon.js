@@ -43,7 +43,7 @@
     } first = false;
   }
   function tick(dt) {
-    const W = innerWidth, H = innerHeight, small = W < 820, top = up.size ? Math.max(small ? 74 : 84, ...['#day', '#mail'].map(s => ($(s)?.getBoundingClientRect().bottom || 0) + 8)) : 0, /* 上に出ている知らせの下に置く */ bottom = H - (small ? 134 : 100); let row = 0;
+    const W = innerWidth, H = innerHeight, small = W < 820, top = up.size ? Math.max(small ? 74 : 84, ...['#day', '#mail', '#home-tip'].map(s => ($(s)?.getBoundingClientRect().bottom || 0) + 8)) : 0, /* 上に出ている知らせの下に置く */ bottom = H - (small ? 134 : 100); let row = 0;
     for (const o of up.values()) {
       o.t += dt; const k = elastic(o.t / 1.3); o.hand.scale.setScalar(1.25 * Math.max(.001, k)); const lock = !!o.c.shut; o.beam.visible = o.stars.visible = !lock; o.beam.material.opacity = .4 * Math.min(1, o.t / .5) * (calm ? 1 : .85 + Math.sin(o.t * 2.4) * .15);
       if (!calm) { o.hand.position.y = BASE + Math.abs(Math.sin(o.t * 2.2)) * .22; o.hand.rotation.y = Math.sin(o.t * 1.1) * .45; o.stars.rotation.y = o.t * .8; }
