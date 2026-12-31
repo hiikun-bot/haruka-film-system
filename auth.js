@@ -176,7 +176,7 @@ function requireLevel(minRole) {
 }
 
 // 最高管理者（admin かつ SUPER_ADMIN_EMAILS にメール一致）のみ通過
-const SUPER_ADMIN_EMAILS = (process.env.SUPER_ADMIN_EMAILS || 'hiikun.ascs@gmail.com,satoru.takahashi@haruka-film.com')
+const SUPER_ADMIN_EMAILS = (process.env.SUPER_ADMIN_EMAILS || 'hiikun.ascs@gmail.com,takahashi@harukafilm.com')
   .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 function isSuperAdminUser(user) {
   if (!user) return false;

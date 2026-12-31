@@ -24200,7 +24200,7 @@ router.post('/projects/:id/appeal-axes/copy-from-client', requireAuth, requirePe
 
 // ==================== ユーザー利用状況 ====================
 
-const SUPER_ADMIN_EMAILS = ['hiikun.ascs@gmail.com', 'satoru.takahashi@haruka-film.com'];
+const SUPER_ADMIN_EMAILS = ['hiikun.ascs@gmail.com', 'takahashi@harukafilm.com'];
 
 router.get('/admin/user-stats', requireAuth, async (req, res) => {
   if (!SUPER_ADMIN_EMAILS.includes(req.user?.email)) return res.status(403).json({ error: '権限がありません' });
