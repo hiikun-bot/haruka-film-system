@@ -1250,13 +1250,6 @@ const runSchemaSync = require('./db/migrate');
     } catch (e) {
       console.error('[startup] onboarding-stall-reminder 起動失敗:', e.message);
     }
-    // 制作本数ヒアリング: 毎月末日 10時 JST に対象 Chatwork ルームへ自動送信（よたさん請求用の定型質問）
-    try {
-      const { startBillingInquiryScheduler } = require('./workers/billing-count-inquiry-scheduler');
-      startBillingInquiryScheduler();
-    } catch (e) {
-      console.error('[startup] billing-count-inquiry-scheduler 起動失敗:', e.message);
-    }
     // 契約管理（ADR 035）: 未対応催促・回答期限・有効期限・自動更新・管理者日次サマリ（毎日 JST 10時台）
     try {
       const { startContractReminder } = require('./workers/contract-reminder');
@@ -1380,12 +1373,6 @@ const runSchemaSync = require('./db/migrate');
       stopOnboardingStallReminder();
     } catch (e) {
       console.error('[shutdown] onboarding-stall-reminder 停止失敗:', e.message);
-    }
-    try {
-      const { stopBillingInquiryScheduler } = require('./workers/billing-count-inquiry-scheduler');
-      stopBillingInquiryScheduler();
-    } catch (e) {
-      console.error('[shutdown] billing-count-inquiry-scheduler 停止失敗:', e.message);
     }
     try {
       const { stopContractReminder } = require('./workers/contract-reminder');
