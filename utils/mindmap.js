@@ -115,18 +115,47 @@
     return { done, total };
   }
 
-  /** 文章（行頭の空白・「・」「-」・見出し # で段を表す）→ 木。1行も無ければ null */
+  /** Obsidian などのノートの、冒頭のプロパティ（--- で囲んだ所）と、人に見せないコメント（%% %%）を外す → { body, title } */
+  function stripNote(text) {
+    let body = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'), title = '';
+    const m = body.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/);
+    if (m && /^[^\s:#-][^:\n]*:(?:\s|$)/.test(m[1])) {
+      body = body.slice(m[0].length);
+      const t = m[1].match(/^title:[ \t]*(.+)$/m);
+      if (t) title = t[1].trim().replace(/^(["'])(.*)\1$/, '$2');
+    }
+    return { body: body.replace(/%%[\s\S]*?%%/g, ''), title };
+  }
+
+  /** 1行の中の書式の記号を外す → { t, link }。link は最初の URL だけ */
+  function plainLine(line) {
+    let link = '';
+    const t = line
+      .replace(/!?\[\[([^\[\]|]+)(?:\|([^\[\]]*))?\]\]/g, (_, name, alias) => (alias || name).trim())
+      .replace(/(!?)\[([^\[\]]*)\]\((https?:\/\/[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+"[^"]*")?\)/g, (_, img, label, url) => {
+        link = link || safeUrl(url);
+        return label || (img ? '画像' : url);
+      })
+      .replace(/(\*\*|~~|==)(\S(?:.*?\S)?)\1/g, '$2')
+      .trim();
+    return { t, link };
+  }
+
+  /** 文章（行頭の空白・「・」「-」・見出し # で段を表す。Obsidian のノートもそのまま）→ 木。1行も無ければ null */
   function fromOutline(text, title) {
     const rows = [];
     let heading = -1;
-    for (const raw of String(text || '').replace(/\r\n?/g, '\n').split('\n')) {
-      if (!raw.trim()) continue;
+    const src = stripNote(text);
+    for (const raw of src.body.split('\n')) {
+      if (!raw.trim() || /^\s*(?:-{3,}|\*{3,}|_{3,}|```.*)\s*$/.test(raw)) continue;      // 空の行・区切り線・コードの囲み
       const h = raw.match(/^\s*(#{1,6})\s+(.*)$/);
-      if (h) { heading = h[1].length - 1; rows.push({ d: heading, t: h[2].trim() }); continue; }
+      if (h) { heading = h[1].length - 1; rows.push({ d: heading, ...plainLine(h[2]) }); continue; }
       const lead = raw.match(/^[\s　│├└─┬┌]*/)[0].replace(/\t/g, '  ').replace(/　/g, '  ');
-      const t = raw.replace(/^[\s　│├└─┬┌]*/, '').replace(/^(?:[-*+]\s+|[・●○■□◆]\s*)/, '').trim();
+      const bare = raw.replace(/^[\s　│├└─┬┌]*/, '').replace(/^(?:[-*+]\s+|[・●○■□◆]\s*)/, '').replace(/^(?:>\s?)+/, '').trim();
+      const box = /^\s*[-*+]\s+\[[ xX]\]\s/.test(raw);      // チェックの付いた箇条書き
+      const { t, link } = plainLine(box ? bare.slice(3) : bare);
       if (!t) continue;
-      rows.push({ d: heading + 1 + Math.min(lead.length, 99) / 100, t, mark: /^\s*[-*+・●○■□◆]/.test(raw) });
+      rows.push({ d: heading + 1 + Math.min(lead.length, 99) / 100, t, link, done: box && /^\[x/i.test(bare), mark: /^\s*[-*+・●○■□◆]/.test(raw) });
     }
     if (!rows.length) return null;
     // 1行目だけ印が無く、残りが箇条書きなら、1行目を中心にする（toOutline の形）
@@ -137,12 +166,14 @@
     for (const r of rows) {
       while (stack.length > 1 && stack[stack.length - 1].d >= r.d) stack.pop();
       const n = node(r.t.slice(0, MAX_TEXT));
+      if (r.link) n.link = r.link;
+      if (r.done) n.done = true;
       stack[stack.length - 1].n.c.push(n);
       stack.push({ d: r.d, n });
     }
     // 題名が無く、いちばん上が1つだけなら、それを中心にする
     if (!rootNode.t && rootNode.c.length === 1) return rootNode.c[0];
-    if (!rootNode.t) rootNode.t = 'マインドマップ';
+    if (!rootNode.t) rootNode.t = src.title.slice(0, MAX_TEXT) || 'マインドマップ';
     return rootNode;
   }
 
