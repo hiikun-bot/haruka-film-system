@@ -41,6 +41,8 @@ button{cursor:pointer}
 .plus.in{right:-23px;top:50%;transform:translateY(-50%)}
 .plus.in.far{right:-39px}
 .plus.next{left:50%;bottom:-20px;transform:translateX(-50%)}
+.plus.prev{left:50%;top:-20px;transform:translateX(-50%)}
+@media(pointer:coarse){.plus.prev{display:none}}
 .n:hover,.n.sel{z-index:1}
 .n:hover{z-index:2}
 .n:hover .plus,.n.sel .plus{opacity:1;pointer-events:auto}
