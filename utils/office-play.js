@@ -50,11 +50,24 @@ function cleanLetter(b) {
   return body && body.length <= 200 ? { item: b.item, body } : null;
 }
 
+const TALK = 'https://talk.harukafilm.com';   // HARUKA TALK の住所（2027-01-01〜）。前の住所（remote-rec-studio.*.workers.dev）の部屋も、そのまま使える
 /** 通話の参加 URL。決まった形だけ通し、うしろに付いたもの（主催者の鍵など）は捨てる */
 function cleanRoomUrl(v) {
   try {
     const u = new URL(String(v).trim());
-    return u.protocol === 'https:' && !u.port && !u.username && /^remote-rec-studio\.[a-z0-9-]+\.workers\.dev$/.test(u.hostname) && /^\/r\/[0-9a-f]{32}$/.test(u.pathname) ? u.origin + u.pathname : null;
+    return u.protocol === 'https:' && !u.port && !u.username && (u.origin === TALK || /^remote-rec-studio\.[a-z0-9-]+\.workers\.dev$/.test(u.hostname)) && /^\/r\/[0-9a-f]{32}$/.test(u.pathname) ? u.origin + u.pathname : null;
+  } catch { return null; }
+}
+
+/** 短い参加 URL（/kxm-pqrt-wzn）も受け付ける。ページに書いてある会議の番号を読み、長い形にして返す（ロックと入場券に、番号が要る） */
+async function roomUrlOf(v) {
+  const url = cleanRoomUrl(v); if (url) return url;
+  try {
+    const u = new URL(String(v).trim());
+    if (u.origin !== TALK || u.username || !/^\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(u.pathname)) return null;
+    const r = await fetch(TALK + u.pathname, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+    const id = r.ok && /<meta name="rrs-room" content="([0-9a-f]{32})"/.exec(await r.text())?.[1];
+    return id ? `${TALK}/r/${id}` : null;
   } catch { return null; }
 }
 
@@ -64,4 +77,4 @@ function isAnswer(rows, me) {
   return false;
 }
 
-module.exports = { roomPath, PING_MS, LETTER_PING_MS, callText, letterText, ITEMS, POINTS, LEVELS, PUBLIC, SIZES, ZONES, roomsFor, capOf, roomIssue, CALL_MS, LIVE_MS, MAX_MS, isLive, levelOf, pair, cleanLetter, cleanRoomUrl, isAnswer };
+module.exports = { roomPath, PING_MS, LETTER_PING_MS, callText, letterText, ITEMS, POINTS, LEVELS, PUBLIC, SIZES, ZONES, roomsFor, capOf, roomIssue, CALL_MS, LIVE_MS, MAX_MS, isLive, levelOf, pair, cleanLetter, cleanRoomUrl, roomUrlOf, isAnswer };

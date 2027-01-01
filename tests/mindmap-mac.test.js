@@ -45,7 +45,7 @@ test('鍵を渡せるのは、HFSの画面からだけ', async () => {
   expect(fs.statSync(path.join(dir, 'link.json')).mode & 0o777).toBe(0o600);
 });
 test('つないだあと：画面とマップは HFS のものを出す。前の番号も新しい番号で開く', async () => {
-  const r = await ask('GET', '/mindmap/'); expect(r.body).toContain('本番の画面'); expect(r.headers['content-security-policy']).toContain('frame-ancestors');
+  const r = await ask('GET', '/mindmap/'); expect(r.body).toContain('本番の画面'); expect(r.headers['content-security-policy']).toMatch(/frame-ancestors 'self' https:\/\/talk\.harukafilm\.com https:\/\/remote-rec-studio\./);
   expect((await ask('GET', '/mindmap/none.js')).status).toBe(404);
   await ask('PUT', `/api/haruka/mindmaps/${ID}`, { body: { rev: 1, title: 'あ' } }); await ask('GET', `/api/haruka/mindmaps/${OLD}`); await ask('POST', `/api/haruka/mindmaps/${ID}/copy`, { body: {} });
   expect(seen.slice(-3)).toEqual([['PUT', `/maps/${ID}`, { rev: 1, title: 'あ' }], ['GET', `/maps/${ID}`, {}], ['POST', `/maps/${ID}/copy`, {}]]);
