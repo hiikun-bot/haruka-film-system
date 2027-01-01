@@ -154,7 +154,7 @@
   async function create(body) { const r = await api('/', { method: 'POST', body }); await open(r.id); }
   $('b-blank').onclick = () => create({ title: '無題のマップ', data: M.node('無題のマップ') }).catch(x => toast(x.message));
   $('b-text').onclick = () => dialog('文章から作る',
-    '<p>箇条書きやメモを貼り付けると、字下げのとおりに枝分かれします。</p><label>題名（中心の文字）<input name="t" maxlength="200"></label><label>文章<textarea name="x" rows="11" required placeholder="・はじめに&#10;  ・お礼&#10;  ・今日のゴール&#10;・聞くこと"></textarea></label>',
+    '<p>箇条書きやメモを貼り付けると、字下げのとおりに枝分かれします。Obsidian のノートも、そのまま貼れます。</p><label>題名（中心の文字）<input name="t" maxlength="200"></label><label>文章<textarea name="x" rows="11" required placeholder="・はじめに&#10;  ・お礼&#10;  ・今日のゴール&#10;・聞くこと"></textarea></label>',
     '作る', async f => {
       const tree = M.fromOutline(f.x.value, f.t.value.trim());
       if (!tree) throw new Error('文章を入れてください');

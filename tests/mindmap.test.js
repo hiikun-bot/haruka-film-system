@@ -55,6 +55,19 @@ describe('木の計算', () => {
     expect(M.toOutline(M.fromOutline('A\n　B\n　C\nD', '題'))).toBe('題\n・A\n  ・B\n  ・C\n・D');
     expect(M.fromOutline(' \n\n')).toBeNull();
   });
+  test('Obsidian のノート：プロパティと記号を外し、リンクとチェックを引き継ぐ', () => {
+    const t = M.fromOutline(['---', 'title: "秋の企画"', 'tags:', '  - 広告', 'date: 2026-12-31', '---', '',
+      '## 要約', '- **大事** なこと [[A社 打合せ|前回の打合せ]]', '- 参考 ![[絵コンテ.png]]', '%% 自分用 %%', '---',
+      '## やること', '- [x] 送る', '- [ ] [資料](https://example.com/a_(1)) を読む', '> ==引用==', '```'].join('\r\n'));
+    expect(M.toOutline(t)).toBe('秋の企画\n・要約\n  ・大事 なこと 前回の打合せ\n  ・参考 絵コンテ.png\n・やること\n  ・送る\n  ・資料 を読む https://example.com/a_(1)\n  ・引用');
+    expect(t.c[1].c.map(n => n.done)).toEqual([true, undefined, undefined]);
+    expect(M.sanitizeTree(t)).toEqual(t);
+  });
+  test('プロパティではない --- や、ただの記号は中身を消さない', () => {
+    expect(M.toOutline(M.fromOutline('---\n- A\n---\n- B', '題'))).toBe('題\n・A\n・B');
+    expect(M.toOutline(M.fromOutline('- 5 * 3\n- a_b_c\n- [未定] の件\n- [x](javascript:alert(1))', '題'))).toBe('題\n・5 * 3\n・a_b_c\n・[未定] の件\n・[x](javascript:alert(1))');
+    expect(M.fromOutline('---\ntitle: 空\n---\n')).toBeNull();
+  });
   test('文章でコピーに手元メモは入らない', () => expect(M.toOutline(tree())).not.toContain('ひみつ'));
   test('写しは id が変わり、チェックが外れる。元は変わらない', () => {
     const src = tree(); const c = M.copyTree(src);
