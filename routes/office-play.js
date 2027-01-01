@@ -185,7 +185,7 @@ module.exports = function officePlay(router, { wrap, ok, gate, isOnline, isHere,
 
   router.get('/rooms', requireSuperAdmin, wrap(async (req, res) => res.json({ zones: P.ZONES, rooms: await roomUrls() })));
   router.put('/rooms', requireSuperAdmin, wrap(async (req, res) => {
-    const { zone } = req.body; const url = P.cleanRoomUrl(req.body.url);
+    const { zone } = req.body; const url = await P.roomUrlOf(req.body.url);
     if (!Object.hasOwn(P.ZONES, String(zone)) || (req.body.url && !url)) return res.status(400).json({ error: '部屋か、参加URLの形が正しくありません' });
     ok(url ? await supabase.from('office_rooms').upsert({ zone, url, updated_at: new Date().toISOString() }) : await supabase.from('office_rooms').delete().eq('zone', zone));
     rooms = null; res.json({ ok: true, rooms: await roomUrls() });

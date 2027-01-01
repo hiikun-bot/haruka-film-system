@@ -6,10 +6,12 @@
   const peer = window.opener || (window.parent !== window ? window.parent : null);
   const App = window.MindmapApp, M = window.MindmapCore, V = window.MindmapVoice, $ = id => document.getElementById(id);
   document.getElementById('v-undo').textContent = '取り消す';
-  const FROM = /^(https:\/\/remote-rec-studio\.hiikun-ascs\.workers\.dev|http:\/\/localhost:\d+)$/;
+  const FROM = /^(https:\/\/talk\.harukafilm\.com|https:\/\/remote-rec-studio\.hiikun-ascs\.workers\.dev|http:\/\/localhost:\d+)$/;
   let meet = null, mapId = null, opening = null; const heard = new Map();      // 発言の id → { id, name, own, text, at }
   const api = async (p, method, body) => { const r = await fetch('/api/haruka/mindmaps' + p, { method: method || 'GET', headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
-  const ofMeet = m => !m.is_template && String(m.meeting_url || '').includes(meet.id);
+  /** 会議の番号から、短いリンク（/kxm-pqrt-wzn）の文字を作る。計算は remote-rec-studio の tools/deploy/code.mjs と同じ */
+  const codeOf = id => { let v = BigInt('0x' + id.slice(0, 11)) >> 1n, s = ''; for (let i = 0; i < 10; i++) { s = 'bcdfghjkmnpqrstvwxyz'[Number(v % 20n)] + s; v /= 20n; } return `${s.slice(0, 3)}-${s.slice(3, 7)}-${s.slice(7)}`; };
+  const ofMeet = m => !m.is_template && [meet.id, '/' + codeOf(meet.id)].some(x => String(m.meeting_url || '').includes(x));
   const feed = () => { if (mapId && App.doc() && App.doc().id === mapId) V.feed([...heard.values()].sort((a, b) => a.at - b.at)); };
 
   /** この会議のマップを開く。準備したもの（会議のリンクが入っているもの）があればそれを、なければ白紙を作る */

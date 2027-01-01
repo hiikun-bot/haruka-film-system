@@ -527,9 +527,9 @@
 
 
   /* ---- ビデオ通話：部屋ごとに HARUKA TALK の参加URLを1本つなぐ ---- */
-  const TALK_ORIGIN = 'https://example.invalid', callBox = $('#room-call'); let callZone = null, callWith = null, links = {};
+  const TALK_ORIGIN = 'https://example.invalid', TALK_NEW = 'https://example.invalid', callBox = $('#room-call'); let callZone = null, callWith = null, links = {};
   // 参加URLの形だけ通し、#host= など後ろに付いたものは捨てる（主催者の鍵を残さない）
-  const cleanLink = s => { try { const u = new URL(String(s).trim()); return u.origin === TALK_ORIGIN && /^\/r\/[0-9a-f]{32}$/.test(u.pathname) ? u.origin + u.pathname : ''; } catch { return ''; } };
+  const cleanLink = s => { try { const u = new URL(String(s).trim()); return [TALK_ORIGIN, TALK_NEW].includes(u.origin) && /^\/(r\/[0-9a-f]{32}|[a-z]{3}-[a-z]{4}-[a-z]{3})$/.test(u.pathname) ? u.origin + u.pathname : ''; } catch { return ''; } };
   try { for (const [k, v] of Object.entries(JSON.parse(store.get('calls')) ?? {})) if (cleanLink(v)) links[k] = cleanLink(v); } catch { /* 読めなければ未設定 */ }
   const zoneNow = () => ZONES.find(z => z.id === window.officeTalk?.zoneAt(P(me).x, P(me).z)) ?? ZONES.map(z => [Math.hypot(z.view[0] - P(me).x, z.view[1] - P(me).z), z]).sort((a, b) => a[0] - b[0])[0][1];
   function drawCall() {
