@@ -100,3 +100,22 @@ test('レベルの境目と、通話URLの形', () => {
   expect(P.levelOf(4).left).toBe(1); expect(P.levelOf(50).left).toBe(0);
   for (const bad of ['', 'x', ROOM.replace('https', 'http'), ROOM.replace('.workers.dev', '.workers.dev.evil.example'), `${ROOM}/a`, 'javascript:alert(1)']) expect(P.cleanRoomUrl(bad)).toBeNull();
 });
+test('通話URLは、新しい住所（talk.harukafilm.com）の長い形・短い形も受け付ける', async () => {
+  const T = 'https://talk.harukafilm.com'; const ID = '0123456789abcdef0123456789abcdef'; const real = global.fetch; const asked = [];
+  global.fetch = async (u) => { asked.push(u); return u.endsWith('/bcp-pwvy-jyh') ? new Response(`<head><meta name="rrs-room" content="${ID}"></head>`) : new Response('', { status: 404 }); };
+  try {
+    expect(await P.roomUrlOf(`${T}/r/${ID}#host=himitsu`)).toBe(`${T}/r/${ID}`); expect(await P.roomUrlOf(ROOM)).toBe(ROOM); expect(asked).toEqual([]);   // 長い形は、問い合わせない
+    expect(await P.roomUrlOf(`${T}/bcp-pwvy-jyh#host=himitsu`)).toBe(`${T}/r/${ID}`); expect(asked).toEqual([`${T}/bcp-pwvy-jyh`]);   // 鍵は送らない
+    expect(await P.roomUrlOf(`${T}/bbb-bbbb-bbb`)).toBeNull();
+    asked.length = 0; for (const bad of ['', 'x', `${T}/`, `${T}/new.html`, `${T}/r/${ID}/a`, 'https://talk.harukafilm.com.evil.example/bcp-pwvy-jyh', 'https://evil.example/bcp-pwvy-jyh', `http://talk.harukafilm.com/r/${ID}`]) expect(await P.roomUrlOf(bad)).toBeNull();
+    expect(asked).toEqual([]);   // ほかの住所へは、問い合わせない
+    global.fetch = async () => { throw new Error('止まっている'); }; expect(await P.roomUrlOf(`${T}/bcp-pwvy-jyh`)).toBeNull();
+  } finally { global.fetch = real; }
+});
+test('マインドマップは、新しい住所の会議からも受け取り、短いリンクで準備したマップも見つける', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../private/mindmap/talk.js'), 'utf8');
+  const from = new Function(`${/const FROM = .*;/.exec(src)[0]} return FROM;`)(); const codeOf = new Function(`${/const codeOf = .*;/.exec(src)[0]} return codeOf;`)();
+  for (const o of ['https://talk.harukafilm.com', 'https://remote-rec-studio.hiikun-ascs.workers.dev', 'http://localhost:8788']) expect(from.test(o)).toBe(true);
+  for (const o of ['https://talk.harukafilm.com.evil.example', 'http://talk.harukafilm.com', 'https://harukafilm.com', 'https://evil.example', 'null']) expect(from.test(o)).toBe(false);
+  expect(codeOf('0123456789abcdef0123456789abcdef')).toBe('bcp-pwvy-jyh');
+});

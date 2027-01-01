@@ -265,7 +265,7 @@ http.createServer(async (q, r) => {
     }
     if (p === '/' || p === '/mindmap') { r.writeHead(302, { Location: '/mindmap/' }); return r.end(); }
     // 画面を中に入れてよいのは、HARUKA TALK と、このMacの中のページだけ
-    const page = (b, t) => { r.writeHead(200, { 'Content-Security-Policy': "frame-ancestors 'self' https://remote-rec-studio.hiikun-ascs.workers.dev http://localhost:*", 'Content-Type': t, 'Cache-Control': 'no-store' }); r.end(b); };
+    const page = (b, t) => { r.writeHead(200, { 'Content-Security-Policy': "frame-ancestors 'self' https://talk.harukafilm.com https://remote-rec-studio.hiikun-ascs.workers.dev http://localhost:*", 'Content-Type': t, 'Cache-Control': 'no-store' }); r.end(b); };
     const name = p === '/mindmap/' ? 'index.html' : (p.match(/^\/mindmap\/([\w-]+\.(?:js|css))$/) || [])[1];
     if (q.method !== 'GET' || !name) return send(404, { error: '見つかりません' });
     let b; try { b = await screen(name); } catch (e) { if (!link && name === 'index.html') return page(WAITING, TYPES['.html']); throw e; }
