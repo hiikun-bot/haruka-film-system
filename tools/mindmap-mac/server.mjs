@@ -15,6 +15,8 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3479;
 const DATA = process.env.DATA_DIR || path.join(ROOT, 'data');
 const HFS = process.env.HFS_BASE || 'https://app.harukafilm.com';
+// HFSの画面の住所。前の住所（railway.app）も同じHFSなので、そちらで開いていても声とAIを使えるようにする
+const SCREENS = [HFS, 'https://haruka-film-system-production.up.railway.app'];
 const MODEL = process.env.MODEL || 'claude-sonnet-5-6';
 const ASK_MODEL = process.env.ASK_MODEL || 'claude-opus-5-6';
 // 本人の事情を書いたノート（無くてもよい）。相談のときだけ読む
@@ -218,14 +220,14 @@ function findOwner() {
   }
   return owner;
 }
-const phoneOk = h => /\.ts\.net:\d+$/.test(h.host || '') && !!findOwner() && h.host === owner.host && h['tailscale-user-login'] === owner.login && (!h.origin || h.origin === 'https://' + owner.host || h.origin === HFS);
+const phoneOk = h => /\.ts\.net:\d+$/.test(h.host || '') && !!findOwner() && h.host === owner.host && h['tailscale-user-login'] === owner.login && (!h.origin || h.origin === 'https://' + owner.host || SCREENS.includes(h.origin));
 
 http.createServer(async (q, r) => {
-  const cors = q.headers.origin === HFS ? { 'Access-Control-Allow-Origin': HFS, Vary: 'Origin' } : {};
+  const cors = SCREENS.includes(q.headers.origin) ? { 'Access-Control-Allow-Origin': q.headers.origin, Vary: 'Origin' } : {};
   const send = (s, b) => { r.writeHead(s, { ...cors, 'Content-Type': 'application/json; charset=utf-8' }); r.end(JSON.stringify(b)); };
   try {
     // 使ってよいのは、このMacの中の画面・持ち主のスマホ・HFSの画面だけ
-    if (!phoneOk(q.headers) && (!HOSTS.includes(q.headers.host) || (q.headers.origin && q.headers.origin !== HFS && !HOSTS.some(h => q.headers.origin === 'http://' + h)))) return send(403, { error: '使えません' });
+    if (!phoneOk(q.headers) && (!HOSTS.includes(q.headers.host) || (q.headers.origin && !SCREENS.includes(q.headers.origin) && !HOSTS.some(h => q.headers.origin === 'http://' + h)))) return send(403, { error: '使えません' });
     const u = new URL(q.url, 'http://x'), p = u.pathname;
     // HFSの画面から使えるのは、声とAIだけ（マップは、HFSの画面なら HFS に直接頼む）
     if (cors.Vary && !p.startsWith('/voice/')) return send(403, { error: '使えません' });
@@ -233,7 +235,7 @@ http.createServer(async (q, r) => {
     const json = async () => { try { return JSON.parse((await read(q, 15e6)).toString() || '{}'); } catch (e) { throw e instanceof Stop ? e : new Stop(400, '読めませんでした'); } };
     if (p === '/voice/state' && q.method === 'GET') { const o = findOwner(); return send(200, { user: link?.user || null, phone: o ? 'https://' + o.host : null }); }
     if (p === '/voice/pair' && q.method === 'POST') {
-      const b = await json(); if (q.headers.origin !== HFS || !HOSTS.includes(q.headers.host) || !/^[\w-]{43}$/.test(b.key) || typeof b.user !== 'string' || b.user.length > 60) throw new Stop(400, 'つなげませんでした');
+      const b = await json(); if (!SCREENS.includes(q.headers.origin) || !HOSTS.includes(q.headers.host) || !/^[\w-]{43}$/.test(b.key) || typeof b.user !== 'string' || b.user.length > 60) throw new Stop(400, 'つなげませんでした');
       link = { key: b.key, user: b.user }; put600(LINK, JSON.stringify(link)); return send(200, {});
     }
     if (p === '/voice/ready' && q.method === 'POST') { warm(); enginePort ||= findEngine(); if (!enginePort) throw new Stop(503, NOT_RUNNING); wakeEngine(); return send(200, { busy: os.loadavg()[0] > os.cpus().length }); }
