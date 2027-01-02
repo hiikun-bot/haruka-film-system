@@ -57,6 +57,13 @@ test('HFSの画面から使えるのは声とAIだけ。ほかのサイトは何
   for (const o of ['https://evil.example.com', 'null']) for (const p of ['/voice/state', '/voice/talk/' + ID, '/api/haruka/mindmaps/']) { const r = await ask('GET', p, { origin: o }); expect(r.status).toBe(403); expect(r.headers).not.toHaveProperty('access-control-allow-origin'); }
   expect((await ask('GET', '/voice/state', { host: 'a.b.ts.net:8444' })).status).toBe(403);
 });
+test('前の住所（railway.app）のHFSで開いていても、声とAIを使える。似た住所は使えない', async () => {
+  const before = 'https://haruka-film-system-production.up.railway.app';
+  for (const [m, p] of [['OPTIONS', '/voice/hear'], ['GET', '/voice/state']]) { const r = await ask(m, p, { origin: before }); expect(r.status).toBeLessThan(300); expect(r.headers['access-control-allow-origin']).toBe(before); }
+  expect((await ask('POST', '/voice/pair', { origin: before, body: { key: KEY, user: 'u1' } })).status).toBe(200);
+  expect((await ask('GET', '/api/haruka/mindmaps/', { origin: before })).status).toBe(403);
+  for (const o of ['https://other.up.railway.app', before + '.evil.example.com', before.replace('https', 'http')]) expect((await ask('GET', '/voice/state', { origin: o })).status).toBe(403);
+});
 test('話した内容は、Macの中にだけ残る', async () => {
   const rows = [{ at: '2027-01-01T00:00:00Z', t: 'ためし', n: 1 }];
   await ask('PUT', '/voice/talk/' + ID, { origin: HFS, body: { rows, ai: { a1: '枝' } } });
